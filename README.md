@@ -1,16 +1,16 @@
-# Sway Dotfiles
+# GRAPHITE · SwayFX developer desktop
 
-![Sway](https://img.shields.io/badge/WM-Sway-52b788?style=for-the-badge&logo=wayland&logoColor=white)
-![Wayland](https://img.shields.io/badge/Session-Wayland-1d3557?style=for-the-badge&logo=linux&logoColor=white)
-![Waybar](https://img.shields.io/badge/Bar-Waybar-457b9d?style=for-the-badge)
-![Mako](https://img.shields.io/badge/Notifications-Mako-e63946?style=for-the-badge)
-![License](https://img.shields.io/github/license/ravindran-dev/sway?style=for-the-badge)
+![SwayFX](https://img.shields.io/badge/WM-SwayFX-8a8a90?style=for-the-badge&logo=wayland&logoColor=white)
+![Wayland](https://img.shields.io/badge/Session-Wayland-2e2e31?style=for-the-badge&logo=linux&logoColor=white)
+![Arch](https://img.shields.io/badge/Distro-Arch-55555a?style=for-the-badge&logo=archlinux&logoColor=white)
+![License](https://img.shields.io/github/license/ravindran-dev/swayfx?style=for-the-badge)
 
-A clean Sway desktop configuration for a fast Wayland workflow. This setup includes Sway, Waybar, Mako, Swaylock, MIME defaults, screenshot shortcuts, and a macOS-style Wi-Fi popup with a native GTK toggle switch, driven directly by NetworkManager (no polling).
+A monochrome **SwayFX** desktop for developers: everything is grey, with no
+bright accent colours. The frosted-glass look comes from SwayFX blur, rounded
+corners and soft grey shadows. One command turns a fresh Arch + sway install
+into this desktop. The palette is in [THEME.md](THEME.md).
 
 ## Preview
-
-The images below are visible placeholders. Replace them with real screenshots or GIFs when you record your setup.
 
 | Desktop | Network Popup |
 | --- | --- |
@@ -18,188 +18,91 @@ The images below are visible placeholders. Replace them with real screenshots or
 
 | Lock Screen | Notifications |
 | --- | --- |
-| ![Swaylock preview](./assets/preview/lockscreen.png) | ![Mako notification preview](./assets/preview/notifications.png) |
+| ![Lock screen preview](./assets/preview/lockscreen.png) | ![Mako notification preview](./assets/preview/notifications.png) |
+
+## Quick setup (fresh sway → GRAPHITE swayfx)
+
+```bash
+git clone https://github.com/ravindran-dev/swayfx.git ~/swayfx
+cd ~/swayfx
+./setup.sh             # add --nvidia on hybrid Intel/AMD + NVIDIA laptops
+```
+
+Then log out and pick **Sway** at the login screen; with `--nvidia`, pick
+**SwayFX (Graphite · hybrid GPU)** instead. To list every step without
+changing anything, run `./setup.sh --dry-run`.
+
+`setup.sh` asks for your sudo password once, then:
+
+1. installs the packages from the official repos (`pacman --needed`)
+2. builds **swayfx** from the AUR (paru, yay or plain `makepkg`); it replaces `sway`
+3. enables NetworkManager, bluetooth and PipeWire
+4. clones the companion repo [`~/dotfiles`](https://github.com/ravindran-dev/dotfiles), which has the hotspot rofi menu and the OpenWhispr env (`--no-dotfiles` skips it)
+5. creates `~/Pictures/wallpapers` (Super+W picks from it)
+6. runs `install-graphite.sh`, which deploys every config; anything it replaces is first copied to `~/.config/graphite-backup-<time>/`
+7. installs the AI usage monitor (`ai-usage/`, a user systemd service)
+8. installs the hotspot root helper + polkit policy
+9. sets default apps, adds `SWAY_UNSUPPORTED_GPU` on NVIDIA machines and, with `--nvidia`, the hybrid-GPU layer
+
+It is safe to run again. To update configs only, without packages or sudo,
+run `./install-graphite.sh`. The Hyprland setup (`~/.config/hypr`,
+`~/.config/waybar`) is never touched: the sway bar is installed to
+`~/.config/sway/waybar`. Paths are rewritten for your own `$HOME` during
+install.
 
 ## Features
 
-- Sway configuration with `Mod4` keybindings and Vim-style focus movement.
-- Optional SwayFX support (rounded corners, blur, shadows) - `swayfx.conf` is only loaded when the swayfx binary is actually installed, so plain sway still works.
-- Waybar top panel with workspaces, active window title, tray, audio, network, CPU, memory, and clock modules.
-- macOS-style Wi-Fi popup (`waybar/wifi-popup/`): GTK3 + libnm, native toggle switch, Known/Other Networks sections, inline password prompt, right-click to forget a saved network. Fully signal-driven off NetworkManager's own D-Bus events, not polling. A Wofi/`nmcli` fallback popup is kept in `waybar/scripts/network-popup.sh`.
-- Searchable keybindings cheat sheet on `Mod + h` (reads this repo's own `sway/config` and greps every `bindsym`).
-- Mako notification styling with translucent dark colors and accent borders.
-- Swaylock theme with image background and visible lock states.
-- MIME defaults for Firefox, MPV, Dolphin, and IMV.
-- Screenshot bindings using `grim`, `slurp`, and `wl-copy`.
+- **SwayFX glass**: blur, 12 px corners, a grey glow around the focused window, 10 % dimming of unfocused windows, translucent Firefox, and dwindle autotiling (`sway/autotiling.py`).
+- **Waybar**: grouped modules, a window title with a circular loader, a media visualizer, connectivity/system groups, AI usage, hotspot, OpenWhispr and GPU.
+- **Native GTK popups** for Wi-Fi, Bluetooth, volume, calendar, hotspot and wallpapers. They open right under their button and start instantly because they stay loaded in the background.
+- **Hotspot** that stays online while sharing (hostapd + NAT through the root helper), including 5 GHz where the channel allows it.
+- **Lock screen** (`lock/hyprlock.conf`): round password ring, clock, date, greeting, and battery/Wi-Fi/uptime. It is power-aware: the screen dims at 4:30, locks at 5:00 and turns off at 5:30, and goes off 30 s after a manual lock. swaylock is the fallback.
+- **Notifications** (mako): separate cards with a grey frame, placed under the bar.
+- **Volume OSD**: a pill drawn by the app itself, not the compositor.
+- **Wallpaper picker** (Super+W): awww transitions, an optional mono filter, and a lock-screen image regenerated to match.
+- **AI usage monitor**: Claude Code + Codex plan limits in the bar, with a popup with rings and low-limit alerts. See [ai-usage/README.md](ai-usage/README.md).
+- **NVIDIA hybrid layer** (`nvidia/`, optional): the dGPU sleeps on battery, plus `nvidia-offload <cmd>` and a GPU bar module.
+- Themed kitty, foot, btop, wofi, rofi and Thunar, and a "Clean Mic" PipeWire echo-cancel source.
 
-## Project Structure
-
-```text
-sway/
-├── README.md
-├── LICENSE
-├── sway/
-│   ├── config
-│   ├── swayfx.conf          # corner_radius/blur/shadows - only used if swayfx is installed
-│   ├── idle.sh
-│   ├── lock.sh
-│   └── show_keybindings.sh  # Mod+h searchable keybindings popup
-├── waybar/
-│   ├── config
-│   ├── style.css
-│   ├── network-popup.css
-│   ├── scripts/
-│   │   └── network-popup.sh   # fallback Wofi/nmcli popup
-│   └── wifi-popup/            # macOS-style GTK Wi-Fi popup (default on-click)
-│       ├── wifi_popup.py
-│       ├── ui.py
-│       ├── network.py
-│       ├── animations.py
-│       ├── config.py
-│       └── styles.css
-├── assets/
-│   └── preview/
-│       ├── desktop.svg
-│       ├── desktop.png
-│       ├── network-popup.svg
-│       ├── network-popup.png
-│       ├── lockscreen.svg
-│       ├── lockscreen.png
-│       ├── notifications.svg
-│       └── notifications.png
-├── mako/
-│   └── config
-├── swaylock/
-│   └── config
-└── applications/
-    ├── mimeapps.list
-    └── imv-image-viewer.desktop
-```
-
-## Requirements
-
-Install the core packages before applying the configuration.
-
-### Arch Linux
-
-```bash
-sudo pacman -S --needed \
-  sway waybar mako swaylock swayidle \
-  kitty wofi firefox dolphin thunderbird code discord \
-  networkmanager nm-connection-editor \
-  pipewire pipewire-pulse pavucontrol \
-  brightnessctl grim slurp wl-clipboard cliphist jq \
-  imv mpv ttf-jetbrains-mono-nerd \
-  python-gobject gtk-layer-shell libnm
-```
-
-`python-gobject`, `gtk-layer-shell`, and `libnm` are only needed for the Wi-Fi popup (`waybar/wifi-popup/`). `swayfx` itself is AUR-only and optional - `sway/swayfx.conf` is simply skipped if it isn't installed.
-
-### Fedora
-
-```bash
-sudo dnf install \
-  sway waybar mako swaylock swayidle \
-  kitty wofi firefox dolphin thunderbird code discord \
-  NetworkManager-applet nm-connection-editor \
-  pavucontrol brightnessctl grim slurp wl-clipboard cliphist \
-  imv mpv jetbrains-mono-fonts-all
-```
-
-Some package names can differ by distribution. Make sure `NetworkManager`, `PipeWire`, and your display manager or TTY session are set up for Wayland.
-
-## Installation
-
-Clone the repository:
-
-```bash
-git clone https://github.com/ravindran-dev/sway.git
-cd sway
-```
-
-Back up your existing configuration:
-
-```bash
-mkdir -p ~/.config-backup
-cp -r ~/.config/sway ~/.config-backup/sway 2>/dev/null || true
-cp -r ~/.config/waybar ~/.config-backup/waybar 2>/dev/null || true
-cp -r ~/.config/mako ~/.config-backup/mako 2>/dev/null || true
-cp -r ~/.config/swaylock ~/.config-backup/swaylock 2>/dev/null || true
-cp ~/.config/mimeapps.list ~/.config-backup/mimeapps.list 2>/dev/null || true
-```
-
-Copy the dotfiles:
-
-```bash
-mkdir -p ~/.config
-cp -r sway waybar mako swaylock ~/.config/
-cp applications/mimeapps.list ~/.config/mimeapps.list
-mkdir -p ~/.local/share/applications
-cp applications/imv-image-viewer.desktop ~/.local/share/applications/
-chmod +x ~/.config/waybar/scripts/network-popup.sh
-```
-
-Reload Sway:
-
-```bash
-swaymsg reload
-```
-
-Restart Waybar if needed:
-
-```bash
-pkill -x waybar
-waybar -c ~/.config/waybar/config -s ~/.config/waybar/style.css
-```
-
-## Important Paths
-
-The current config references local files under `/home/ravi`:
+## Project structure
 
 ```text
-/home/ravi/Pictures/wallpaper.png
-/home/ravi/Pictures/iron.png
-/home/ravi/.config/waybar/config
-/home/ravi/.config/waybar/style.css
-/home/ravi/.config/swaylock/config
-```
-
-If your username or wallpaper paths are different, update these files:
-
-```bash
-nvim ~/.config/sway/config
-nvim ~/.config/swaylock/config
+setup.sh               one-command autosetup (packages, swayfx, services, everything)
+install-graphite.sh    deploy configs only (no sudo), with backups
+sway/                  config, swayfx.conf, idle/lock/lid scripts, volume OSD, autotiling
+waybar/                bar config + CSS, popups (wifi/bluetooth/volume/calendar/hotspot/wallpaper), scripts
+lock/                  hyprlock lock screen + lockinfo.sh
+mako/ swaylock/ wofi/  notifications, fallback locker, launcher
+kitty/ foot/ btop/     terminal + monitor themes
+wallpaper/             wallpaper.py (awww, Super+W picker backend)
+hotspot/               root helper + polkit policy for the hotspot
+ai-usage/              Claude Code / Codex usage monitor (own README)
+nvidia/                optional hybrid-GPU layer
+applications/          mimeapps.list, imv + thunar desktop entries
+THEME.md               the GRAPHITE palette
 ```
 
 ## Keybindings
 
 | Binding | Action |
 | --- | --- |
-| `Mod + Return` | Open Kitty |
-| `Mod + d` | Open Wofi launcher |
-| `Mod + q` | Close focused window |
-| `Mod + Shift + c` | Reload Sway |
-| `Mod + Shift + e` | Exit Sway |
-| `Mod + Left/j/k/l` | Move focus (left/down/up/right) |
-| `Mod + Shift + Left/j/k/l` | Move window |
-| `Mod + 1..5` | Switch workspace |
-| `Mod + Shift + 1..5` | Move window to workspace |
-| `Mod + f` | Toggle fullscreen |
-| `Mod + v` | Split vertical |
-| `Mod + Shift + b` | Split horizontal |
-| `Mod + s` | Stacking layout |
-| `Mod + w` | Tabbed layout |
-| `Mod + Shift + Space` | Toggle floating |
-| `Mod + h` | Searchable keybindings popup |
-| `Print` | Full screenshot |
-| `Shift + Print` | Area screenshot |
-| `Ctrl + Print` | Copy area screenshot |
-| `Mod + Shift + s` | Area screenshot: save + copy to clipboard |
-| `Mod + b` | Open Firefox |
-| `Mod + e` | Open Dolphin |
-| `Mod + Shift + m` | Open Thunderbird |
-| `Mod + Shift + v` | Open VS Code |
-| `Mod + Shift + d` | Open Discord |
+| `Super + Return` | Kitty |
+| `Super + d` | Launcher (wofi) |
+| `Super + e` | Files (Thunar) |
+| `Super + b` | Firefox |
+| `Super + w` | Wallpaper picker · `Ctrl + Alt + w` random wallpaper |
+| `Super + v` | Clipboard history |
+| `Super + h` | Searchable list of all shortcuts |
+| `Super + Escape` / `Super + Ctrl + l` | Lock |
+| `Super + q` | Close window |
+| `Super + f` | Fullscreen · `Super + Shift + Space` floating |
+| `Super + t` / `Super + s` | Tabbed / stacking layout · `Super + Shift + f` toggle split |
+| `Super + 1..5` / `Super + Shift + 1..5` | Workspace / move window there |
+| `Super + Shift + h` | Hotspot popup |
+| ``Super + ` `` / `Ctrl + Shift + Space` | OpenWhispr dictation / agent |
+| `Super + Shift + n` | Dismiss notifications |
+| `Print` / `Shift + Print` / `Super + Shift + s` | Screenshot full / area / area to clipboard |
+| `Super + Shift + c` | Reload · `Super + Shift + e` exit |
 
 ## Wi-Fi Popup
 

@@ -14,7 +14,30 @@ import gi
 gi.require_version("NM", "1.0")
 from gi.repository import NM, GLib, GObject
 
-HOTSPOT_CON_NAME = "Hotspot"
+HOTSPOT_CON_NAME = "Waybar-Hotspot"   # shared with the hotspot popup / hotspot.py
+
+# Shared hotspot backend (same profile + start/stop logic as the bar's hotspot
+# popup): keeps the laptop online in concurrent client+AP mode when the
+# channel allows, and refuses to silently cut Wi-Fi otherwise.
+import importlib.util as _ilu
+import os as _os
+_WAYBAR = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+
+
+def _load(name, path):
+    spec = _ilu.spec_from_file_location(name, path)
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+try:
+    _hs = _load("hotspot_backend", _os.path.join(_WAYBAR, "scripts", "hotspot.py"))
+    _hctl = _load("hotspot_ctl", _os.path.join(_WAYBAR, "hotspot-popup", "hotspot_ctl.py"))
+except Exception:  # popup still works for plain Wi-Fi without the hotspot suite
+    _hs = _hctl = None
+
+DISCONNECT_PREFIX = "DISCONNECT:"
 
 
 def _ssid_to_str(ap):
@@ -230,16 +253,10 @@ class Network(GObject.Object):
     # while the connection activates) so the GTK main loop never stalls.
 
     def is_hotspot_active(self):
-        if not self._wifi_dev:
-            return False
-        ac = self._wifi_dev.get_active_connection()
-        if not ac:
-            return False
-        remote = self.client.get_connection_by_uuid(ac.get_uuid())
-        if not remote:
-            return False
-        wifi_setting = remote.get_setting_wireless()
-        return wifi_setting is not None and wifi_setting.get_mode() == "ap"
+        # by profile, not by wlo1: in concurrent mode the AP runs on ap0
+        if _hctl and _hctl.concurrent_active():   # hostapd mode (Wi-Fi stays connected)
+            return True
+        return any(ac.get_id() == HOTSPOT_CON_NAME for ac in self.client.get_active_connections())
 
     def _run_nmcli_async(self, args, on_done):
         def _run():
@@ -255,23 +272,39 @@ class Network(GObject.Object):
 
         threading.Thread(target=_run, daemon=True).start()
 
-    def start_hotspot(self, ssid, password, on_done=None):
-        if not self._wifi_dev:
+    def _run_py_async(self, fn, on_done):
+        def _run():
+            try:
+                fn()
+                ok, err = True, None
+            except PermissionError as e:   # starting would disconnect this laptop
+                ok, err = False, DISCONNECT_PREFIX + str(e)
+            except Exception as e:
+                ok, err = False, str(e) or "Hotspot action failed"
             if on_done:
-                on_done(False, "No Wi-Fi device found")
+                GLib.idle_add(on_done, ok, err)
+        threading.Thread(target=_run, daemon=True).start()
+
+    def start_hotspot(self, ssid, password, on_done=None):
+        """First-time setup: create the shared profile, set name/password,
+        then start through the shared (Wi-Fi-preserving) path."""
+        if not _hctl:
+            if on_done:
+                on_done(False, "Hotspot suite not installed")
             return
-        self._run_nmcli_async(
-            ["nmcli", "device", "wifi", "hotspot",
-             "ifname", self._wifi_dev.get_iface(),
-             "con-name", HOTSPOT_CON_NAME,
-             "ssid", ssid, "password", password],
-            on_done,
-        )
+
+        def work():
+            _hs.ensure()
+            _hs.nm("connection", "modify", HOTSPOT_CON_NAME,
+                   "802-11-wireless.ssid", ssid, "wifi-sec.psk", password)
+            _hctl.start(_hs)
+        self._run_py_async(work, on_done)
 
     def stop_hotspot(self, on_done=None):
-        self._run_nmcli_async(
-            ["nmcli", "connection", "down", HOTSPOT_CON_NAME], on_done
-        )
+        if not _hctl:
+            self._run_nmcli_async(["nmcli", "connection", "down", HOTSPOT_CON_NAME], on_done)
+            return
+        self._run_py_async(lambda: _hctl.stop(_hs), on_done)
 
     def update_hotspot(self, ssid, password, on_done=None):
         """Edits the name/password of the already-saved Hotspot profile in
@@ -315,12 +348,11 @@ class Network(GObject.Object):
         return NM.utils_ssid_to_utf8(s.get_ssid().get_data())
 
     def activate_saved_hotspot(self, on_done=None):
-        """Re-activates the existing Hotspot profile without asking for the
-        name/password again - the "just flip the switch" path for repeat
-        use, once it's been set up once via start_hotspot()."""
-        self._run_nmcli_async(
-            ["nmcli", "connection", "up", HOTSPOT_CON_NAME], on_done
-        )
+        """Repeat use: start the shared profile through the shared path."""
+        if not _hctl:
+            self._run_nmcli_async(["nmcli", "connection", "up", HOTSPOT_CON_NAME], on_done)
+            return
+        self._run_py_async(lambda: _hctl.start(_hs), on_done)
 
     def _run_nmcli_output_async(self, args, on_done):
         """Like _run_nmcli_async, but hands back stdout on success instead

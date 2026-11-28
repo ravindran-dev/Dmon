@@ -1,0 +1,46 @@
+#!/bin/sh
+# GRAPHITE swayfx session launcher for hybrid Intel iGPU + NVIDIA dGPU laptops.
+#
+# Why: the RTX enumerates first (card1/renderD128), so wlroots, Xwayland and
+# every GL client default to it - keeping the dGPU awake (~4 W idle) for no
+# benefit, since the laptop panel (eDP-1) is wired to the Intel GPU.
+# This composites on Intel and defaults all clients to Mesa; run heavy apps
+# on the RTX explicitly with `nvidia-offload <cmd>` (or $mod+g).
+#
+# Mode (~/.config/sway/gpu.env, GRAPHITE_GPU_MODE=...):
+#   hybrid   (default) Intel only - dGPU can power down (RTD3). HDMI port is
+#            wired to the dGPU, so external monitors on it are not driven.
+#   external Intel primary + NVIDIA secondary - HDMI works, dGPU stays awake.
+
+[ -f "$HOME/.config/sway/gpu.env" ] && . "$HOME/.config/sway/gpu.env"
+mode="${GRAPHITE_GPU_MODE:-hybrid}"
+
+# by-path names contain ':' (the WLR_DRM_DEVICES separator) - resolve them.
+igpu="$(readlink -f /dev/dri/by-path/pci-0000:00:02.0-card 2>/dev/null)"
+dgpu="$(readlink -f /dev/dri/by-path/pci-0000:01:00.0-card 2>/dev/null)"
+
+if [ -n "$igpu" ]; then
+  if [ "$mode" = external ] && [ -n "$dgpu" ]; then
+    export WLR_DRM_DEVICES="$igpu:$dgpu"
+  else
+    export WLR_DRM_DEVICES="$igpu"
+  fi
+fi
+
+export WLR_RENDERER=gles2
+export XDG_CURRENT_DESKTOP=sway
+export XDG_SESSION_DESKTOP=sway
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+
+# Clients default to Mesa (Intel). nvidia-offload overrides these per app.
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+export __GLX_VENDOR_LIBRARY_NAME=mesa
+export LIBVA_DRIVER_NAME=iHD
+export VDPAU_DRIVER=va_gl
+
+# --unsupported-gpu: sway refuses to start while the proprietary nvidia
+# module is loaded, even when it composites on Intel.
+exec sway --unsupported-gpu "$@"

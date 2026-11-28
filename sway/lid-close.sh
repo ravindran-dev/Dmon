@@ -13,6 +13,6 @@
 # This trades some idle battery life for the system staying fully alive
 # (and the boot disk's USB controller never being asked to suspend at
 # all) in exchange for actually working every single time.
-swaylock -C /home/ravi/.config/swaylock/config &
+/home/ravi/.config/sway/lock.sh
 sleep 0.3
 swaymsg 'output * power off'

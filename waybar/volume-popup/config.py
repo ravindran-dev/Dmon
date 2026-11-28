@@ -5,7 +5,7 @@ import os
 POPUP_MIN_WIDTH = 300
 CORNER_RADIUS = 14
 
-ANIM_DURATION_MS = 150
+ANIM_DURATION_MS = 110
 ANIM_SLIDE_PX = 8
 
 # Extracted directly from waybar/config's own pulseaudio module (not
@@ -29,6 +29,6 @@ def volume_icon(pct, muted):
 
 
 # Reuses wifi-popup's stylesheet verbatim (same .wifi-popup/.wifi-popup-panel
-# classes, same neon-cyan hairline) - one visual language across every
+# classes, same graphite hairline) - one visual language across every
 # waybar popup rather than a one-off for volume.
 STYLE_CSS_PATH = os.path.join(os.path.dirname(__file__), "styles.css")

@@ -1,0 +1,609 @@
+#!/usr/bin/env python3
+"""AI Usage popup - opened from the waybar module (GTK3 + gtk-layer-shell,
+Wayland native: sway, Hyprland, any wlroots compositor).
+
+Cards for Claude Code (orange) and Codex (blue) with activity rings: outer =
+shortest limit window, inner = the next one; each ring fills with what is
+LEFT. Live: watches the daemon's state file and animates rings to new values;
+countdowns tick every second. A provider without usable data has no card.
+
+Keys: Esc close · R refresh · P pin (keep open) · S settings · Tab navigate.
+"""
+import fcntl
+import json
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
+import warm  # noqa: E402
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+
+import animations  # noqa: E402
+from common import DAEMON_PID, STATE_FILE  # noqa: E402
+from config import config  # noqa: E402
+
+RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+PID_PATH = f"{RUN}/ai-usage-popup.pid"
+LOCK_PATH = f"{RUN}/ai-usage-popup.lock"
+OTHER_PIDS = [f"{RUN}/{n}-popup.pid" for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot")]
+CSS_PATH = os.path.join(HERE, "styles.css")
+
+BAR_HEIGHT = 34 + 8 + 6
+GAP = 560
+WIDTH = 384
+RING = 112
+ACCENT = {"claude": ((0.851, 0.541, 0.373), (0.949, 0.733, 0.612)),    # orange, lighter inner
+          "codex": ((0.420, 0.608, 0.910), (0.651, 0.765, 0.957))}     # blue,   lighter inner
+TITLE = {"claude": "Claude Code", "codex": "Codex"}
+
+
+# ---- formatting ---------------------------------------------------------------
+def fmt_tokens(n):
+    if n is None:
+        return "—"
+    for unit, div in (("B", 1e9), ("M", 1e6), ("k", 1e3)):
+        if n >= div:
+            return f"{n / div:.1f}{unit}".replace(".0", "")
+    return str(int(n))
+
+
+def fmt_left(ts):
+    if not ts:
+        return "reset time unknown"
+    d = ts - time.time()
+    if d <= 0:
+        return "resetting…"
+    days, rem = divmod(int(d), 86400)
+    h, m = rem // 3600, rem % 3600 // 60
+    if days:
+        return f"resets in {days}d {h}h"
+    if h:
+        return f"resets in {h}h {m:02d}m"
+    return f"resets in {m}m {int(d) % 60:02d}s"
+
+
+def fmt_when(ts):
+    if not ts:
+        return "unknown"
+    lt = time.localtime(ts)
+    if lt[:3] == time.localtime()[:3]:
+        return time.strftime("%H:%M", lt)
+    return time.strftime("%b %d, %H:%M", lt)
+
+
+def fmt_ago(ts):
+    d = time.time() - ts
+    if d < 10:
+        return "just now"
+    if d < 90:
+        return f"{int(d)}s ago"
+    if d < 5400:
+        return f"{int(d // 60)} min ago"
+    return f"{int(d // 3600)} h ago"
+
+
+def _label(text, *classes, xalign=0.0, wrap=False, ellipsize=False):
+    lbl = Gtk.Label(label=text)
+    lbl.set_xalign(xalign)
+    if wrap:
+        lbl.set_line_wrap(True)
+        lbl.set_max_width_chars(40)
+    if ellipsize:
+        lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        lbl.set_max_width_chars(30)
+    for c in classes:
+        lbl.get_style_context().add_class(c)
+    return lbl
+
+
+def _icon_button(glyph, tip, cb, *classes):
+    b = Gtk.Button(label=glyph)
+    b.set_tooltip_text(tip)
+    for c in ("au-icon-btn",) + classes:
+        b.get_style_context().add_class(c)
+    b.connect("clicked", lambda *_: cb())
+    return b
+
+
+# ---- rings ----------------------------------------------------------------------
+class Rings(Gtk.DrawingArea):
+    """Apple-style activity rings, animated (ease-out) to target values."""
+
+    def __init__(self, provider, light):
+        super().__init__()
+        self.provider, self.light = provider, light
+        self.set_size_request(RING, RING)
+        self.values = [0.0, 0.0]       # drawn
+        self.targets = [None, None]    # None = no such window / unknown
+        self.expired = [False, False]
+        self._anim = None
+        self.connect("draw", self._draw)
+
+    def set_targets(self, targets, expired):
+        self.targets, self.expired = targets, expired
+        start, t0 = list(self.values), time.monotonic()
+        if self._anim:
+            GLib.source_remove(self._anim)
+
+        def step():
+            t = min(1.0, (time.monotonic() - t0) / 0.6)
+            e = 1 - (1 - t) ** 3
+            for i in range(2):
+                goal = self.targets[i] if self.targets[i] is not None else 0.0
+                self.values[i] = start[i] + (goal - start[i]) * e
+            self.queue_draw()
+            if t >= 1:
+                self._anim = None
+                return False
+            return True
+        self._anim = GLib.timeout_add(16, step)
+
+    def _draw(self, _w, cr):
+        cx = cy = RING / 2
+        width = 11
+        for i, radius in enumerate((RING / 2 - width / 2 - 1, RING / 2 - width * 1.5 - 4)):
+            if self.targets[i] is None and not self.expired[i]:
+                continue
+            r, g, b = ACCENT[self.provider][i]
+            cr.set_line_width(width)
+            cr.set_line_cap(1)  # round
+            cr.set_source_rgba(r, g, b, 0.16 if not self.light else 0.20)
+            if self.expired[i]:
+                cr.set_dash([2, 6])
+            cr.arc(cx, cy, radius, 0, 2 * math.pi)
+            cr.stroke()
+            cr.set_dash([])
+            frac = max(0.0, min(1.0, self.values[i] / 100.0))
+            if frac > 0.001 and not self.expired[i]:
+                cr.set_source_rgba(r, g, b, 1.0)
+                cr.arc(cx, cy, radius, -math.pi / 2, -math.pi / 2 + 2 * math.pi * frac)
+                cr.stroke()
+        return False
+
+
+# ---- card ------------------------------------------------------------------------
+class Card(Gtk.Box):
+    def __init__(self, key, light, open_dir):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.key = key
+        self.get_style_context().add_class("au-card")
+        self.get_style_context().add_class(f"au-{key}")
+
+        head = Gtk.Box(spacing=8)
+        self.dot = _label("●", "au-dot")
+        head.pack_start(self.dot, False, False, 0)
+        head.pack_start(_label(TITLE[key], "au-card-title"), False, False, 0)
+        self.plan = _label("", "au-badge")
+        self.plan.set_no_show_all(True)
+        head.pack_start(self.plan, False, False, 0)
+        head.pack_start(Gtk.Box(), True, True, 0)
+        self.asof = _label("", "au-meta")
+        head.pack_start(self.asof, False, False, 0)
+        self.pack_start(head, False, False, 0)
+
+        body = Gtk.Box(spacing=16)
+        self.rings = Rings(key, light)
+        body.pack_start(self.rings, False, False, 0)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        right.set_valign(Gtk.Align.CENTER)
+        self.big = _label("—", "au-big")
+        self.big_sub = _label("", "au-meta")
+        right.pack_start(self.big, False, False, 0)
+        right.pack_start(self.big_sub, False, False, 0)
+        self.legend = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.legend.set_margin_top(8)
+        right.pack_start(self.legend, False, False, 0)
+        body.pack_start(right, True, True, 0)
+        self.pack_start(body, False, False, 0)
+
+        self.facts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.facts.get_style_context().add_class("au-facts")
+        self.pack_start(self.facts, False, False, 0)
+
+        foot = Gtk.Box()
+        self.err = _label("", "au-error", wrap=True)
+        self.err.set_no_show_all(True)
+        foot.pack_start(self.err, True, True, 0)
+        b = Gtk.Button(label="󰉋  Open data folder")
+        b.get_style_context().add_class("au-link")
+        b.connect("clicked", lambda *_: open_dir(self.data_dir))
+        foot.pack_end(b, False, False, 0)
+        self.pack_start(foot, False, False, 0)
+        self.data_dir = None
+        self.windows = []
+
+    def update(self, p, stale_s):
+        self.data_dir = p.get("data_dir")
+        self.windows = p.get("windows") or []
+        plan = p.get("plan")
+        self.plan.set_text(plan.title() if plan else "")
+        self.plan.set_visible(bool(plan))
+        stale = p.get("fetched_at") and time.time() - p["fetched_at"] > stale_s
+        src = p.get("source")
+        prefix = "live · " if src == "live" else "cached · " if src == "cache" and self.key == "claude" else "as of "
+        self.asof.set_text((prefix + fmt_when(p["fetched_at"])) if p.get("fetched_at") else "")
+        ctx = self.asof.get_style_context()
+        (ctx.add_class if stale else ctx.remove_class)("au-stale")
+        self.asof.set_tooltip_text("Older than %d min - shown as last reported" % (stale_s // 60) if stale else
+                                   "When the provider last reported these numbers")
+
+        wins = self.windows[:2]
+        targets = [w.get("remaining") for w in wins] + [None] * (2 - len(wins))
+        expired = [bool(w.get("expired")) for w in wins] + [False] * (2 - len(wins))
+        self.rings.set_targets(targets, expired)
+
+        known = [w for w in self.windows if w.get("remaining") is not None]
+        worst = min(known, key=lambda w: w["remaining"]) if known else None
+        self.big.set_text(f"{worst['remaining']:.0f}%" if worst else "—")
+        self.big_sub.set_text(f"left · {worst['label']} limit" if worst else "no current limit data")
+
+        for c in self.legend.get_children():
+            self.legend.remove(c)
+        self._countdowns = []
+        for i, w in enumerate(self.windows):
+            row = Gtk.Box(spacing=8)
+            sw = _label("◯" if i else "●", "au-swatch", f"au-swatch-{min(i, 1)}")
+            row.pack_start(sw, False, False, 0)
+            txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            if w.get("expired"):
+                main = f"{w['label']}  ·  reset — waiting for new data"
+            elif w.get("remaining") is None:
+                main = f"{w['label']}  ·  unavailable"
+            else:
+                main = f"{w['label']}  ·  {w['remaining']:.0f}% left  ·  {w['used']:.0f}% used"
+            txt.pack_start(_label(main, "au-legend"), False, False, 0)
+            cd = _label(fmt_left(w.get("resets_at")), "au-meta")
+            self._countdowns.append((cd, w.get("resets_at")))
+            txt.pack_start(cd, False, False, 0)
+            row.pack_start(txt, True, True, 0)
+            self.legend.pack_start(row, False, False, 0)
+
+        for c in self.facts.get_children():
+            self.facts.remove(c)
+        tok = p.get("tokens_today")
+        if tok:
+            if self.key == "claude":
+                detail = (f"out {fmt_tokens(tok['output'])} · in {fmt_tokens(tok['input'])} · "
+                          f"cache {fmt_tokens(tok['cache_read'] + tok['cache_write'])}")
+            else:
+                detail = (f"out {fmt_tokens(tok['output'])} · in {fmt_tokens(tok['input'])} · "
+                          f"cached {fmt_tokens(tok['cached_input'])}")
+            self._fact("Tokens today", f"{fmt_tokens(tok['total'])}", detail)
+        else:
+            self._fact("Tokens today", "none recorded", None)
+        s = p.get("session")
+        if s:
+            bits = []
+            if s.get("model"):
+                import re
+                m = re.sub(r"(?<=\d)-(?=\d)", ".", s["model"].replace("claude-", ""))   # 5-5 -> 5.5
+                bits.append(m.replace("-", " ").title())
+            if s.get("cwd"):
+                bits.append(os.path.basename(s["cwd"]) or s["cwd"])
+            if s.get("messages"):
+                bits.append(f"{s['messages']} msgs")
+            state = "active now" if s.get("active") else "last active " + fmt_when(s.get("last_activity"))
+            self._fact("Session", state, " · ".join(bits) or None)
+        err = p.get("error")
+        live_err = p.get("live_error") if self.key == "claude" else None
+        if err:
+            self.err.set_text(f"Last refresh failed: {err}")
+        elif live_err:
+            self.err.set_text(f"Live data unavailable ({live_err}) - showing Claude Code's cache")
+        else:
+            self.err.set_text("")
+        self.err.set_visible(bool(err or live_err))
+        self.show_all()
+
+    def _fact(self, key, value, detail):
+        row = Gtk.Box(spacing=8)
+        row.pack_start(_label(key, "au-fact-key"), False, False, 0)
+        row.pack_start(Gtk.Box(), True, True, 0)
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        v.pack_start(_label(value, "au-fact-val", xalign=1.0), False, False, 0)
+        if detail:
+            v.pack_start(_label(detail, "au-meta", xalign=1.0, ellipsize=True), False, False, 0)
+        row.pack_start(v, False, False, 0)
+        self.facts.pack_start(row, False, False, 0)
+
+    def tick(self):
+        for lbl, ts in getattr(self, "_countdowns", []):
+            lbl.set_text(fmt_left(ts))
+
+
+# ---- popup -------------------------------------------------------------------------
+class UsagePopup(Gtk.Window):
+    def __init__(self, on_closed):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.on_closed = on_closed
+        self.pinned = False
+        self.cards = {}
+        self.state = None
+        self.light = self._is_light()
+
+        self.get_style_context().add_class("au-window")
+        self.set_decorated(False)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "ai-usage-popup")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.RIGHT,
+                  GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT):
+            GtkLayerShell.set_anchor(self, e, True)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event", self._on_outside_click)
+        self.connect("key-press-event", self._on_key)
+        self.connect("realize", self._load_css)
+
+        self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        ctx = self._root.get_style_context()
+        ctx.add_class("au-panel")
+        ctx.add_class("au-light" if self.light else "au-dark")
+        self._root.set_halign(Gtk.Align.END)
+        self._root.set_valign(Gtk.Align.START)
+        self._root.set_size_request(WIDTH, -1)
+        self.add(self._root)
+        self._build()
+        self._reload()
+        self._watch = Gio.File.new_for_path(str(STATE_FILE)).monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self._watch.connect("changed", lambda *_: GLib.idle_add(self._reload))
+        GLib.timeout_add_seconds(1, self._tick)
+        self._poke_daemon()          # fresh live numbers whenever the popup opens
+
+    @staticmethod
+    def _is_light():
+        try:
+            out = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                                 capture_output=True, text=True, timeout=1).stdout
+            return "light" in out
+        except Exception:
+            return False
+
+    def _load_css(self, *_):
+        provider = Gtk.CssProvider()
+        try:
+            provider.load_from_path(CSS_PATH)
+        except GLib.Error as e:
+            print(f"styles.css failed to load: {e}", file=sys.stderr)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def show_animated(self):
+        animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP)
+
+    # ---- layout -------------------------------------------------------------------
+    def _build(self):
+        head = Gtk.Box(spacing=6)
+        head.get_style_context().add_class("au-head")
+        t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        t.pack_start(_label("AI Usage", "au-title"), False, False, 0)
+        self.updated = _label("", "au-meta")
+        t.pack_start(self.updated, False, False, 0)
+        head.pack_start(t, True, True, 0)
+        self.pin_btn = _icon_button("󰐃", "Keep open (P)", self._toggle_pin)
+        for w in (_icon_button("󰑐", "Refresh (R)", self._refresh), self.pin_btn,
+                  _icon_button("󰒓", "Settings (S)", self._toggle_settings),
+                  _icon_button("󰅖", "Close (Esc)", self.close_popup)):
+            head.pack_start(w, False, False, 0)
+        self._root.pack_start(head, False, False, 0)
+
+        self.settings = Gtk.Revealer()
+        self.settings.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        sbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        sbox.get_style_context().add_class("au-card")
+        sbox.get_style_context().add_class("au-settings")
+        self.switches = {}
+        for key, text in (("show_claude", "Show Claude Code"), ("show_codex", "Show Codex"),
+                          ("claude_live", "Live Claude data (asks Anthropic with Claude Code's login)"),
+                          ("notifications", "Low-usage notifications (20% / 5%)")):
+            row = Gtk.Box(spacing=8)
+            row.pack_start(_label(text, "au-legend"), True, True, 0)
+            sw = Gtk.Switch()
+            sw.set_valign(Gtk.Align.CENTER)
+            sw.connect("notify::active", self._on_setting, key)
+            self.switches[key] = sw
+            row.pack_end(sw, False, False, 0)
+            sbox.pack_start(row, False, False, 0)
+        links = Gtk.Box(spacing=6)
+        for text, path in (("~/.claude", os.path.expanduser("~/.claude")),
+                           ("~/.codex", os.path.expanduser("~/.codex")),
+                           ("config.json", str(config.CONFIG_FILE))):
+            b = Gtk.Button(label=text)
+            b.get_style_context().add_class("au-link")
+            b.connect("clicked", lambda _b, p=path: self._open(p))
+            links.pack_start(b, False, False, 0)
+        sbox.pack_start(links, False, False, 0)
+        self.settings.add(sbox)
+        self._root.pack_start(self.settings, False, False, 0)
+
+        self.cards_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self._root.pack_start(self.cards_box, False, False, 0)
+        self.empty = _label("No Claude Code or Codex usage data yet.\nStart a session and it appears here.",
+                            "au-empty", xalign=0.5, wrap=True)
+        self.empty.set_no_show_all(True)
+        self._root.pack_start(self.empty, False, False, 0)
+
+    # ---- data -------------------------------------------------------------------------
+    def _reload(self):
+        try:
+            self.state = json.loads(STATE_FILE.read_text())
+        except (OSError, ValueError):
+            self.state = None
+        cfg = (self.state or {}).get("config") or config.load()
+        for key, sw in self.switches.items():
+            sw.handler_block_by_func(self._on_setting)
+            sw.set_active(bool(cfg.get(key, True)))
+            sw.handler_unblock_by_func(self._on_setting)
+        stale_s = cfg.get("stale_after_minutes", 180) * 60
+        shown = 0
+        for key in ("claude", "codex"):
+            p = ((self.state or {}).get("providers") or {}).get(key) or {}
+            visible = cfg.get(f"show_{key}", True) and p.get("available")
+            if visible:
+                card = self.cards.get(key)
+                if card is None:
+                    card = self.cards[key] = Card(key, self.light, self._open)
+                    self.cards_box.pack_start(card, False, False, 0)
+                card.update(p, stale_s)
+                card.show()
+                shown += 1
+            elif key in self.cards:
+                self.cards[key].hide()
+        self.empty.set_visible(shown == 0)
+        self._tick()
+        return False
+
+    def _daemon_alive(self):
+        try:
+            os.kill(int(open(DAEMON_PID).read().strip()), 0)
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def _tick(self):
+        upd = (self.state or {}).get("updated")
+        ctx = self.updated.get_style_context()
+        if not self._daemon_alive():
+            self.updated.set_text("Monitor not running — showing last saved data" if upd else "Monitor not running")
+            ctx.add_class("au-stale")
+        elif not upd or time.time() - upd > 60:
+            self.updated.set_text("Refresh failing — data may be stale")
+            ctx.add_class("au-stale")
+        else:
+            self.updated.set_text(f"Updated {fmt_ago(upd)}")
+            ctx.remove_class("au-stale")
+        for c in self.cards.values():
+            c.tick()
+        return True
+
+    # ---- actions -----------------------------------------------------------------------
+    def _poke_daemon(self):
+        try:
+            os.kill(int(open(DAEMON_PID).read().strip()), signal.SIGUSR1)
+        except (OSError, ValueError):
+            pass
+
+    def _refresh(self):
+        try:
+            os.kill(int(open(DAEMON_PID).read().strip()), signal.SIGUSR1)
+            self.updated.set_text("Refreshing…")
+        except (OSError, ValueError):
+            self.updated.set_text("Monitor not running — start: systemctl --user start ai-usage")
+
+    def _toggle_pin(self):
+        self.pinned = not self.pinned
+        ctx = self.pin_btn.get_style_context()
+        (ctx.add_class if self.pinned else ctx.remove_class)("au-on")
+        self.pin_btn.set_tooltip_text("Pinned - click outside won't close (P)" if self.pinned else "Keep open (P)")
+
+    def _toggle_settings(self):
+        self.settings.set_reveal_child(not self.settings.get_reveal_child())
+
+    def _on_setting(self, sw, _p, key):
+        cfg = config.load()
+        cfg[key] = sw.get_active()
+        config.save(cfg)
+        self._refresh()          # daemon re-reads config, re-renders the bar
+
+    def _open(self, path):
+        if path:
+            subprocess.Popen(["xdg-open", path], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not self.pinned:
+                self.close_popup()
+
+    # ---- events ------------------------------------------------------------------------------
+    def _on_outside_click(self, _w, event):
+        if self.pinned:
+            return False
+        target = Gtk.get_event_widget(event)
+        if target is None:
+            return False
+        x, y = target.translate_coordinates(self, event.x, event.y)
+        if x is None:
+            return False
+        a = self._root.get_allocation()
+        if not (a.x <= x < a.x + a.width and a.y <= y < a.y + a.height):
+            self.close_popup()
+        return False
+
+    def _on_key(self, _w, event):
+        k = event.keyval
+        if k == Gdk.KEY_Escape:
+            self.close_popup()
+        elif k in (Gdk.KEY_r, Gdk.KEY_R):
+            self._refresh()
+        elif k in (Gdk.KEY_p, Gdk.KEY_P):
+            self._toggle_pin()
+        elif k in (Gdk.KEY_s, Gdk.KEY_S):
+            self._toggle_settings()
+        else:
+            return False
+        return True
+
+    def close_popup(self):
+        self.destroy()
+        self.on_closed()
+        return False
+
+
+def _pid_of(path):
+    try:
+        pid = int(open(path).read().strip())
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+def main():
+    existing = _pid_of(PID_PATH)
+    if existing:
+        os.kill(existing, signal.SIGUSR1)
+        return
+    for p in OTHER_PIDS:
+        other = _pid_of(p)
+        if other:
+            os.kill(other, signal.SIGUSR1)
+    lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
+    with open(PID_PATH, "w") as f:
+        f.write(str(os.getpid()))
+
+    def quit_app():
+        try:
+            os.remove(PID_PATH)
+        except FileNotFoundError:
+            pass
+        warm.finish()
+
+    popup = UsagePopup(quit_app)
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1])
+    popup.show_animated()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    import warnings
+    warnings.filterwarnings("ignore", category=DeprecationWarning)
+    warm.serve_or_run(main)

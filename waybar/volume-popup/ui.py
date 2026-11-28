@@ -127,8 +127,7 @@ class VolumePopup(Gtk.Window):
         self._root.pack_start(row, False, False, 0)
 
     def show_animated(self):
-        self.show_all()
-        animations.fade_slide_in(self, self._root, BAR_HEIGHT, config.ANIM_SLIDE_PX, config.ANIM_DURATION_MS)
+        animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP, config.ANIM_SLIDE_PX, config.ANIM_DURATION_MS)
 
     # ---- events -----------------------------------------------------
 

@@ -28,7 +28,8 @@ list="$(
       key = parts[1]
       rest = line
       sub(/^[^ ]+ /, "", rest)
-      printf "[%-20s] %-24s -> %s\n", (section == "" ? "-" : section), key, rest
+      sec = (section == "" ? "-" : tolower(section))
+      printf "%-15.15s  %-22s  %s\n", sec, key, rest
     }
   ' "$config"
 )"
@@ -41,6 +42,6 @@ chosen="$(printf '%s\n' "$list" | wofi --dmenu -i -p "Search keybindings (${conf
 
 # Selecting an entry copies its keybind to the clipboard (bounded by "] "
 # and " -> ", so this holds regardless of spaces in the section name).
-key="$(printf '%s' "$chosen" | sed -E 's/^\[[^]]*\][ \t]*//; s/[ \t]*->.*$//')"
+key="$(printf '%s' "$chosen" | cut -c18- | awk '{print $1}')"
 printf '%s' "$key" | wl-copy
 notify-send "Copied" "$key"

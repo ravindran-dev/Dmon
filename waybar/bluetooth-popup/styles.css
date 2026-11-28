@@ -1,4 +1,4 @@
-/* macOS Big Sur/Monterey Wi-Fi popover, adapted for GTK3.
+/* GRAPHITE popup (Wi-Fi / Bluetooth / Volume) - GTK3 layer-shell panel.
  * GTK's CSS engine has no backdrop-filter/blur (that's browser-CSS only) -
  * the translucency below relies on swayfx's compositor-side blur to actually
  * blur what's behind it; without that it still reads fine as a plain
@@ -12,20 +12,21 @@ window.wifi-popup {
 }
 
 box.wifi-popup-panel {
-  background-color: rgba(30, 30, 30, 0.94);
+  background-color: #111112;   /* solid: no compositor blur on full-screen popup surfaces */
   border-radius: 14px;
-  /* Neon cyan hairline - same #00ffff accent as the sway focused-window
-   * border and mako, so the popup reads as part of this desktop. */
-  border: 1px solid rgba(0, 255, 255, 0.75);
+  /* Graphite hairline + top sheen - same glass edge as waybar/mako/wofi. */
+  /* crisp grey rim, no glow (bar popups stay flat; drawn in CSS because the
+   * popup surface is full-screen and compositor effects can't target it) */
+  border: 1px solid rgba(138, 138, 144, 0.85);
   box-shadow:
-    0 0 10px rgba(0, 255, 255, 0.22),
-    0 12px 36px rgba(0, 0, 0, 0.45);
+    inset 0 1px rgba(255, 255, 255, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .wifi-popup * {
-  font-family: Inter, "SF Pro Display", "Noto Sans", sans-serif;
+  font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 13px;
-  color: #e5e5e7;
+  color: #cfcfd2;
 }
 
 /* The GTK theme paints ListBox/viewport/scrolledwindow with an opaque
@@ -51,7 +52,7 @@ box.wifi-popup-panel {
 .wifi-header label.title {
   font-size: 14px;
   font-weight: 600;
-  color: #e5e5e7;
+  color: #cfcfd2;
 }
 
 /* GTK3's Gtk.Switch draws its own thumb/trough; we can only recolor the
@@ -75,12 +76,12 @@ switch {
 }
 
 switch:checked {
-  background-color: #ff453a;
+  background-color: #6a6a70;
 }
 
 switch slider {
   border-radius: 999px;
-  background-color: #ffffff;
+  background-color: #d4d4d6;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   min-width: 22px;
   min-height: 22px;
@@ -91,7 +92,7 @@ switch slider {
   padding: 8px 16px 4px 16px;
   font-size: 11px;
   font-weight: 600;
-  color: #a1a1a6;
+  color: #7d7d83;
   letter-spacing: 0.04em;
 }
 
@@ -116,7 +117,7 @@ row.wifi-row:active {
 }
 
 .wifi-row label.ssid {
-  color: #e5e5e7;
+  color: #cfcfd2;
   font-size: 13px;
 }
 
@@ -125,12 +126,12 @@ row.wifi-row:active {
 }
 
 .wifi-row label.secondary {
-  color: #a1a1a6;
+  color: #7d7d83;
   font-size: 12px;
 }
 
 .wifi-row label.check {
-  color: #ff453a;
+  color: #cfcfd2;
   font-weight: 700;
 }
 
@@ -139,22 +140,22 @@ row.wifi-settings-row {
 }
 
 .wifi-settings-row label {
-  color: #d1d1d6;
+  color: #a8a8ad;
 }
 
 entry.wifi-password {
   background-color: rgba(255, 255, 255, 0.08);
-  color: #e5e5e7;
+  color: #cfcfd2;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   padding: 6px 10px;
-  caret-color: #ff453a;
+  caret-color: #cfcfd2;
 }
 
 button.wifi-flat {
   background: transparent;
   border: none;
-  color: #ff453a;
+  color: #cfcfd2;
   font-weight: 600;
 }
 
@@ -170,4 +171,68 @@ scrollbar {
 scrollbar slider {
   background-color: rgba(255, 255, 255, 0.18);
   border-radius: 999px;
+}
+
+/* ---- GTK theme leak guards (GRAPHITE) ------------------------------
+ * Our provider outranks the theme, but only for properties we set - the
+ * theme's own borders, gradients, inset highlights and blue focus rings
+ * leak through otherwise (white-edged buttons, blue slider trough). */
+.wifi-popup button,
+.wifi-popup button:hover,
+.wifi-popup button:active,
+.wifi-popup button:checked,
+.wifi-popup button:focus {
+  background-image: none;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  border: none;
+  outline: none;
+}
+.wifi-popup button { background-color: transparent; border-radius: 8px; }
+.wifi-popup button:hover { background-color: rgba(255, 255, 255, 0.06); }
+.wifi-popup button:active { background-color: rgba(255, 255, 255, 0.10); }
+.wifi-popup *:focus { outline: none; outline-width: 0; }
+
+.wifi-popup scale,
+.wifi-popup scale trough,
+.wifi-popup scale highlight,
+.wifi-popup scale fill {
+  border: none;
+  background-image: none;
+  box-shadow: none;
+  outline: none;
+}
+.wifi-popup scale slider {
+  border: none;
+  background-image: none;
+  outline: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.wifi-popup switch,
+.wifi-popup switch:checked,
+.wifi-popup switch slider {
+  border: none;
+  background-image: none;
+  outline: none;
+}
+.wifi-popup switch { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.wifi-popup switch slider { background-color: #cfcfd2; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+.wifi-popup switch:checked slider { background-color: #ffffff; }
+
+.wifi-popup entry,
+.wifi-popup entry:focus {
+  background-image: none;
+  box-shadow: none;
+  outline: none;
+}
+.wifi-popup entry:focus { border-color: rgba(255, 255, 255, 0.24); }
+
+/* text selection: grey, not the theme's blue */
+.wifi-popup entry selection,
+.wifi-popup label selection,
+.wifi-popup selection {
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }

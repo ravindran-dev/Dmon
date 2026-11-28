@@ -1,24 +1,45 @@
+# GRAPHITE notifications - glass panel with the same glossy grey frame as
+# focused windows: crisp #8a8a90 edge, no compositor shadow (it would wrap
+# the whole stack in one box). Sits 6px under the bar.
 font=JetBrainsMono Nerd Font 10
-background-color=#0E1218D9
-text-color=#EDF3FB
-border-color=#00FFFFFF
-progress-color=over #58A6FFE6
+background-color=#111112F2
+text-color=#A8A8AD
+border-color=#8A8A90FF
+progress-color=over #2E2E31CC
 border-size=2
-border-radius=16
-padding=12
-margin=12
-outer-margin=48,0,0,0
-anchor=top-center
+border-radius=12
+padding=14,16
+margin=0,0,6,0
+outer-margin=6,10,0,0
+anchor=top-right
 layer=overlay
-max-icon-size=48
-icon-path=/usr/share/icons/hicolor
-width=420
-height=120
+max-icon-size=40
+icon-path=/usr/share/icons/Adwaita
+width=380
+height=140
+max-visible=4
 default-timeout=5000
 ignore-timeout=1
+format=<b>%s</b>\n%b
 on-button-left=dismiss
 on-button-right=invoke-default-action
 
+[urgency=low]
+text-color=#7D7D83
+
 [urgency=critical]
-border-color=#FF006ECC
+text-color=#E4E4E6
+border-color=#CFCFD299
+background-color=#1A1A1CE6
 default-timeout=0
+
+[mode=do-not-disturb]
+invisible=1
+
+# Usage alerts from the AI usage monitor are informative, not blocking:
+# they clear by themselves even when critical (later sections win in mako).
+[app-name="AI Usage"]
+default-timeout=10000
+
+[app-name="AI Usage" urgency=critical]
+default-timeout=15000

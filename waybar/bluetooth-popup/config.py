@@ -14,9 +14,9 @@ ICON_BT_OFF = "\U000F00B2"     # 󰂲 nf-md-bluetooth_off
 ICON_BT_CONNECTED = "\U000F00B1"  # 󰂱 nf-md-bluetooth_connect
 ICON_CHECK = "✓"
 
-FONT_STACK = "Inter, 'SF Pro Display', 'Noto Sans', sans-serif"
+FONT_STACK = "'JetBrainsMono Nerd Font', monospace"
 
-ANIM_DURATION_MS = 150
+ANIM_DURATION_MS = 110
 ANIM_SLIDE_PX = 8
 ANIM_FPS = 60
 

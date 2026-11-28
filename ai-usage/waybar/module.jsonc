@@ -1,0 +1,10 @@
+// AI usage module - add "custom/ai-usage" to modules-left/-right.
+"custom/ai-usage": {
+  "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py",
+  "return-type": "json",
+  "interval": 10,
+  "signal": 9,
+  "tooltip": true,
+  "on-click": "$HOME/.local/bin/ai-usage-popup",
+  "on-click-right": "$HOME/.local/bin/ai-usage-refresh"
+}

@@ -18,30 +18,56 @@ set $down j
 set $up k
 set $right l
 
-### LOOK
+### LOOK - GRAPHITE (developer edition)
+# One monochrome palette across sway, waybar, popups, mako, wofi, rofi,
+# swaylock and kitty - see THEME.md. No hue anywhere: hierarchy comes from
+# luminance only, and "liquidity" from swayfx's desaturated blur + soft
+# shadows + rounded corners (swayfx.conf), not from colour.
 default_border pixel 2
 default_floating_border pixel 2
-gaps inner 10
-gaps outer 12
+titlebar_padding 8 4
+gaps inner 8
+gaps outer 10
 smart_gaps off
 font pango:JetBrainsMono Nerd Font 10
 
-# Neon border colors
-client.focused          #00ffff #00ffff #000000 #00ffff #00ffff
-client.focused_inactive #1e1e1e #1e1e1e #aaaaaa #555555 #1e1e1e
-client.unfocused        #1e1e1e #1e1e1e #aaaaaa #555555 #1e1e1e
-client.urgent           #ff006e #ff006e #ffffff #ff006e #ff006e
-client.placeholder      #000000 #000000 #ffffff #000000 #000000
+# Glossy grey frame (Hyprland-style). swayfx has no gradient borders, so the
+# gloss is built from a crisp light-grey 2px edge + a soft light halo
+# (shadow_color in swayfx.conf) on the focused window; unfocused windows get
+# a quiet dark edge and a normal dark drop shadow.
+# class                 border  bg      text    indicator child_border
+client.focused          #8a8a90 #1a1a1c #e4e4e6 #a8a8ad   #8a8a90
+client.focused_inactive #2e2e31 #141416 #7d7d83 #2e2e31   #2e2e31
+client.unfocused        #222225 #111112 #5a5a5f #222225   #222225
+client.urgent           #cfcfd2 #2a2a2d #e4e4e6 #cfcfd2   #cfcfd2
+client.placeholder      #0a0a0b #0a0a0b #5a5a5f #0a0a0b   #0a0a0b
+client.background       #0a0a0b
 
 ### WALLPAPER
-output * bg /home/ravi/Pictures/wallpaper.png fill
+# The wallpaper is awww's alone (Super+W picker, animated transitions, saved
+# choice restored at login). swaybg is disabled: sway restarts it on every
+# reload and, being newer on the same background layer, it covers awww.
+swaybg_command -
+exec_always python3 /home/ravi/.config/sway/wallpaper/wallpaper.py restore
+exec python3 /home/ravi/.config/sway/wallpaper/wallpaper.py thumbs
 
 ### AUTOSTART
 exec_always systemctl --user set-environment XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland BROWSER=brave-nightly
 exec_always systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK
 exec_always dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland BROWSER=brave-nightly
-exec_always sh -c 'pkill -x waybar || true; exec waybar -c /home/ravi/.config/waybar/config -s /home/ravi/.config/waybar/style.css'
-exec mako
+# Tray registry that outlives waybar restarts (waybar then only hosts it);
+# without this, every sway reload kills Electron tray icons - and OpenWhispr's
+# control menu with them. Must start before waybar.
+exec python3 /home/ravi/.config/sway/sni-watcher.py
+exec_always gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+exec_always gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark
+# The sway bar lives in ~/.config/sway/waybar so the Hyprland waybar setup in
+# ~/.config/waybar stays untouched.
+exec_always sh -c 'pkill -x waybar || true; exec waybar -c "$HOME/.config/sway/waybar/config" -s "$HOME/.config/sway/waybar/style.css"'
+# mako owns notifications in sway; swaync (Hyprland's daemon) is D-Bus
+# activated and would otherwise grab org.freedesktop.Notifications first.
+exec sh -c 'pkill -x swaync; sleep 0.3; exec mako'
+bindsym $mod+Shift+n exec makoctl dismiss --all
 # nm-applet removed: waybar's network module + network-popup.sh + right-click
 # nm-connection-editor cover it, and no VPN profiles exist. Saved ~48 MB RSS.
 # Restore with: exec nm-applet
@@ -61,6 +87,18 @@ exec_always /home/ravi/.config/sway/volume-osd-daemon.sh
 # 5 becomes 1, 2, 3 once nothing's left on 3 or 4) - see
 # workspace-renumber.py's own docstring for the collision-safety proof.
 exec_always /home/ravi/.config/sway/workspace-renumber-daemon.sh
+# Hyprland-style dwindle: each new window splits along the focused window's
+# longer side (wide -> side by side, tall -> stacked). Single instance via lock.
+exec_always python3 /home/ravi/.config/sway/autotiling.py
+# OpenWhispr state for the bar button (listening/ready/off). Runs OUTSIDE
+# waybar: waybar's tray is the StatusNotifierWatcher, so asking it from the
+# bar's own image-module exec would deadlock the bar.
+exec_always python3 /home/ravi/.config/sway/waybar/scripts/openwhispr-ctl.py watch
+# Warm bar popups: GTK pre-imported, waiting on a FIFO, so a click shows the
+# popup without ~0.3 s of Python/GTK start-up (scripts/popup.sh; one lock each).
+# AI usage popup (Claude/Codex limits) pre-started for an instant open
+exec_always $HOME/.local/bin/ai-usage-popup --serve
+exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
 
 ### TERMINAL
 bindsym $mod+Return exec $term
@@ -122,7 +160,7 @@ bindsym $mod+f fullscreen toggle
 bindsym $mod+n splitv
 bindsym $mod+Shift+b splith
 bindsym $mod+s layout stacking
-bindsym $mod+w layout tabbed
+bindsym $mod+t layout tabbed      # (Super+W is the wallpaper picker, as on Hyprland)
 bindsym $mod+Shift+f layout toggle split
 bindsym Print exec grim ~/Pictures/screenshot-$(date +%F-%T).png
 bindsym Shift+Print exec grim -g "$(slurp)" ~/Pictures/area-$(date +%F-%T).png
@@ -132,10 +170,33 @@ bindsym Ctrl+Print exec grim -g "$(slurp)" - | wl-copy
 bindsym $mod+Shift+s exec grim -g "$(slurp)" - | tee ~/Pictures/area-$(date +%F-%T).png | wl-copy
 ### CUSTOM APP BINDINGS
 bindsym $mod+b exec firefox
-bindsym $mod+e exec /home/ravi/.local/bin/rootlink
+bindsym $mod+e exec env GTK_THEME=Adwaita:dark thunar   # file manager, neutral dark GTK (KDE settings.ini says light Breeze)
 bindsym $mod+Shift+m exec thunderbird  # email client
 bindsym $mod+Shift+v exec code         # VS Code
 bindsym $mod+Shift+d exec discord      # or any app
+
+### HOTSPOT
+# Wi-Fi hotspot popup (GTK, backend ~/dotfiles/hotspot/hotspot.py); --fixed = bar position
+bindsym $mod+Shift+h exec $HOME/.config/sway/waybar/scripts/popup.sh hotspot --fixed
+
+### OPENWHISPR
+# Voice dictation (~/dotfiles/openwhispr) - OpenWhispr keeps its own floating
+# pill in the bottom-right corner (vendor layout).
+# OpenWhispr exports no D-Bus control service on sway (only in GNOME/Hyprland
+# mode), so these click its tray-menu items over D-Bus instead.
+bindsym $mod+grave exec $HOME/.config/sway/waybar/scripts/openwhispr.sh toggle
+bindsym Ctrl+Shift+space exec $HOME/.config/sway/waybar/scripts/openwhispr.sh agent
+# Recorder pill + meeting toast: float on top, no border, never steal focus
+for_window [app_id="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"] floating enable, sticky enable, border none
+for_window [class="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"] floating enable, sticky enable, border none
+no_focus [app_id="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"]
+no_focus [class="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"]
+for_window [app_id="(?i)open-?whispr" title="Control Panel"] floating enable, move position center
+for_window [class="(?i)open-?whispr" title="Control Panel"] floating enable, move position center
+
+### WALLPAPER
+bindsym $mod+w exec $HOME/.config/sway/waybar/scripts/popup.sh wallpaper
+bindsym Ctrl+Alt+w exec python3 $HOME/.config/sway/wallpaper/wallpaper.py random
 
 ### KEYBINDINGS POPUP
 # Searchable list of every bindsym in this file, grouped by section (requires wofi).
@@ -164,11 +225,6 @@ for_window [app_id="wofi"] floating enable, border pixel 0, sticky enable, move 
 for_window [app_id="kitty" title="btop"] floating enable, resize set 1100 700, move position center
 for_window [app_id="kitty" title="Calendar"] floating enable, resize set 520 400, move absolute position 1390 48
 
-# Rootlink draws its own rounded window chrome and shadow (Finder-style
-# floating window); a sway-drawn border/titlebar on top of that reads as a
-# double outline, so this strips sway's own decoration and lets the app's
-# QML chrome be the only frame.
-for_window [app_id="rootlink"] floating enable, border pixel 0, move position center
 
 
 ### AUDIO
@@ -191,6 +247,15 @@ input "type:pointer" {
 }
 input "type:touchpad" {
     natural_scroll enabled
+    # Windows / Hyprland style: tap = click, and tap-then-touch-and-move =
+    # drag (double-tap-drag to select text) - no press-and-hold needed.
+    tap enabled
+    tap_button_map lrm
+    drag enabled
+    drag_lock disabled
+    dwt enabled
+    middle_emulation enabled
+    scroll_method two_finger
 }
 input "7247:72:SIGMACHIP_Usb_Mouse" {
     natural_scroll disabled
@@ -209,3 +274,8 @@ input "type:mouse" {
 # vanilla sway. A missing include is non-fatal, so if that file isn't
 # installed (vanilla sway), the config still loads - just without effects.
 include /home/ravi/.config/sway/swayfx.conf
+
+### NVIDIA (hybrid Intel + RTX)
+# Optional, installed separately by nvidia/install-nvidia.sh. Missing
+# include is non-fatal, so this line is inert until that runs.
+include /home/ravi/.config/sway/nvidia.conf

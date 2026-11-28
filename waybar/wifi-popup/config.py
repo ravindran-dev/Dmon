@@ -16,17 +16,15 @@ HOVER = "rgba(255, 255, 255, 0.05)"
 # on) - the alpha here just has to be low enough for that to have something
 # to blur. If swayfx isn't active, this alpha alone still reads fine as a
 # plain translucent panel.
-BG = "rgba(30, 30, 30, 0.82)"
-BG_SOLID_FALLBACK = "#1e1e1e"
+BG = "#111112"
+BG_SOLID_FALLBACK = "#111112"
 
-TEXT = "#e5e5e7"
-TEXT_SECONDARY = "#a1a1a6"
+TEXT = "#cfcfd2"
+TEXT_SECONDARY = "#7d7d83"
 
-# The user's own reference screenshot shows a coral/red accent switch and
-# red "known network" indicator (a custom macOS accent color, not the
-# stock blue) - matched here rather than assuming default Apple blue.
-ACCENT = "#ff453a"
-ACCENT_DIM = "rgba(255, 69, 58, 0.35)"
+# Graphite theme: the accent is simply the brightest grey - no hue.
+ACCENT = "#cfcfd2"
+ACCENT_DIM = "rgba(207, 207, 210, 0.25)"
 
 # Wi-Fi glyphs: reused verbatim from network-popup.sh's already-confirmed
 # rendering (0xF05A9/0xF05AA), not retyped from memory - Nerd Font private-use
@@ -55,9 +53,9 @@ def signal_icon(strength):
 # Inter is metrically close and fully open (SIL OFL) - staged as an
 # optional `sudo pacman -S inter-font` install; falls back cleanly to
 # Noto Sans (already installed) if that step hasn't been run yet.
-FONT_STACK = "Inter, 'SF Pro Display', 'Noto Sans', sans-serif"
+FONT_STACK = "'JetBrainsMono Nerd Font', monospace"
 
-ANIM_DURATION_MS = 150
+ANIM_DURATION_MS = 110
 ANIM_SLIDE_PX = 8
 ANIM_FPS = 60
 

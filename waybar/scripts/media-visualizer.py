@@ -20,10 +20,11 @@ session has already gone to some effort to keep power-efficient.
 """
 import asyncio
 import json
+import os
 import shutil
 import sys
 
-CAVA_CONFIG = "/home/ravi/.config/waybar/media-visualizer-cava.conf"
+CAVA_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "media-visualizer-cava.conf")
 BARS = "▁▂▃▄▅▆▇█"
 MAX_LABEL = 20
 FIELD_SEP = "\x1f"  # ASCII unit separator - won't collide with real track text

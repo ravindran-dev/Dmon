@@ -15,6 +15,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
 import network
+import warm
 import ui
 
 LOCK_PATH = "/run/user/{}/wifi-popup.lock".format(os.getuid())
@@ -51,11 +52,13 @@ def _close_other_waybar_popups():
         # isn't as cheap as it looks. Without a timeout this could block
         # the popup from ever opening; with one, worst case is just a stale
         # wofi window staying open an extra moment.
-        subprocess.run(["pkill", "-u", os.environ.get("USER", ""), "-f", "wofi.*--prompt"],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        __import__("threading").Thread(  # background + reaped (warm popups re-exec, never exit)
+            target=subprocess.run, daemon=True,
+            args=(["pkill", "-u", os.environ.get("USER", ""), "-f", "wofi.*--prompt"],),
+            kwargs={"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}).start()
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
-    for pid_path in (BLUETOOTH_PID_PATH, VOLUME_PID_PATH):
+    for pid_path in (BLUETOOTH_PID_PATH, VOLUME_PID_PATH, "/run/user/{}/calendar-popup.pid".format(os.getuid()), "/run/user/{}/hotspot-popup.pid".format(os.getuid()), "/run/user/{}/openwhispr-popup.pid".format(os.getuid())):
         try:
             with open(pid_path) as f:
                 other_pid = int(f.read().strip())
@@ -103,7 +106,7 @@ def main():
             pass
         fcntl.flock(lock_fd, fcntl.LOCK_UN)
         os.close(lock_fd)
-        os._exit(0)
+        warm.finish()
 
     popup = ui.WifiPopup(net, on_closed=quit_app)
 
@@ -123,4 +126,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    warm.serve_or_run(main)

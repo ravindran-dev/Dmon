@@ -10,6 +10,7 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 
 import config
 import animations
+import network
 
 BAR_HEIGHT = 34 + 8 + 6  # waybar height + its margin-top + a small macOS-like gap
 # Deliberately a fixed anchor, not "under whichever button was clicked":
@@ -219,11 +220,18 @@ class WifiPopup(Gtk.Window):
         self._hotspot_form_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         wrap.pack_start(self._hotspot_form_box, False, False, 0)
 
+        # full hotspot panel: devices, pause/resume, Wi-Fi impact, settings
+        more = Gtk.Button(label="Devices & settings  ›")
+        more.get_style_context().add_class("wifi-flat")
+        more.get_style_context().add_class("wifi-hotspot-more")
+        more.set_halign(Gtk.Align.START)
+        more.connect("clicked", lambda *_: self._open_hotspot_panel())
+        wrap.pack_start(more, False, False, 0)
+
         self._root.pack_end(wrap, False, False, 0)
 
     def show_animated(self):
-        self.show_all()
-        animations.fade_slide_in(self, self._root, BAR_HEIGHT, config.ANIM_SLIDE_PX, config.ANIM_DURATION_MS)
+        animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP, config.ANIM_SLIDE_PX, config.ANIM_DURATION_MS)
         self._start_periodic_scan()
 
     def _start_periodic_scan(self):
@@ -337,10 +345,23 @@ class WifiPopup(Gtk.Window):
 
     def _on_hotspot_activated(self, ok, err):
         def _apply():
+            if not ok and err and err.startswith(network.DISCONNECT_PREFIX):
+                # starting would cut this laptop's Wi-Fi: hand over to the
+                # hotspot panel, which explains why and asks first
+                self._open_hotspot_panel("--confirm-start")
+                return
             if not ok:
                 self._hotspot_error = err or "Hotspot action failed"
             self.refresh()
         GLib.idle_add(_apply)
+
+    def _open_hotspot_panel(self, *args):
+        import os
+        import subprocess
+        panel = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             "hotspot-popup", "hotspot_popup.py")
+        subprocess.Popen(["python3", panel, "--fixed", *args], start_new_session=True)
+        self.close_popup()
 
     def _on_hotspot_change_clicked(self, _btn):
         # Reuses the same setup-form UI as first-time creation, but in

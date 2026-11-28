@@ -1,5 +1,7 @@
+/* GRAPHITE launcher - glass panel (swayfx layer_effects "wofi"),
+ * monochrome selection, monospace everywhere. */
 * {
-  font-family: "JetBrainsMono Nerd Font", "Noto Sans", sans-serif;
+  font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 13px;
   border: none;
   border-radius: 0;
@@ -7,10 +9,10 @@
 
 window {
   margin: 0;
-  background-color: rgba(17, 24, 39, 0.93);
-  border: 2px solid #00ffff;
-  border-radius: 16px;
-  color: #e5e7eb;
+  background: rgba(17, 17, 18, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 14px;
+  color: #a8a8ad;
 }
 
 #outer-box {
@@ -19,49 +21,59 @@ window {
 }
 
 #input {
-  margin: 0 0 12px 0;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background-color: rgba(30, 41, 59, 0.95);
-  color: #f8fafc;
-  caret-color: #00ffff;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 0 0 10px 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #cfcfd2;
+  caret-color: #cfcfd2;
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 #input:focus {
-  border-color: #00ffff;
-  box-shadow: inset 0 0 0 1px rgba(0, 255, 255, 0.35);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
 }
 
-#inner-box {
-  margin: 0;
-  padding: 4px;
-}
-
+#inner-box,
 #scroll {
   margin: 0;
   padding: 0;
 }
 
 #entry {
-  padding: 10px 12px;
-  border-radius: 12px;
-  color: #e5e7eb;
+  padding: 8px 12px;
+  margin: 1px 0;
+  border-radius: 8px;
+  outline: none;
+  color: #8a8a90;
   background-color: transparent;
-}
-
-#entry:selected {
-  background: linear-gradient(135deg, rgba(0, 255, 255, 0.94), rgba(255, 0, 110, 0.90));
-  color: #08111d;
+  transition: all 120ms ease;
 }
 
 #entry:hover {
-  background-color: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  color: #a8a8ad;
+}
+
+#entry:selected {
+  background: rgba(255, 255, 255, 0.09);
+  color: #e4e4e6;
+  outline: none;
+  box-shadow: none;
+}
+
+/* theme leak guards: no focus ring / gradient on the selected row */
+#entry:selected:focus,
+#entry:focus {
+  outline: none;
+  box-shadow: none;
+  border: none;
 }
 
 #entry:selected #text,
 #entry:selected image {
-  color: #08111d;
+  color: #e4e4e6;
 }
 
 #text {
@@ -70,6 +82,11 @@ window {
 
 #img {
   margin-right: 8px;
+  -gtk-icon-effect: dim;
+}
+
+#entry:selected #img {
+  -gtk-icon-effect: none;
 }
 
 scrollbar,

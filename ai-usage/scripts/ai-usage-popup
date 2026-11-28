@@ -1,0 +1,16 @@
+#!/bin/sh
+# Open/close the AI Usage popup (waybar on-click).
+#   ai-usage-popup            toggle (warm instance if one is waiting, else cold)
+#   ai-usage-popup --serve    pre-start a warm instance (compositor autostart)
+APP="${AI_USAGE_HOME:-$HOME/.local/share/ai-usage}/popup/ai_usage_popup.py"
+R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+[ "$1" = "--serve" ] && exec python3 "$APP" --serve
+pid="$(cat "$R/ai-usage-popup.pid" 2>/dev/null)"
+if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+  exec kill -USR1 "$pid"                                   # second click closes
+fi
+fifo="$R/graphite-ai_usage_popup.fifo"
+if [ -p "$fifo" ] && printf 'show\n' | dd of="$fifo" oflag=nonblock status=none 2>/dev/null; then
+  exit 0                                                   # warm: shows instantly
+fi
+exec python3 "$APP"                                        # cold fallback

@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import warm  # noqa: E402  (warm-start, see warm.py)
 
 import gi
 
@@ -44,11 +45,13 @@ def _close_other_waybar_popups():
         # confirmed live to sometimes take far longer than expected to
         # return on this system, which without a timeout could block this
         # popup from ever opening.
-        subprocess.run(["pkill", "-u", os.environ.get("USER", ""), "-f", "wofi.*--prompt"],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        __import__("threading").Thread(  # background + reaped (warm popups re-exec, never exit)
+            target=subprocess.run, daemon=True,
+            args=(["pkill", "-u", os.environ.get("USER", ""), "-f", "wofi.*--prompt"],),
+            kwargs={"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}).start()
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
-    for pid_path in (WIFI_PID_PATH, BLUETOOTH_PID_PATH):
+    for pid_path in (WIFI_PID_PATH, BLUETOOTH_PID_PATH, "/run/user/{}/calendar-popup.pid".format(os.getuid()), "/run/user/{}/hotspot-popup.pid".format(os.getuid()), "/run/user/{}/openwhispr-popup.pid".format(os.getuid())):
         try:
             with open(pid_path) as f:
                 other_pid = int(f.read().strip())
@@ -92,7 +95,7 @@ def main():
             pass
         fcntl.flock(lock_fd, fcntl.LOCK_UN)
         os.close(lock_fd)
-        os._exit(0)
+        warm.finish()
 
     popup = ui.VolumePopup(aud, on_closed=quit_app)
 
@@ -109,4 +112,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    warm.serve_or_run(main)

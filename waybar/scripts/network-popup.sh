@@ -3,7 +3,7 @@ set -euo pipefail
 
 export LC_ALL=C
 
-popup_style="$HOME/.config/waybar/network-popup.css"
+popup_style="$HOME/.config/sway/waybar/network-popup.css"
 popup_match="wofi.*${popup_style}"
 
 if pgrep -u "$USER" -f "$popup_match" >/dev/null; then

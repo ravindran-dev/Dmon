@@ -1,0 +1,13 @@
+/* AI usage module - neutral capsule; the coloured dots carry the accents. */
+#custom-ai-usage {
+  padding: 0 10px;
+  margin: 5px 4px 5px 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+#custom-ai-usage:hover   { background: rgba(255, 255, 255, 0.08); }
+#custom-ai-usage.warning { background: rgba(224, 177, 79, 0.14); }
+#custom-ai-usage.critical{ background: rgba(224, 96, 79, 0.18); }
+#custom-ai-usage.offline,
+#custom-ai-usage.empty   { opacity: 0.6; }

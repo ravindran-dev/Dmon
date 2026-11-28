@@ -1,0 +1,121 @@
+#!/bin/bash
+# GRAPHITE hotspot root helper - run via pkexec (polkit: org.graphite.hotspot.helper).
+# Deliberately tiny and strict: every argument is validated, nothing else runs.
+#
+#   vif-add <parent> <vif>   create an AP virtual interface (concurrent client+AP)
+#   vif-del <vif>            remove it
+#   block   <mac>            pause a hotspot client's internet (nftables set)
+#   unblock <mac>            resume it
+#   kick    <iface> <mac>    deauthenticate a client (it may rejoin by itself)
+#   ap-start <vif> <uplink> <channel> <ssid-hex> <psk>
+#                            concurrent hotspot: hostapd + dnsmasq + NAT on <vif>
+#                            (NetworkManager can't: its wpa_supplicant must first
+#                            claim the AP interface as a 2nd client, which the
+#                            chip's "managed <= 1" combination forbids)
+#   ap-stop                  tear the concurrent hotspot down again
+#   ap-log                   last hostapd output (why a start failed)
+set -euo pipefail
+IFACE_RE='^[a-z][a-z0-9]{1,14}$'
+MAC_RE='^([0-9a-f]{2}:){5}[0-9a-f]{2}$'
+die() { echo "graphite-hotspot-helper: $*" >&2; exit 2; }
+RUN=/run/graphite-hotspot
+SUBNET=10.42.1
+iface() { [[ $1 =~ $IFACE_RE ]] || die "bad interface: $1"; }
+mac()   { [[ ${1,,} =~ $MAC_RE ]] || die "bad mac: $1"; }
+
+ensure_table() {
+  nft list table inet graphite_hotspot >/dev/null 2>&1 && return
+  nft -f - <<'NFT'
+table inet graphite_hotspot {
+  set paused { type ether_addr; }
+  chain forward {
+    type filter hook forward priority -10; policy accept;
+    ether saddr @paused drop
+  }
+}
+NFT
+}
+
+case "${1:-}" in
+  vif-add)
+    iface "${2:-}"; iface "${3:-}"
+    if ! iw dev "$3" info >/dev/null 2>&1; then
+      iw dev "$2" interface add "$3" type __ap
+      # distinct, locally administered MAC so NetworkManager treats it as its own device
+      base="$(cat "/sys/class/net/$2/address")"
+      ip link set dev "$3" address "$(printf '%02x' $(( (0x${base:0:2} | 0x02) ^ 0x04 )))${base:2}"
+    fi ;;
+  vif-del)
+    iface "${2:-}"; iw dev "$2" del 2>/dev/null || true ;;
+  block)
+    mac "${2:-}"; ensure_table; nft add element inet graphite_hotspot paused "{ ${2,,} }" ;;
+  unblock)
+    mac "${2:-}"; ensure_table; nft delete element inet graphite_hotspot paused "{ ${2,,} }" 2>/dev/null || true ;;
+  kick)
+    iface "${2:-}"; mac "${3:-}"; iw dev "$2" station del "${3,,}" ;;
+  ap-start)
+    iface "${2:-}"; iface "${3:-}"
+    [[ ${4:-} =~ ^[0-9]{1,3}$ ]] || die "bad channel"
+    [[ ${5:-} =~ ^([0-9a-f]{2}){1,32}$ ]] || die "bad ssid (hex)"
+    [[ ${6:-} =~ ^[[:print:]]{8,63}$ ]] || die "bad passphrase (8-63 printable ASCII)"
+    command -v hostapd >/dev/null || die "hostapd not installed"
+    vif=$2 up=$3 ch=$4 ssid=$5 psk=$6
+    mkdir -p -m 755 "$RUN"
+    "$0" ap-stop >/dev/null 2>&1 || true
+    "$0" vif-add "$up" "$vif"
+    echo "$vif" > "$RUN/vif"   # so ap-stop can remove it even if start fails
+    nmcli device set "$vif" managed no 2>/dev/null || true
+    ip addr flush dev "$vif"; ip addr add "$SUBNET.1/24" dev "$vif"; ip link set "$vif" up
+    if (( ch > 14 )); then hw="hw_mode=a
+ieee80211ac=1"; else hw="hw_mode=g"; fi
+    umask 077
+    cat > "$RUN/hostapd.conf" <<CONF
+interface=$vif
+driver=nl80211
+ctrl_interface=$RUN/hostapd
+ssid2=$ssid
+$hw
+channel=$ch
+country_code=IN
+ieee80211d=1
+ieee80211n=1
+wmm_enabled=1
+auth_algs=1
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+ieee80211w=1
+wpa_passphrase=$psk
+CONF
+    umask 022
+    if ! hostapd -B -P "$RUN/hostapd.pid" -f "$RUN/hostapd.log" "$RUN/hostapd.conf"; then
+      "$0" ap-stop >/dev/null 2>&1 || true
+      die "hostapd failed: $(tail -3 "$RUN/hostapd.log" 2>/dev/null | tr '\n' ' ')"
+    fi
+    dnsmasq --conf-file=/dev/null --interface="$vif" --bind-interfaces --except-interface=lo \
+      --listen-address="$SUBNET.1" --dhcp-range="$SUBNET.10,$SUBNET.250,12h" \
+      --dhcp-option=option:router,"$SUBNET.1" --dhcp-option=option:dns-server,"$SUBNET.1" \
+      --dhcp-leasefile="$RUN/leases" --pid-file="$RUN/dnsmasq.pid"
+    chmod 644 "$RUN/leases" 2>/dev/null || true
+    sysctl -qw net.ipv4.ip_forward=1
+    nft -f - <<NFT
+table ip graphite_hotspot_nat {
+  chain postrouting { type nat hook postrouting priority 100; ip saddr $SUBNET.0/24 oifname "$up" masquerade; }
+}
+NFT
+    echo "$vif $up $ch" > "$RUN/active" ;;
+  ap-stop)
+    [[ -f $RUN/hostapd.pid ]] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null || true
+    [[ -f $RUN/dnsmasq.pid ]] && kill "$(cat "$RUN/dnsmasq.pid")" 2>/dev/null || true
+    nft delete table ip graphite_hotspot_nat 2>/dev/null || true
+    for f in "$RUN/active" "$RUN/vif"; do
+      [[ -f $f ]] || continue
+      read -r vif _ < "$f"
+      [[ $vif =~ $IFACE_RE ]] || continue
+      ip addr flush dev "$vif" 2>/dev/null || true; iw dev "$vif" del 2>/dev/null || true
+    done
+    rm -f "$RUN/active" "$RUN/vif" "$RUN/hostapd.pid" "$RUN/dnsmasq.pid" "$RUN/hostapd.conf" ;;
+  ap-log)
+    tail -20 "$RUN/hostapd.log" 2>/dev/null || true ;;
+  *) die "usage: vif-add <parent> <vif> | vif-del <vif> | block <mac> | unblock <mac> | kick <iface> <mac> | ap-start <vif> <uplink> <ch> <ssid-hex> <psk> | ap-stop | ap-log" ;;
+esac
