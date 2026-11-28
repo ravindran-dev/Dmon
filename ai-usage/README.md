@@ -16,14 +16,16 @@ you first). `*` = the data is older than `stale_after_minutes`.
 | | Claude Code | Codex |
 |---|---|---|
 | Plan limits | `~/.claude.json` → `cachedUsageUtilization` (the server's own utilization, cached by Claude Code: 5-hour + weekly, `resets_at`, `fetchedAtMs`) | `~/.codex/sessions/**/rollout-*.jsonl` → `token_count` events → `rate_limits.primary/secondary` (`used_percent`, `window_minutes`, `resets_at`) |
-| Freshness | live (60 s) - or Claude Code's last fetch | as of the last Codex turn |
+| Freshness | live (3 min) - or Claude Code's last fetch | as of the last Codex turn |
 | Tokens today | `~/.claude/projects/*/*.jsonl` `message.usage`, deduplicated by message id | `last_token_usage` of today's `token_count` events |
 
 * **Live Claude data (opt-in, on by default here).** Claude Code refreshes its
   cache only every ~1-2 h, so with `"claude_live": true` the daemon asks
   Anthropic directly - the same `GET api.anthropic.com/api/oauth/usage` that
-  Claude Code makes - every 60 s while a Claude session or the popup is active
-  (5 min when idle). It uses the OAuth token Claude Code already keeps in
+  Claude Code makes - every 3 min while a Claude session or the popup is active
+  (10 min when idle, never more than once per 2 min). If Anthropic answers
+  429 (too many requests) it pauses as long as asked, or 5 -> 10 -> 20 -> 30
+  min, and the card says when it resumes. It uses the OAuth token Claude Code already keeps in
   `~/.claude/.credentials.json`: read into memory per request, never copied,
   stored, logged or refreshed. Nothing else is sent. The card says `live ·` or
   `cached ·`. Turn it off in the popup's settings to go fully local.
@@ -75,7 +77,7 @@ separately per provider and per window; each fires once per reset period
 { "show_claude": true, "show_codex": true, "warn_percent": 20,
   "critical_percent": 5, "notifications": true,
   "stale_after_minutes": 180, "tick_seconds": 10,
-  "claude_live": true, "live_interval_seconds": 60, "idle_interval_seconds": 300 }
+  "claude_live": true, "live_interval_seconds": 180, "idle_interval_seconds": 600 }
 ```
 
 ## How it works

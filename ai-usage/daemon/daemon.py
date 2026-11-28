@@ -45,8 +45,10 @@ class Daemon:
         self.last_bar = None
         self.errors = {}
         self.results = {}
-        self.live_next = 0.0
-        self.live_backoff = 1
+        self.live_next = 0.0         # next scheduled live fetch
+        self.live_hold = 0.0         # rate-limited: no fetch at all before this
+        self.live_last = 0.0         # last attempt (popup pokes respect MIN_GAP)
+        self.live_strikes = 0        # consecutive 429s
         self.live_running = False
 
     # ---- watching ------------------------------------------------------------
@@ -132,20 +134,62 @@ class Daemon:
             threading.Thread(target=self._live_worker, args=(cfg,), daemon=True).start()
         return True
 
+    # The usage endpoint is shared with Claude Code itself (same login), so be
+    # gentle: >= 2 min between calls, and on HTTP 429 obey Retry-After or back
+    # off 5 -> 10 -> 20 -> 30 min. A popup open never jumps a back-off.
+    MIN_GAP = 120
+    MAX_HOLD = 1800
+
     def _live_worker(self, cfg):
         claude = self.collectors[0]
+        now_ = time.time()
+        self.live_last = now_
+        active = self._active()
+        interval = max(self.MIN_GAP, int(cfg.get("live_interval_seconds", 180) if active
+                                         else cfg.get("idle_interval_seconds", 600)))
         try:
             claude.live = fetch_live()
-            claude.live_error = None
-            self.live_backoff = 1
+            claude.live_error = claude.live_retry_at = None
+            self.live_strikes = 0
+            self.live_next = now_ + interval
         except LiveError as e:            # message never contains the token
-            claude.live_error = str(e)
-            if "429" in str(e):
-                self.live_backoff = min(self.live_backoff * 2, 15)
-        interval = cfg.get("live_interval_seconds", 60) if self._active() else cfg.get("idle_interval_seconds", 300)
-        self.live_next = time.time() + interval * self.live_backoff
+            if e.status == 429:
+                self.live_strikes += 1
+                wait = min(self.MAX_HOLD, max(e.retry_after or 0, 300 * 2 ** (self.live_strikes - 1)))
+                self.live_hold = self.live_next = now_ + wait
+                claude.live_error, claude.live_retry_at = "rate_limited", self.live_hold
+            else:
+                claude.live_error, claude.live_retry_at = str(e), None
+                self.live_next = now_ + interval
         self.live_running = False
         GLib.idle_add(self.refresh)
+
+    def _restore_live(self):
+        """Keep the last live numbers across a daemon restart (they are only
+        percentages + reset times from our own state file - no login data),
+        and don't call the endpoint again right away if they are recent."""
+        try:
+            c = json.load(open(STATE_FILE))["providers"]["claude"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        claude = self.collectors[0]
+        if c.get("live_retry_at") and c["live_retry_at"] > time.time():   # still rate-limited
+            self.live_hold = self.live_next = c["live_retry_at"]
+            claude.live_error, claude.live_retry_at = "rate_limited", c["live_retry_at"]
+        if c.get("source") != "live" or not c.get("fetched_at"):
+            return
+        keys = ("id", "label", "minutes", "used", "resets_at", "severity")
+        claude.live = (c["fetched_at"], [{k: w.get(k) for k in keys} for w in c.get("windows") or []])
+        self.live_last = c["fetched_at"]
+        self.live_next = max(self.live_next, c["fetched_at"] + self.MIN_GAP)
+
+    def live_poke(self):
+        """Popup opened / Refresh pressed: fetch soon, but never inside a
+        back-off and never more than once per MIN_GAP."""
+        now_ = time.time()
+        if now_ >= self.live_hold and now_ - self.live_last >= self.MIN_GAP:
+            self.live_next = 0.0
+        self.live_tick()
 
     def tick(self):
         self.rewatch()
@@ -165,6 +209,7 @@ class Daemon:
         lock.write(str(os.getpid()))
         lock.flush()
         config.ensure()
+        self._restore_live()
         self.rewatch()
         self.refresh()
         GLib.timeout_add_seconds(int(config.load().get("tick_seconds", 10)), self.tick)
@@ -172,7 +217,7 @@ class Daemon:
         self.live_tick()
         # SIGUSR1 (popup open / Refresh): re-read files AND fetch live now
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1,
-                             lambda: (setattr(self, "live_next", 0.0), self.live_tick(), self.refresh(), True)[3])
+                             lambda: (self.live_poke(), self.refresh(), True)[2])
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (loop.quit(), False)[1])
         loop = GLib.MainLoop()
         loop.run()

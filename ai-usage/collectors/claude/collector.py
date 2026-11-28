@@ -68,7 +68,12 @@ def parse_utilization(util):
 
 
 class LiveError(Exception):
-    """Safe-to-show error (never contains the token)."""
+    """Safe-to-show error (never contains the token). `status` is the HTTP
+    code (None for network/login problems); `retry_after` is the server's
+    Retry-After in seconds when it sent one (429)."""
+    def __init__(self, msg, status=None, retry_after=None):
+        super().__init__(msg)
+        self.status, self.retry_after = status, retry_after
 
 
 def fetch_live(timeout=10):
@@ -92,7 +97,12 @@ def fetch_live(timeout=10):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             body = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise LiveError(f"HTTP {e.code}") from None
+        retry = None
+        try:
+            retry = int(float(e.headers.get("Retry-After") or ""))
+        except (TypeError, ValueError):
+            pass
+        raise LiveError(f"HTTP {e.code}", status=e.code, retry_after=retry) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise LiveError(f"network: {type(e).__name__}") from None
     finally:
@@ -113,6 +123,7 @@ class ClaudeCollector:
         self._limits = None
         self.live = None           # (fetched_at, windows) from fetch_live()
         self.live_error = None
+        self.live_retry_at = None    # when live fetching resumes after a 429
 
     # ---- plan limits -----------------------------------------------------
     def _read_limits(self):
@@ -192,6 +203,7 @@ class ClaudeCollector:
             "available": bool(limits and limits["windows"]),
             "source": source if limits else None,
             "live_error": self.live_error,
+            "live_retry_at": self.live_retry_at,
             "configured": installed,
             "fetched_at": limits["fetched_at"] if limits else None,
             "windows": finalize(limits["windows"] if limits else [], limits["fetched_at"] if limits else None),

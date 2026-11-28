@@ -301,6 +301,12 @@ class Card(Gtk.Box):
         live_err = p.get("live_error") if self.key == "claude" else None
         if err:
             self.err.set_text(f"Last refresh failed: {err}")
+        elif live_err == "rate_limited":
+            at = p.get("live_retry_at")
+            when = time.strftime("%H:%M", time.localtime(at)) if at else "soon"
+            src = "last live numbers" if p.get("source") == "live" else "Claude Code's cache"
+            self.err.set_text(f"Live updates paused by Anthropic (too many requests) - "
+                              f"resuming at {when}, showing {src}")
         elif live_err:
             self.err.set_text(f"Live data unavailable ({live_err}) - showing Claude Code's cache")
         else:

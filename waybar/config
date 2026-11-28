@@ -6,9 +6,9 @@
   "margin-top": 8,
   "margin-left": 10,
   "margin-right": 10,
-  "modules-left": ["sway/workspaces", "custom/media"],
+  "modules-left": ["sway/workspaces", "custom/media", "custom/ai-usage"],
   "modules-center": ["custom/window"],
-  "modules-right": ["tray", "custom/ai-usage", "group/connectivity", "group/system", "clock"],
+  "modules-right": ["tray", "group/connectivity", "group/system", "clock"],
 
   "custom/ai-usage": {
     "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py",

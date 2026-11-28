@@ -259,7 +259,7 @@ tooltip label {
  * Neutral graphite capsule - the small orange/blue dots carry the accents. */
 #custom-ai-usage {
   padding: 0 10px;
-  margin: 5px 4px 5px 0;
+  margin: 5px 0 5px 6px;     /* left side, after the music player */
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.05);

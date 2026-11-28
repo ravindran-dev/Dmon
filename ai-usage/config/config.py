@@ -12,8 +12,8 @@ DEFAULTS = {
     "stale_after_minutes": 180,  # mark data as stale after this
     "tick_seconds": 10,          # countdown/stale refresh (files are watched)
     "claude_live": True,         # ask Anthropic for live numbers (Claude Code's token)
-    "live_interval_seconds": 60, # while a Claude session / the popup is active
-    "idle_interval_seconds": 300,
+    "live_interval_seconds": 180, # while a Claude session / the popup is active
+    "idle_interval_seconds": 600,
 }
 
 
