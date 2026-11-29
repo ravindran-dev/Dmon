@@ -1,12 +1,9 @@
 # AI Usage Monitor — Waybar
 
-Your remaining **Claude Code** and **OpenAI Codex** plan limits in Waybar, with a
-native layer-shell popup (activity rings, reset countdowns, tokens today) and
-low-usage notifications. Wayland-native: sway, Hyprland, other wlroots desktops.
+Your remaining **Claude Code**, **OpenAI Codex**, and **Google Antigravity** plan limits in Waybar as three individual logo buttons (`group/ai-usage`), each opening its own native layer-shell popup (activity rings, reset countdowns, tokens/session info) and low-usage notifications. Wayland-native: sway, Hyprland, other wlroots desktops.
 
-```
-● Claude 37%  ● Codex 0%*
-```
+- **Click** any logo (`Claude`, `Codex`, `Antigravity`): opens that provider's individual usage quota popup.
+- **Right-click**: refresh now.
 
 The bar shows each provider's **most constrained** window (the one that stops
 you first). `*` = the data is older than `stale_after_minutes`.

@@ -33,9 +33,6 @@ border-color=#CFCFD299
 background-color=#1A1A1CE6
 default-timeout=0
 
-[mode=do-not-disturb]
-invisible=1
-
 # Usage alerts from the AI usage monitor are informative, not blocking:
 # they clear by themselves even when critical (later sections win in mako).
 [app-name="AI Usage"]
@@ -43,3 +40,7 @@ default-timeout=10000
 
 [app-name="AI Usage" urgency=critical]
 default-timeout=15000
+
+# Keep Do Not Disturb last so later-section precedence hides all urgencies/apps.
+[mode=do-not-disturb]
+invisible=1

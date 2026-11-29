@@ -63,7 +63,7 @@ def focused_title():
     try:
         tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout)
     except (ValueError, OSError):
-        return ""
+        return None
     stack = [tree]
     while stack:
         n = stack.pop()
@@ -72,7 +72,8 @@ def focused_title():
         if n.get("focused") and n.get("type") == "workspace":
             return ""
         stack.extend(n.get("nodes", []) + n.get("floating_nodes", []))
-    return ""
+    # Layer-shell popup has keyboard focus: keep the current window title.
+    return None
 
 
 def watch():
@@ -82,6 +83,8 @@ def watch():
                                 stdout=subprocess.PIPE, text=True)
         for _ in proc.stdout:
             title = focused_title()
+            if title is None:
+                continue
             with state["lock"]:
                 if title != state["title"]:
                     state["title"] = title
@@ -90,7 +93,7 @@ def watch():
 
 
 def main():
-    state["title"] = focused_title()
+    state["title"] = focused_title() or ""
     threading.Thread(target=watch, daemon=True).start()
     last = None
     phase = 0.0

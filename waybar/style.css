@@ -122,6 +122,11 @@ window#waybar {
   margin-right: 56px;
 }
 
+#custom-window:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #e4e4e6;
+}
+
 #custom-window.busy {
   color: #d7d7da;
 }

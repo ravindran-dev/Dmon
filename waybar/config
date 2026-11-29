@@ -65,7 +65,10 @@
     "exec": "python3 $HOME/.config/sway/waybar/scripts/window-title.py",
     "return-type": "json",
     "escape": false,
-    "tooltip": true
+    "tooltip": true,
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh notifications",
+    "on-click-right": "python3 $HOME/.config/sway/waybar/notifications-popup/notifications_popup.py --toggle-dnd",
+    "on-click-middle": "python3 $HOME/.config/sway/waybar/notifications-popup/notifications_popup.py --clear"
   },
 
 

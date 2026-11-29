@@ -8,8 +8,8 @@ W="$HOME/.config/sway/waybar"
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 name="$1"; shift
 case "$name" in
-  wifi|bluetooth|volume|calendar|hotspot|wallpaper) script="$W/$name-popup/${name}_popup.py" ;;
-  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper [args]" >&2; exit 2 ;;
+  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications) script="$W/$name-popup/${name}_popup.py" ;;
+  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications [args]" >&2; exit 2 ;;
 esac
 
 pid="$(cat "$R/$name-popup.pid" 2>/dev/null)"

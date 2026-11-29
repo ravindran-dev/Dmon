@@ -53,14 +53,15 @@ install.
 ## Features
 
 - **SwayFX glass**: blur, 12 px corners, a grey glow around the focused window, 10 % dimming of unfocused windows, translucent Firefox, and dwindle autotiling (`sway/autotiling.py`).
-- **Waybar**: grouped modules, a window title with a circular loader, a media visualizer, connectivity/system groups, AI usage, hotspot, OpenWhispr and GPU.
-- **Native GTK popups** for Wi-Fi, Bluetooth, volume, calendar, hotspot and wallpapers. They open right under their button and start instantly because they stay loaded in the background.
+- **Waybar**: grouped modules, a clickable window title with a circular loader (opening the Active Window + Notification Center popup), a media visualizer, connectivity/system groups, AI usage logos, hotspot, OpenWhispr and GPU.
+- **Native GTK popups** for Wi-Fi, Bluetooth, volume, calendar, hotspot, wallpapers, and Active Window + Notification Center (`notifications-popup/`). They open cleanly and start instantly because they stay loaded in the background.
 - **Hotspot** that stays online while sharing (hostapd + NAT through the root helper), including 5 GHz where the channel allows it.
 - **Lock screen** (`lock/hyprlock.conf`): round password ring, clock, date, greeting, and battery/Wi-Fi/uptime. It is power-aware: the screen dims at 4:30, locks at 5:00 and turns off at 5:30, and goes off 30 s after a manual lock. swaylock is the fallback.
-- **Notifications** (mako): separate cards with a grey frame, placed under the bar.
+- **Notifications & Center** (`mako` + `waybar/notifications-popup/`): separate cards with a grey frame under the bar, plus a combined Active Window + Notification Center popup on `custom/window` click (per-notification clear, Clear All, and Do Not Disturb mode).
+- **Clipboard history** (`Super + v`): `cliphist` + `wofi` supporting both text and image thumbnails (`wl-paste --type text/image`).
 - **Volume OSD**: a pill drawn by the app itself, not the compositor.
 - **Wallpaper picker** (Super+W): awww transitions, an optional mono filter, and a lock-screen image regenerated to match.
-- **AI usage monitor**: Claude Code + Codex plan limits in the bar, with a popup with rings and low-limit alerts. See [ai-usage/README.md](ai-usage/README.md).
+- **AI usage monitor**: logo-only bar buttons for **Claude Code**, **Codex**, and **Antigravity** (`group/ai-usage`), each opening its own individual quota popup (activity rings, 5-hour/weekly limits, reset countdowns, and low-limit alerts). See [ai-usage/README.md](ai-usage/README.md).
 - **NVIDIA hybrid layer** (`nvidia/`, optional): the dGPU sleeps on battery, plus `nvidia-offload <cmd>` and a GPU bar module.
 - Themed kitty, foot, btop, wofi, rofi and Thunar, and a "Clean Mic" PipeWire echo-cancel source.
 
