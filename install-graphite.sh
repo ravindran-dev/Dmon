@@ -104,8 +104,8 @@ else
   note "vanilla sway: swayfx.conf withheld - rerun this script after installing swayfx"
 fi
 for s in idle.sh lock.sh show_keybindings.sh before-sleep.sh clipboard-popup.sh \
-         lid-close.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
-         volume-osd-daemon.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py; do
+         lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
+         volume-osd-daemon.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py animations.py sni-watcher.py; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
 done
 say "config, swayfx.conf, helper scripts"
@@ -150,6 +150,7 @@ put "$REPO/lock/hyprlock.conf"   "$CFG/sway/graphite/hyprlock.conf"
 put "$REPO/lock/lockinfo.sh"     "$CFG/sway/graphite/lockinfo.sh" 755
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/clipboard-config" "$CFG/wofi/clipboard-config"
+put "$REPO/wofi/power-config"     "$CFG/wofi/power-config"
 put "$REPO/wofi/style.css"       "$CFG/wofi/style.css"
 say "done"
 
@@ -187,6 +188,7 @@ say "graphite colours, select-to-copy (new foot windows)"
 head_ "openwhispr (from $DOTFILES/openwhispr)"
 if [[ -f $DOTFILES/openwhispr/open-whispr.env ]]; then
   put "$DOTFILES/openwhispr/open-whispr.env" "$CFG/open-whispr/.env"
+  [[ -f $DOTFILES/openwhispr/open-whispr-flags.conf ]] && put "$DOTFILES/openwhispr/open-whispr-flags.conf" "$CFG/open-whispr-flags.conf"
   if [[ -d $DOTFILES/openwhispr/waybar/fonts ]]; then
     mkdir -p "$HOME/.local/share/fonts"
     cp -n "$DOTFILES/openwhispr/waybar/fonts/"* "$HOME/.local/share/fonts/" 2>/dev/null || true

@@ -1,0 +1,4 @@
+# Keep external USB SSDs (mass-storage / UAS) from runtime-autosuspending
+# and enable USB persist across sleep so rootfs resume stays fast and safe.
+ACTION=="add", SUBSYSTEM=="usb", ATTR{bDeviceClass}=="00", TEST=="power/control", ENV{ID_USB_INTERFACES}=="*:0806*:*", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="usb", TEST=="power/persist", ENV{ID_USB_INTERFACES}=="*:0806*:*", ATTR{power/persist}="1"

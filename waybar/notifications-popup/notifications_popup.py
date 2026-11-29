@@ -372,7 +372,7 @@ def main():
             GtkLayerShell.set_exclusive_zone(self, -1)
             self.set_opacity(0.0)
             self.show_all()
-            animations.fade_slide_in(self, self._root, BAR_HEIGHT, slide_px=8, duration_ms=110)
+            animations.fade_slide_in(self, self._root, BAR_HEIGHT, slide_px=10, duration_ms=140)
 
         def _on_outside_click(self, _w, event):
             target = Gtk.get_event_widget(event)

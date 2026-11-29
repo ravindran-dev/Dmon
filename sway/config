@@ -13,10 +13,9 @@ set $ws4 "4"
 set $ws5 "5"
 
 ### DIRECTIONS
-# (no vim "h" here - $mod+h is the keybindings help menu; left uses the arrow key)
+# (no vim "h"/"l" here - $mod+h is keybindings help, $mod+l is lock; use arrow keys for left/right)
 set $down j
 set $up k
-set $right l
 
 ### LOOK - GRAPHITE (developer edition)
 # One monochrome palette across sway, waybar, popups, mako, wofi, rofi,
@@ -91,6 +90,8 @@ exec_always /home/ravi/.config/sway/workspace-renumber-daemon.sh
 # Hyprland-style dwindle: each new window splits along the focused window's
 # longer side (wide -> side by side, tall -> stacked). Single instance via lock.
 exec_always python3 /home/ravi/.config/sway/autotiling.py
+# Minimal fade-in animation on new windows and workspace switches (single instance).
+exec_always python3 /home/ravi/.config/sway/animations.py
 # OpenWhispr state for the bar button (listening/ready/off). Runs OUTSIDE
 # waybar: waybar's tray is the StatusNotifierWatcher, so asking it from the
 # bar's own image-module exec would deadlock the bar.
@@ -112,34 +113,31 @@ bindsym $mod+q kill
 
 ### RELOAD / EXIT
 bindsym $mod+Shift+c reload
-bindsym $mod+Shift+e exec swaymsg exit
+bindsym $mod+Shift+e exec /home/ravi/.config/sway/power-menu.sh
 
 ### LOCK / LOGOUT
+bindsym $mod+l exec /home/ravi/.config/sway/lock.sh
 bindsym $mod+Ctrl+l exec /home/ravi/.config/sway/lock.sh
 bindsym $mod+Escape exec /home/ravi/.config/sway/lock.sh
-bindsym $mod+Shift+Escape exec swaymsg exit
+bindsym $mod+Shift+Escape exec /home/ravi/.config/sway/power-menu.sh
 
 ### LID SWITCH
-# Deliberately NOT a real suspend - see the comment in lid-close.sh for why
-# (boot disk is an external USB SSD; a real suspend hung 11+ minutes on a
-# previous boot trying to resume it). logind's own HandleLidSwitch is set
-# to "ignore" so sway has sole control here - see the lid-fix script.
-# --reload: re-applies correctly if sway reloads while the lid is already
-# closed, instead of leaving the screen in a stale on/off state.
+# Flush external USB SSD and turn off display on lid close while logind
+# enters sleep; on lid open, wake panel cleanly and lock if closed >= 5 min.
 bindswitch --reload lid:on exec /home/ravi/.config/sway/lid-close.sh
-bindswitch --reload lid:off exec swaymsg 'output * power on'
+bindswitch --reload lid:off exec /home/ravi/.config/sway/lid-open.sh
 
 ### MOVE FOCUS
 bindsym $mod+Left focus left
 bindsym $mod+$down focus down
 bindsym $mod+$up focus up
-bindsym $mod+$right focus right
+bindsym $mod+Right focus right
 
 ### MOVE WINDOWS
 bindsym $mod+Shift+Left move left
 bindsym $mod+Shift+$down move down
 bindsym $mod+Shift+$up move up
-bindsym $mod+Shift+$right move right
+bindsym $mod+Shift+Right move right
 ### WORKSPACES
 bindsym $mod+1 workspace $ws1
 bindsym $mod+2 workspace $ws2
