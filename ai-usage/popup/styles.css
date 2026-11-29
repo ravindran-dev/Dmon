@@ -47,6 +47,8 @@ box.au-claude label.au-dot, box.au-claude label.au-swatch-0 { color: #d98a5f; }
 box.au-claude label.au-swatch-1 { color: #f2bb9c; }
 box.au-codex label.au-dot, box.au-codex label.au-swatch-0 { color: #6b9be8; }
 box.au-codex label.au-swatch-1 { color: #a6c3f4; }
+box.au-antigravity label.au-dot, box.au-antigravity label.au-swatch-0 { color: #a855f7; }
+box.au-antigravity label.au-swatch-1 { color: #38bdf8; }
 label.au-badge {
   font-size: 10px; font-weight: 600; color: #b4b4ba;
   padding: 1px 7px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.08);
@@ -54,6 +56,7 @@ label.au-badge {
 label.au-big { font-size: 34px; font-weight: 700; color: #f6f6f8; letter-spacing: -0.02em; }
 box.au-claude label.au-big { color: #f0a27a; }
 box.au-codex label.au-big { color: #8db4f0; }
+box.au-antigravity label.au-big { color: #c084fc; }
 label.au-legend { font-size: 12px; color: #d7d7da; }
 label.au-swatch { font-size: 11px; }
 
@@ -91,6 +94,7 @@ box.au-panel.au-light {
 .au-light box.au-facts { border-top-color: rgba(0, 0, 0, 0.07); }
 .au-light box.au-claude label.au-big { color: #c4673c; }
 .au-light box.au-codex label.au-big { color: #3c74d4; }
+.au-light box.au-antigravity label.au-big { color: #7e22ce; }
 .au-light button.au-icon-btn label { color: #5a5a60; }
 .au-light button.au-icon-btn:hover { background-color: rgba(0, 0, 0, 0.06); }
 .au-light button.au-link { background-color: rgba(0, 0, 0, 0.05); }

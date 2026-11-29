@@ -20,7 +20,7 @@ python3 -c 'import gi; gi.require_version("Gtk","3.0"); gi.require_version("GtkL
 
 echo "==> installing to $DEST"
 mkdir -p "$DEST" "$BIN" "$UNIT_DIR"
-for d in collectors config daemon notifications popup waybar-module waybar scripts; do
+for d in collectors config daemon icons notifications popup waybar-module waybar scripts; do
   rm -rf "${DEST:?}/$d"; cp -r "$SRC/$d" "$DEST/$d"
 done
 cp "$SRC/common.py" "$SRC/waybar_text.py" "$SRC/README.md" "$DEST/"

@@ -6,17 +6,42 @@
   "margin-top": 8,
   "margin-left": 10,
   "margin-right": 10,
-  "modules-left": ["sway/workspaces", "custom/media", "custom/ai-usage"],
+  "modules-left": ["sway/workspaces", "custom/media", "group/ai-usage"],
   "modules-center": ["custom/window"],
   "modules-right": ["tray", "group/connectivity", "group/system", "clock"],
 
-  "custom/ai-usage": {
-    "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py",
+  "group/ai-usage": {
+    "orientation": "horizontal",
+    "modules": ["custom/ai-claude", "custom/ai-codex", "custom/ai-antigravity"]
+  },
+
+  "custom/ai-claude": {
+    "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider claude",
     "return-type": "json",
     "interval": 10,
     "signal": 9,
     "tooltip": true,
-    "on-click": "$HOME/.local/bin/ai-usage-popup",
+    "on-click": "$HOME/.local/bin/ai-usage-popup claude",
+    "on-click-right": "$HOME/.local/bin/ai-usage-refresh"
+  },
+
+  "custom/ai-codex": {
+    "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider codex",
+    "return-type": "json",
+    "interval": 10,
+    "signal": 9,
+    "tooltip": true,
+    "on-click": "$HOME/.local/bin/ai-usage-popup codex",
+    "on-click-right": "$HOME/.local/bin/ai-usage-refresh"
+  },
+
+  "custom/ai-antigravity": {
+    "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider antigravity",
+    "return-type": "json",
+    "interval": 10,
+    "signal": 9,
+    "tooltip": true,
+    "on-click": "$HOME/.local/bin/ai-usage-popup antigravity",
     "on-click-right": "$HOME/.local/bin/ai-usage-refresh"
   },
 

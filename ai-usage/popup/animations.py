@@ -47,7 +47,7 @@ def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150,
     GLib.timeout_add(int(1000 / fps), _tick)
 
 
-def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duration_ms=110, edge=10):
+def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duration_ms=110, edge=10, anchor_key=None):
     """Show a full-screen popup with its panel centred under the clicked button.
 
     Waybar passes no click coordinates, but the popup's surface covers the
@@ -105,7 +105,7 @@ def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duratio
         x, _y = target.translate_coordinates(window, event.x, event.y)
         if x is None:
             return False
-        _cache_anchor(x)
+        _cache_anchor(x, anchor_key)
         if not state["placed"]:
             place(x, "pointer")
         elif abs(x - (getattr(window, "_anchor_x", None) or x)) > 40:
@@ -116,7 +116,7 @@ def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duratio
                     window.connect("motion-notify-event", on_event)]
     window.set_opacity(0.0)
     window.show_all()
-    cached = _cached_anchor()
+    cached = _cached_anchor(anchor_key)
     if cached is not None:
         GLib.idle_add(lambda: place(cached, "remembered"))
     GLib.timeout_add(800, lambda: place(None, "fallback"))
@@ -134,24 +134,25 @@ def recenter(window, panel, edge=10):
 
 
 
-def _anchor_file():
+def _anchor_file(anchor_key=None):
     import os
     import sys
     name = os.path.splitext(os.path.basename(sys.argv[0] or "popup"))[0]
-    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"graphite-anchor-{name}")
+    suffix = f"-{anchor_key}" if anchor_key else ""
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"graphite-anchor-{name}{suffix}")
 
 
-def _cache_anchor(x):
+def _cache_anchor(x, anchor_key=None):
     try:
-        with open(_anchor_file(), "w") as f:
+        with open(_anchor_file(anchor_key), "w") as f:
             f.write(str(int(x)))
     except OSError:
         pass
 
 
-def _cached_anchor():
+def _cached_anchor(anchor_key=None):
     try:
-        with open(_anchor_file()) as f:
+        with open(_anchor_file(anchor_key)) as f:
             return int(f.read().strip())
     except (OSError, ValueError):
         return None

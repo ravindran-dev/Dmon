@@ -6,13 +6,15 @@ from common import CONFIG_FILE
 DEFAULTS = {
     "show_claude": True,
     "show_codex": True,
+    "show_antigravity": True,
     "warn_percent": 20,          # notify when remaining <= this
     "critical_percent": 5,
     "notifications": True,
     "stale_after_minutes": 180,  # mark data as stale after this
     "tick_seconds": 10,          # countdown/stale refresh (files are watched)
     "claude_live": True,         # ask Anthropic for live numbers (Claude Code's token)
-    "live_interval_seconds": 180, # while a Claude session / the popup is active
+    "antigravity_live": True,    # ask Cloud Code for live Antigravity quota (agy's token)
+    "live_interval_seconds": 180, # while a session / the popup is active
     "idle_interval_seconds": 600,
 }
 

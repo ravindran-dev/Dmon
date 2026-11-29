@@ -37,6 +37,7 @@ from config import config  # noqa: E402
 
 RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 PID_PATH = f"{RUN}/ai-usage-popup.pid"
+PROVIDER_PATH = f"{RUN}/ai-usage-popup.provider"
 LOCK_PATH = f"{RUN}/ai-usage-popup.lock"
 OTHER_PIDS = [f"{RUN}/{n}-popup.pid" for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot")]
 CSS_PATH = os.path.join(HERE, "styles.css")
@@ -46,8 +47,10 @@ GAP = 560
 WIDTH = 384
 RING = 112
 ACCENT = {"claude": ((0.851, 0.541, 0.373), (0.949, 0.733, 0.612)),    # orange, lighter inner
-          "codex": ((0.420, 0.608, 0.910), (0.651, 0.765, 0.957))}     # blue,   lighter inner
-TITLE = {"claude": "Claude Code", "codex": "Codex"}
+          "codex": ((0.420, 0.608, 0.910), (0.651, 0.765, 0.957)),     # blue,   lighter inner
+          "antigravity": ((0.659, 0.333, 0.969), (0.220, 0.741, 0.973))}  # purple, cyan inner
+TITLE = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
+PROVIDERS = ("claude", "codex", "antigravity")
 
 
 # ---- formatting ---------------------------------------------------------------
@@ -103,7 +106,7 @@ def _label(text, *classes, xalign=0.0, wrap=False, ellipsize=False):
         lbl.set_max_width_chars(40)
     if ellipsize:
         lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        lbl.set_max_width_chars(30)
+        lbl.set_max_width_chars(42)
     for c in classes:
         lbl.get_style_context().add_class(c)
     return lbl
@@ -298,17 +301,23 @@ class Card(Gtk.Box):
             state = "active now" if s.get("active") else "last active " + fmt_when(s.get("last_activity"))
             self._fact("Session", state, " · ".join(bits) or None)
         err = p.get("error")
-        live_err = p.get("live_error") if self.key == "claude" else None
+        live_err = p.get("live_error") if self.key in ("claude", "antigravity") else None
         if err:
             self.err.set_text(f"Last refresh failed: {err}")
         elif live_err == "rate_limited":
             at = p.get("live_retry_at")
             when = time.strftime("%H:%M", time.localtime(at)) if at else "soon"
-            src = "last live numbers" if p.get("source") == "live" else "Claude Code's cache"
-            self.err.set_text(f"Live updates paused by Anthropic (too many requests) - "
-                              f"resuming at {when}, showing {src}")
+            if self.key == "claude":
+                src = "last live numbers" if p.get("source") == "live" else "Claude Code's cache"
+                self.err.set_text(f"Live updates paused by Anthropic (too many requests) - "
+                                  f"resuming at {when}, showing {src}")
+            else:
+                self.err.set_text(f"Live updates paused (too many requests) - resuming at {when}")
         elif live_err:
-            self.err.set_text(f"Live data unavailable ({live_err}) - showing Claude Code's cache")
+            if self.key == "claude":
+                self.err.set_text(f"Live data unavailable ({live_err}) - showing Claude Code's cache")
+            else:
+                self.err.set_text(f"Live data unavailable ({live_err})")
         else:
             self.err.set_text("")
         self.err.set_visible(bool(err or live_err))
@@ -332,9 +341,10 @@ class Card(Gtk.Box):
 
 # ---- popup -------------------------------------------------------------------------
 class UsagePopup(Gtk.Window):
-    def __init__(self, on_closed):
+    def __init__(self, on_closed, provider=None):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.on_closed = on_closed
+        self.filter_provider = provider if provider in PROVIDERS else None
         self.pinned = False
         self.cards = {}
         self.state = None
@@ -392,7 +402,7 @@ class UsagePopup(Gtk.Window):
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     def show_animated(self):
-        animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP)
+        animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP, anchor_key=self.filter_provider)
 
     # ---- layout -------------------------------------------------------------------
     def _build(self):
@@ -417,7 +427,9 @@ class UsagePopup(Gtk.Window):
         sbox.get_style_context().add_class("au-settings")
         self.switches = {}
         for key, text in (("show_claude", "Show Claude Code"), ("show_codex", "Show Codex"),
+                          ("show_antigravity", "Show Antigravity"),
                           ("claude_live", "Live Claude data (asks Anthropic with Claude Code's login)"),
+                          ("antigravity_live", "Live Antigravity data (asks Cloud Code with agy's login)"),
                           ("notifications", "Low-usage notifications (20% / 5%)")):
             row = Gtk.Box(spacing=8)
             row.pack_start(_label(text, "au-legend"), True, True, 0)
@@ -430,6 +442,7 @@ class UsagePopup(Gtk.Window):
         links = Gtk.Box(spacing=6)
         for text, path in (("~/.claude", os.path.expanduser("~/.claude")),
                            ("~/.codex", os.path.expanduser("~/.codex")),
+                           ("~/.gemini", os.path.expanduser("~/.gemini/antigravity-cli")),
                            ("config.json", str(config.CONFIG_FILE))):
             b = Gtk.Button(label=text)
             b.get_style_context().add_class("au-link")
@@ -459,9 +472,10 @@ class UsagePopup(Gtk.Window):
             sw.handler_unblock_by_func(self._on_setting)
         stale_s = cfg.get("stale_after_minutes", 180) * 60
         shown = 0
-        for key in ("claude", "codex"):
+        targets = (self.filter_provider,) if self.filter_provider else PROVIDERS
+        for key in PROVIDERS:
             p = ((self.state or {}).get("providers") or {}).get(key) or {}
-            visible = cfg.get(f"show_{key}", True) and p.get("available")
+            visible = key in targets and cfg.get(f"show_{key}", True) and p.get("available")
             if visible:
                 card = self.cards.get(key)
                 if card is None:
@@ -472,6 +486,18 @@ class UsagePopup(Gtk.Window):
                 shown += 1
             elif key in self.cards:
                 self.cards[key].hide()
+        if shown == 0:
+            if self.filter_provider:
+                p = ((self.state or {}).get("providers") or {}).get(self.filter_provider) or {}
+                err = p.get("live_error") or p.get("error")
+                msg = f"No {TITLE[self.filter_provider]} usage data yet."
+                if err:
+                    msg += f"\n({err})"
+                else:
+                    msg += "\nStart a session and it appears here."
+                self.empty.set_text(msg)
+            else:
+                self.empty.set_text("No Claude Code, Codex, or Antigravity usage data yet.\nStart a session and it appears here.")
         self.empty.set_visible(shown == 0)
         self._tick()
         return False
@@ -580,6 +606,7 @@ def _pid_of(path):
 
 
 def main():
+    provider = next((a for a in sys.argv[1:] if a in PROVIDERS), None)
     existing = _pid_of(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
@@ -595,15 +622,18 @@ def main():
         return
     with open(PID_PATH, "w") as f:
         f.write(str(os.getpid()))
+    with open(PROVIDER_PATH, "w") as f:
+        f.write(provider or "all")
 
     def quit_app():
-        try:
-            os.remove(PID_PATH)
-        except FileNotFoundError:
-            pass
+        for path in (PID_PATH, PROVIDER_PATH):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
         warm.finish()
 
-    popup = UsagePopup(quit_app)
+    popup = UsagePopup(quit_app, provider=provider)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1])
     popup.show_animated()
     Gtk.main()

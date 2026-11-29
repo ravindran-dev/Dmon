@@ -255,18 +255,61 @@ tooltip label {
 }
 
 
-/* ---- AI usage (Claude / Codex limits; ~/swayfx/ai-usage) ------------
- * Neutral graphite capsule - the small orange/blue dots carry the accents. */
-#custom-ai-usage {
-  padding: 0 10px;
+/* ---- AI usage (Claude / Codex / Antigravity logos; ~/swayfx/ai-usage) -
+ * Neutral graphite capsule with three individual logo buttons. */
+#ai-usage {
+  padding: 0 3px;
   margin: 5px 0 5px 6px;     /* left side, after the music player */
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.05);
-  color: #e4e4e6;
 }
-#custom-ai-usage:hover    { background: rgba(255, 255, 255, 0.08); color: #cfcfd2; }
-#custom-ai-usage.warning  { color: #e4e4e6; background: rgba(255, 255, 255, 0.08); }
-#custom-ai-usage.critical { color: #e4e4e6; background: rgba(255, 255, 255, 0.12); }
-#custom-ai-usage.offline,
-#custom-ai-usage.empty    { color: #8a8a90; }
+
+#custom-ai-claude,
+#custom-ai-codex,
+#custom-ai-antigravity {
+  background-color: transparent;
+  background-size: 16px 16px;
+  background-position: center;
+  background-repeat: no-repeat;
+  border: none;
+  border-radius: 7px;
+  margin: 3px 1px;
+  padding: 0;
+  min-width: 26px;
+  min-height: 22px;
+  font-size: 1px;
+  color: transparent;
+  transition: background-color 200ms ease, opacity 200ms ease;
+}
+
+#custom-ai-claude      { background-image: url("/home/ravi/.local/share/ai-usage/icons/claude.svg"); }
+#custom-ai-codex       { background-image: url("/home/ravi/.local/share/ai-usage/icons/codex.svg"); }
+#custom-ai-antigravity { background-image: url("/home/ravi/.local/share/ai-usage/icons/antigravity.png"); }
+
+#custom-ai-claude:hover,
+#custom-ai-codex:hover,
+#custom-ai-antigravity:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+#custom-ai-claude.warning,
+#custom-ai-codex.warning,
+#custom-ai-antigravity.warning {
+  background-color: rgba(224, 177, 79, 0.16);
+}
+
+#custom-ai-claude.critical,
+#custom-ai-codex.critical,
+#custom-ai-antigravity.critical {
+  background-color: rgba(224, 96, 79, 0.22);
+}
+
+#custom-ai-claude.offline,
+#custom-ai-claude.empty,
+#custom-ai-codex.offline,
+#custom-ai-codex.empty,
+#custom-ai-antigravity.offline,
+#custom-ai-antigravity.empty {
+  opacity: 0.45;
+}
