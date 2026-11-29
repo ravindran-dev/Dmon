@@ -16,6 +16,26 @@ def _ease_out_cubic(t):
     return 1 - (1 - t) ** 3
 
 
+def _ensure_transparent(window):
+    """Clear the root layer-shell window to alpha=0 and realize CSS before mapping."""
+    if not getattr(window, "_au_clear_hook", False):
+        window._au_clear_hook = True
+        import cairo
+
+        def _clear(_w, cr):
+            cr.save()
+            cr.set_source_rgba(0, 0, 0, 0)
+            cr.set_operator(cairo.OPERATOR_SOURCE)
+            cr.paint()
+            cr.restore()
+            return False
+
+        window.connect("draw", _clear)
+    window.set_opacity(0.0)
+    if not window.get_realized():
+        window.realize()
+
+
 def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150, fps=60):
     """Animate window opacity 0->1 and the panel widget's own top margin
     (target - slide_px)->target over duration_ms. Animates the panel's

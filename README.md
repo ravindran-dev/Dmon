@@ -184,42 +184,27 @@ xdg-mime query default video/mp4
 xdg-mime query default text/html
 ```
 
-##  Author - **Ravindran S** 
+## Author — Ravindran S
 
+> Developer · ML Enthusiast · Neovim Customizer · Linux Power User
 
-Developer • ML Enthusiast • Neovim Customizer • Linux Power User  
+Hi, I'm **Ravindran S**, an engineering student passionate about:
 
-Hi! I'm **Ravindran S**, an engineering student passionate about:
+- **Linux & System Engineering**
+- **AIML** (Artificial Intelligence & Machine Learning)
+- **Full-stack Web Development**
+- **Hackathon-grade Project Development**
 
--  Linux & System Engineering  
--  AIML (Artificial Intelligence & Machine Learning)  
--  Full-stack Web Development  
--  Hackathon-grade project development  
+`R NVIM` is my personal Neovim distribution — built to be fast, minimal, and productive.
 
-R NVIM is my personal Neovim distribution - built to be fast, beautiful, and productive.
+## Connect
 
-
-
-## 🔗 Connect With Me
-
-You can reach me here:
-
-###  **Socials**
-<a href="www.linkedin.com/in/ravindran-s-982702327" target="_blank">
-  <img src="https://img.shields.io/badge/LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white">
-</a>
-
-
-<a href="https://github.com/ravindran-dev" target="_blank">
-  <img src="https://img.shields.io/badge/GitHub-111111?style=for-the-badge&logo=github&logoColor=white">
-</a>
-
-
-###  **Contact**
-<a href="mailto:ravindrans.dev@gmail.com" target="_blank">
-  <img src="https://img.shields.io/badge/Gmail-D14836?style=for-the-badge&logo=gmail&logoColor=white">
-</a>
-
+| Channel | Link |
+| --- | --- |
+| **GitHub** | [github.com/ravindran-dev](https://github.com/ravindran-dev) |
+| **LinkedIn** | [linkedin.com/in/ravindran-s-982702327](https://www.linkedin.com/in/ravindran-s-982702327) |
+| **Portfolio** | [ravindran-dev.github.io](https://ravindran-dev.github.io) |
+| **Email** | [ravindrans.dev@gmail.com](mailto:ravindrans.dev@gmail.com) |
 
 ## License
 

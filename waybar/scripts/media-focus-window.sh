@@ -52,7 +52,17 @@ if [ -z "$pid" ]; then
     exit 0
 fi
 
-if ! swaymsg "[pid=$pid] focus" 2>/dev/null | grep -q '"success": *true'; then
+cur="$pid"
+focused=0
+while [ -n "$cur" ] && [ "$cur" -gt 1 ] 2>/dev/null; do
+    if swaymsg "[pid=$cur] focus" 2>/dev/null | grep -q '"success": *true'; then
+        focused=1
+        break
+    fi
+    cur="$(ps -o ppid= -p "$cur" 2>/dev/null | tr -d ' ' || true)"
+done
+
+if [ "$focused" -eq 0 ]; then
     notify-send -t 2000 -a "Now Playing" "Couldn't focus that window" \
         "$player (pid $pid) has no visible sway window." 2>/dev/null || true
 fi

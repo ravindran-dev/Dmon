@@ -370,7 +370,7 @@ def main():
 
         def show_animated(self):
             GtkLayerShell.set_exclusive_zone(self, -1)
-            self.set_opacity(0.0)
+            animations._ensure_transparent(self)
             self.show_all()
             animations.fade_slide_in(self, self._root, BAR_HEIGHT, slide_px=10, duration_ms=140)
 
