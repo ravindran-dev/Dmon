@@ -166,14 +166,6 @@ def main():
                             args=(ipc, targets, 0.35, 0.16, 10),
                             daemon=True,
                         ).start()
-                elif change == "focus" and isinstance(ev.get("container"), dict):
-                    c = ev["container"]
-                    if c.get("id"):
-                        threading.Thread(
-                            target=_animate,
-                            args=(ipc, [(c["id"], _target_opacity(c))], 0.84, 0.09, 6),
-                            daemon=True,
-                        ).start()
         except (OSError, EOFError, ValueError):
             try:
                 sub.close()

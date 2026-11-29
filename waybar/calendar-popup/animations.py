@@ -16,22 +16,29 @@ def _ease_out_cubic(t):
     return 1 - (1 - t) ** 3
 
 
-def _ensure_transparent(window):
+def _ensure_transparent(window, panel=None):
     """Clear the root layer-shell window to alpha=0 and realize CSS before mapping."""
+    from gi.repository import Gtk
+
+    settings = Gtk.Settings.get_default()
+    if settings is not None:
+        settings.set_property("gtk-application-prefer-dark-theme", True)
+
     if not getattr(window, "_au_clear_hook", False):
         window._au_clear_hook = True
         import cairo
 
         def _clear(_w, cr):
             cr.save()
-            cr.set_source_rgba(0, 0, 0, 0)
-            cr.set_operator(cairo.OPERATOR_SOURCE)
+            cr.set_operator(cairo.OPERATOR_CLEAR)
             cr.paint()
             cr.restore()
             return False
 
         window.connect("draw", _clear)
     window.set_opacity(0.0)
+    if panel is not None:
+        panel.set_opacity(0.0)
     if not window.get_realized():
         window.realize()
 
@@ -47,6 +54,7 @@ def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150,
     start_margin = target_top_margin - slide_px
 
     window.set_opacity(0.0)
+    panel.set_opacity(0.0)
     panel.set_margin_top(start_margin)
 
     def _tick():
@@ -55,11 +63,13 @@ def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150,
         eased = _ease_out_cubic(t)
 
         window.set_opacity(eased)
+        panel.set_opacity(eased)
         margin = round(start_margin + (target_top_margin - start_margin) * eased)
         panel.set_margin_top(margin)
 
         if t >= 1.0:
             window.set_opacity(1.0)
+            panel.set_opacity(1.0)
             panel.set_margin_top(target_top_margin)
             return False
         return True
@@ -134,7 +144,7 @@ def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duratio
 
     state["ids"] = [window.connect("enter-notify-event", on_event),
                     window.connect("motion-notify-event", on_event)]
-    _ensure_transparent(window)
+    _ensure_transparent(window, panel)
     window.show_all()
     cached = _cached_anchor()
     if cached is not None:
