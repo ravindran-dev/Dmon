@@ -158,8 +158,6 @@ bindsym $mod+f fullscreen toggle
 # convention wins over the split binding.
 bindsym $mod+n splitv
 bindsym $mod+Shift+b splith
-bindsym $mod+s layout stacking
-bindsym $mod+t layout tabbed      # (Super+W is the wallpaper picker, as on Hyprland)
 bindsym $mod+Shift+f layout toggle split
 bindsym Print exec grim ~/Pictures/screenshot-$(date +%F-%T).png
 bindsym Shift+Print exec grim -g "$(slurp)" ~/Pictures/area-$(date +%F-%T).png

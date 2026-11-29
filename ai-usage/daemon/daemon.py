@@ -77,6 +77,7 @@ class Daemon:
     def rewatch(self):
         """(Re)attach monitors - cheap; also picks up new project/day dirs."""
         self.watch(HOME / ".claude.json", False)
+        self.watch(HOME / ".claude/.credentials.json", False)
         self.watch(HOME, True)        # ~/.claude.json is replaced atomically
         proj = HOME / ".claude/projects"
         self.watch(proj, True)
@@ -103,6 +104,13 @@ class Daemon:
             "history.jsonl", "antigravity-oauth-token", "settings.json"
         ):
             return
+        now_ = time.time()
+        if name == ".credentials.json" and now_ >= self.live_state["claude"]["hold"]:
+            self.live_state["claude"]["next"] = 0.0
+            self.live_tick()
+        elif name == "antigravity-oauth-token" and now_ >= self.live_state["antigravity"]["hold"]:
+            self.live_state["antigravity"]["next"] = 0.0
+            self.live_tick()
         if self.pending is None:
             self.pending = GLib.timeout_add(400, self.refresh)
 

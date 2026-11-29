@@ -44,7 +44,7 @@ CSS_PATH = os.path.join(HERE, "styles.css")
 
 BAR_HEIGHT = 34 + 8 + 6
 GAP = 560
-WIDTH = 384
+WIDTH = 404
 RING = 112
 ACCENT = {"claude": ((0.851, 0.541, 0.373), (0.949, 0.733, 0.612)),    # orange, lighter inner
           "codex": ((0.420, 0.608, 0.910), (0.651, 0.765, 0.957)),     # blue,   lighter inner
@@ -258,9 +258,11 @@ class Card(Gtk.Box):
         self._countdowns = []
         for i, w in enumerate(self.windows):
             row = Gtk.Box(spacing=8)
+            row.get_style_context().add_class("au-legend-row")
             sw = _label("◯" if i else "●", "au-swatch", f"au-swatch-{min(i, 1)}")
+            sw.set_valign(Gtk.Align.CENTER)
             row.pack_start(sw, False, False, 0)
-            txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             if w.get("expired"):
                 main = f"{w['label']}  ·  reset — waiting for new data"
             elif w.get("remaining") is None:
@@ -325,9 +327,12 @@ class Card(Gtk.Box):
 
     def _fact(self, key, value, detail):
         row = Gtk.Box(spacing=8)
-        row.pack_start(_label(key, "au-fact-key"), False, False, 0)
+        row.get_style_context().add_class("au-fact-tile")
+        k = _label(key, "au-fact-key")
+        k.set_valign(Gtk.Align.CENTER)
+        row.pack_start(k, False, False, 0)
         row.pack_start(Gtk.Box(), True, True, 0)
-        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         v.pack_start(_label(value, "au-fact-val", xalign=1.0), False, False, 0)
         if detail:
             v.pack_start(_label(detail, "au-meta", xalign=1.0, ellipsize=True), False, False, 0)
@@ -406,18 +411,24 @@ class UsagePopup(Gtk.Window):
 
     # ---- layout -------------------------------------------------------------------
     def _build(self):
-        head = Gtk.Box(spacing=6)
+        head = Gtk.Box(spacing=5)
         head.get_style_context().add_class("au-head")
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        t.pack_start(_label("AI Usage", "au-title"), False, False, 0)
+        head_title = TITLE[self.filter_provider] if self.filter_provider else "AI Usage"
+        t.pack_start(_label(head_title, "au-title"), False, False, 0)
         self.updated = _label("", "au-meta")
         t.pack_start(self.updated, False, False, 0)
         head.pack_start(t, True, True, 0)
         self.pin_btn = _icon_button("󰐃", "Keep open (P)", self._toggle_pin)
+        self.settings_btn = _icon_button("󰒓", "Settings (S)", self._toggle_settings)
+        close_btn = _icon_button("󰅖", "Close (Esc)", self.close_popup, "au-close-btn")
+        actions = Gtk.Box(spacing=2)
+        actions.get_style_context().add_class("au-actions-pill")
+        actions.set_valign(Gtk.Align.CENTER)
         for w in (_icon_button("󰑐", "Refresh (R)", self._refresh), self.pin_btn,
-                  _icon_button("󰒓", "Settings (S)", self._toggle_settings),
-                  _icon_button("󰅖", "Close (Esc)", self.close_popup)):
-            head.pack_start(w, False, False, 0)
+                  self.settings_btn, close_btn):
+            actions.pack_start(w, False, False, 0)
+        head.pack_start(actions, False, False, 0)
         self._root.pack_start(head, False, False, 0)
 
         self.settings = Gtk.Revealer()
@@ -454,10 +465,25 @@ class UsagePopup(Gtk.Window):
 
         self.cards_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self._root.pack_start(self.cards_box, False, False, 0)
-        self.empty = _label("No Claude Code or Codex usage data yet.\nStart a session and it appears here.",
-                            "au-empty", xalign=0.5, wrap=True)
-        self.empty.set_no_show_all(True)
-        self._root.pack_start(self.empty, False, False, 0)
+        self.empty_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.empty_card.get_style_context().add_class("au-card")
+        self.empty_card.set_no_show_all(True)
+        self.empty = _label("No usage data yet.", "au-legend", xalign=0.0, wrap=True)
+        self.empty_sub = _label("", "au-meta", xalign=0.0, wrap=True)
+        empty_actions = Gtk.Box(spacing=6)
+        retry_btn = Gtk.Button(label="󰑐  Retry")
+        retry_btn.get_style_context().add_class("au-link")
+        retry_btn.connect("clicked", lambda *_: self._refresh())
+        self.empty_folder_btn = Gtk.Button(label="󰉋  Open data folder")
+        self.empty_folder_btn.get_style_context().add_class("au-link")
+        self.empty_folder_btn.connect("clicked", lambda *_: self._open(self._empty_dir))
+        empty_actions.pack_start(retry_btn, False, False, 0)
+        empty_actions.pack_end(self.empty_folder_btn, False, False, 0)
+        self.empty_card.pack_start(self.empty, False, False, 0)
+        self.empty_card.pack_start(self.empty_sub, False, False, 0)
+        self.empty_card.pack_start(empty_actions, False, False, 0)
+        self._empty_dir = None
+        self._root.pack_start(self.empty_card, False, False, 0)
 
     # ---- data -------------------------------------------------------------------------
     def _reload(self):
@@ -490,15 +516,18 @@ class UsagePopup(Gtk.Window):
             if self.filter_provider:
                 p = ((self.state or {}).get("providers") or {}).get(self.filter_provider) or {}
                 err = p.get("live_error") or p.get("error")
-                msg = f"No {TITLE[self.filter_provider]} usage data yet."
-                if err:
-                    msg += f"\n({err})"
-                else:
-                    msg += "\nStart a session and it appears here."
-                self.empty.set_text(msg)
+                self._empty_dir = p.get("data_dir")
+                self.empty.set_text(f"{TITLE[self.filter_provider]} has no usage data yet.")
+                self.empty_sub.set_text(err if err else "Start a session and it appears here.")
             else:
-                self.empty.set_text("No Claude Code, Codex, or Antigravity usage data yet.\nStart a session and it appears here.")
-        self.empty.set_visible(shown == 0)
+                self._empty_dir = None
+                self.empty.set_text("No Claude Code, Codex, or Antigravity usage data yet.")
+                self.empty_sub.set_text("Start a session and it appears here.")
+            self.empty_folder_btn.set_visible(bool(self._empty_dir))
+            self.empty_card.show_all()
+            self.empty_folder_btn.set_visible(bool(self._empty_dir))
+        else:
+            self.empty_card.hide()
         self._tick()
         return False
 
@@ -546,7 +575,10 @@ class UsagePopup(Gtk.Window):
         self.pin_btn.set_tooltip_text("Pinned - click outside won't close (P)" if self.pinned else "Keep open (P)")
 
     def _toggle_settings(self):
-        self.settings.set_reveal_child(not self.settings.get_reveal_child())
+        rev = not self.settings.get_reveal_child()
+        self.settings.set_reveal_child(rev)
+        ctx = self.settings_btn.get_style_context()
+        (ctx.add_class if rev else ctx.remove_class)("au-on")
 
     def _on_setting(self, sw, _p, key):
         cfg = config.load()

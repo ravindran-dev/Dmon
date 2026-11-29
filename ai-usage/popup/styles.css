@@ -19,29 +19,48 @@ box.au-panel {
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.07), 0 14px 34px rgba(0, 0, 0, 0.45);
 }
 
-box.au-head { padding: 0 2px 2px 4px; }
-label.au-title { font-size: 15px; font-weight: 700; color: #f2f2f4; }
-label.au-meta { font-size: 11px; color: #8c8c93; }
+box.au-head {
+  padding: 2px 2px 8px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+label.au-title { font-size: 15px; font-weight: 700; color: #ffffff; }
+label.au-meta { font-size: 11px; color: #9a9aa1; }
 label.au-stale { color: #e0b14f; }
 
-button.au-icon-btn {
-  min-width: 30px; min-height: 30px; padding: 0;
-  border-radius: 9px; border: none; box-shadow: none; background-image: none;
-  background-color: transparent; font-size: 15px; color: #a6a6ad;
+box.au-actions-pill {
+  padding: 2px;
+  border-radius: 11px;
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.04);
 }
-button.au-icon-btn label { font-size: 15px; color: #a6a6ad; }
-button.au-icon-btn:hover { background-color: rgba(255, 255, 255, 0.08); }
-button.au-icon-btn:hover label { color: #f2f2f4; }
-button.au-icon-btn.au-on { background-color: rgba(255, 255, 255, 0.12); }
-button.au-icon-btn.au-on label { color: #f2f2f4; }
+
+button.au-icon-btn {
+  min-width: 26px; min-height: 26px; padding: 0;
+  border-radius: 8px;
+  border: none;
+  box-shadow: none;
+  background-image: none;
+  background-color: transparent;
+  font-size: 13.5px; color: #a8a8ad;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+button.au-icon-btn label { font-size: 13.5px; color: #a8a8ad; }
+button.au-icon-btn:hover { background-color: rgba(255, 255, 255, 0.09); }
+button.au-icon-btn:hover label { color: #ffffff; }
+button.au-icon-btn.au-on { background-color: rgba(255, 255, 255, 0.16); }
+button.au-icon-btn.au-on label { color: #ffffff; }
+button.au-close-btn:hover { background-color: rgba(224, 96, 79, 0.22); }
+button.au-close-btn:hover label { color: #f4a498; }
 
 box.au-card {
   padding: 14px;
   border-radius: 14px;
-  background-color: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.04);
 }
-label.au-card-title { font-size: 14px; font-weight: 600; color: #f2f2f4; }
+label.au-card-title { font-size: 14px; font-weight: 700; color: #f4f4f6; }
 label.au-dot { font-size: 11px; }
 box.au-claude label.au-dot, box.au-claude label.au-swatch-0 { color: #d98a5f; }
 box.au-claude label.au-swatch-1 { color: #f2bb9c; }
@@ -50,29 +69,50 @@ box.au-codex label.au-swatch-1 { color: #a6c3f4; }
 box.au-antigravity label.au-dot, box.au-antigravity label.au-swatch-0 { color: #a855f7; }
 box.au-antigravity label.au-swatch-1 { color: #38bdf8; }
 label.au-badge {
-  font-size: 10px; font-weight: 600; color: #b4b4ba;
-  padding: 1px 7px; border-radius: 999px; background-color: rgba(255, 255, 255, 0.08);
+  font-size: 10px; font-weight: 600; color: #cfcfd2;
+  padding: 2px 8px; border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 label.au-big { font-size: 34px; font-weight: 700; color: #f6f6f8; letter-spacing: -0.02em; }
 box.au-claude label.au-big { color: #f0a27a; }
 box.au-codex label.au-big { color: #8db4f0; }
 box.au-antigravity label.au-big { color: #c084fc; }
-label.au-legend { font-size: 12px; color: #d7d7da; }
+label.au-legend { font-size: 12px; font-weight: 600; color: #e4e4e6; }
 label.au-swatch { font-size: 11px; }
 
-box.au-facts { padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
-label.au-fact-key { font-size: 12px; color: #8c8c93; }
-label.au-fact-val { font-size: 12px; font-weight: 600; color: #e6e6e9; }
+box.au-legend-row {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+}
+
+box.au-facts { padding-top: 6px; border-top: none; }
+box.au-fact-tile {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+}
+label.au-fact-key { font-size: 12px; font-weight: 600; color: #9a9aa1; }
+label.au-fact-val { font-size: 12.5px; font-weight: 700; color: #f2f2f4; }
 label.au-error { font-size: 11px; color: #e0b14f; }
 label.au-empty { padding: 18px 8px; font-size: 12px; color: #8c8c93; }
 
 button.au-link {
-  padding: 3px 10px; min-height: 0; border-radius: 8px; border: none;
-  background-image: none; box-shadow: none; background-color: rgba(255, 255, 255, 0.06);
+  padding: 4px 11px; min-height: 0; border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-image: none;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.04);
+  background-color: rgba(255, 255, 255, 0.05);
 }
-button.au-link label { font-size: 11px; color: #b4b4ba; }
-button.au-link:hover { background-color: rgba(255, 255, 255, 0.12); }
-button.au-link:hover label { color: #f2f2f4; }
+button.au-link label { font-size: 11.5px; font-weight: 600; color: #cfcfd2; }
+button.au-link:hover {
+  background-color: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+button.au-link:hover label { color: #ffffff; }
 
 switch { border: none; background-image: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
          background-color: rgba(120, 120, 128, 0.32); border-radius: 999px; min-width: 40px; min-height: 22px; }

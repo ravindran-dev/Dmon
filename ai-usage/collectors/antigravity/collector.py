@@ -33,11 +33,17 @@ WINDOW_MAP = {
 
 
 def _read_access_token():
-    try:
-        with open(TOKEN_FILE) as f:
-            data = json.load(f) or {}
-    except (OSError, ValueError):
-        raise LiveError("Antigravity is not signed in") from None
+    data = None
+    for attempt in range(2):
+        try:
+            with open(TOKEN_FILE) as f:
+                data = json.load(f) or {}
+            break
+        except (OSError, ValueError):
+            if attempt == 0:
+                time.sleep(0.25)
+    if data is None:
+        raise LiveError("Antigravity is not signed in")
     tok = data.get("token") if isinstance(data.get("token"), dict) else data
     access = tok.get("access_token")
     if not access:
