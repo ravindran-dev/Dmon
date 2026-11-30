@@ -52,7 +52,7 @@
 
   "group/system": {
     "orientation": "horizontal",
-    "modules": ["cpu", "memory", "battery"]
+    "modules": ["cpu", "memory", "custom/gpu", "power-profiles-daemon", "battery"]
   },
 
   "sway/workspaces": {
@@ -129,15 +129,34 @@
   },
 
   "cpu": {
-    "format": "<span color='#cfcfd2'>󰻠</span> {usage:>2}%",
+    "format": "<span color='#cfcfd2'>󰻠</span> {usage}%",
     "tooltip-format": "CPU {usage}% · click for btop",
     "on-click": "kitty -o font_size=10.5 -o background_opacity=0.97 -o window_padding_width=10 --title btop -e btop"
   },
 
   "memory": {
-    "format": "<span color='#cfcfd2'>󰍛</span> {percentage:>2}%",
+    "format": "<span color='#cfcfd2'>󰍛</span> {percentage}%",
     "tooltip-format": "Memory {used:0.1f}G / {total:0.1f}G · click for btop",
     "on-click": "kitty -o font_size=10.5 -o background_opacity=0.97 -o window_padding_width=10 --title btop -e btop"
+  },
+
+  "custom/gpu": {
+    "exec": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py",
+    "return-type": "json",
+    "interval": 5,
+    "tooltip": true
+  },
+
+  "power-profiles-daemon": {
+    "format": "<span color='#cfcfd2'>{icon}</span>",
+    "tooltip-format": "Power profile: {profile}\nDriver: {driver} · click to cycle",
+    "tooltip": true,
+    "format-icons": {
+      "default": "󰾅",
+      "performance": "󰓅",
+      "balanced": "󰾅",
+      "power-saver": "󰌪"
+    }
   },
 
   "battery": {
@@ -149,10 +168,10 @@
       "critical": 15
     },
     "format": "<span color='#cfcfd2'>{icon}</span> {capacity}%",
-    "format-charging": "<span color='#cfcfd2'>󰂄</span> {capacity}%",
+    "format-charging": "<span color='#cfcfd2'>󱐋 {icon}</span> {capacity}%",
     "format-plugged": "<span color='#cfcfd2'>󰚥</span> {capacity}%",
     "format-full": "<span color='#cfcfd2'>󰁹</span> {capacity}%",
-    "format-icons": ["󰂎", "󰁺", "󰁼", "󰁾", "󰂀", "󰁹"],
+    "format-icons": ["󰂎", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
     "tooltip-format": "{timeTo} · {capacity}%"
   },
 

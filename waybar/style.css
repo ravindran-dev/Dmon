@@ -38,6 +38,8 @@ window#waybar {
 #bluetooth,
 #cpu,
 #memory,
+#custom-gpu,
+#power-profiles-daemon,
 #battery,
 #clock {
   margin: 5px 0;
@@ -52,6 +54,8 @@ window#waybar {
 #bluetooth,
 #cpu,
 #memory,
+#custom-gpu,
+#power-profiles-daemon,
 #battery,
 #clock {
   background: rgba(255, 255, 255, 0.035);
@@ -71,6 +75,8 @@ window#waybar {
 #bluetooth:hover,
 #cpu:hover,
 #memory:hover,
+#custom-gpu:hover,
+#power-profiles-daemon:hover,
 #battery:hover,
 #clock:hover {
   background: rgba(255, 255, 255, 0.08);
@@ -228,24 +234,31 @@ tooltip label {
 #network,
 #custom-hotspot,
 #bluetooth,
-#custom-gpu,
 #cpu,
 #memory,
+#custom-gpu,
+#power-profiles-daemon,
 #battery {
   background: transparent;
   border: none;
   border-radius: 7px;
-  margin: 3px 0;
-  padding: 0 7px;
+  margin: 3px 1px;
+  padding: 0 8px;
+}
+
+#power-profiles-daemon {
+  padding: 0 10px;
+  min-width: 18px;
 }
 
 #pulseaudio:hover,
 #network:hover,
 #custom-hotspot:hover,
 #bluetooth:hover,
-#custom-gpu:hover,
 #cpu:hover,
 #memory:hover,
+#custom-gpu:hover,
+#power-profiles-daemon:hover,
 #battery:hover {
   background: rgba(255, 255, 255, 0.07);
 }

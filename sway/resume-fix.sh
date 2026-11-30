@@ -24,3 +24,6 @@ swaymsg 'output * power on'
 if [ -f /tmp/.brightness-before-sleep ]; then
   brightnessctl set "$(cat /tmp/.brightness-before-sleep)" >/dev/null 2>&1
 fi
+
+# Re-apply saved wallpaper (awww-daemon --no-cache can reset to 000000 across DPMS/sleep).
+python3 "$HOME/.config/sway/wallpaper/wallpaper.py" restore >/dev/null 2>&1 &

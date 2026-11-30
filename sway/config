@@ -54,6 +54,9 @@ exec python3 /home/ravi/.config/sway/wallpaper/wallpaper.py thumbs
 exec_always systemctl --user set-environment XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland BROWSER=brave-nightly
 exec_always systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK
 exec_always dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland BROWSER=brave-nightly
+# Unlock kwalletd6 via pam_kwallet5 (SDDM sets PAM_KWALLET5_LOGIN, but Sway
+# does not run /etc/xdg/autostart/pam_kwallet_init.desktop on its own).
+exec sh -c '[ -x /usr/lib/pam_kwallet_init ] && /usr/lib/pam_kwallet_init'
 # Tray registry that outlives waybar restarts (waybar then only hosts it);
 # without this, every sway reload kills Electron tray icons - and OpenWhispr's
 # control menu with them. Must start before waybar.
