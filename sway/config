@@ -78,6 +78,7 @@ exec wl-paste --type text --watch cliphist store
 exec wl-paste --type image --watch cliphist store
 exec_always sh -c 'pkill -x swayidle || true; exec /home/ravi/.config/sway/idle.sh'
 exec_always /home/ravi/.config/sway/power-mode.sh --watch
+exec_always python3 /home/ravi/.config/sway/wifi-smart-switch.py
 # Volume OSD bar. NOT wob: wob has no rounded-corner support at all, and
 # swayfx can't round a layer-shell surface's own content either (only its
 # shadow - see volume-osd-gtk.py's docstring for the full story) - this is
@@ -204,6 +205,10 @@ bindsym $mod+h exec sh -c '/home/ravi/.config/sway/show_keybindings.sh'
 # cliphist itself already runs via the wl-paste --watch line in AUTOSTART -
 # this just browses it. Centered (keyboard-triggered, no button to align to).
 bindsym $mod+v exec sh -c '/home/ravi/.config/sway/clipboard-popup.sh'
+
+### FASTFETCH POPUP TERMINAL
+bindsym $mod+t exec kitty --title fastfetch-popup -o font_size=11.5 -o window_padding_width=12 -e sh -c 'fastfetch; exec zsh'
+for_window [app_id="kitty" title="fastfetch-popup"] floating enable, resize set 900 490, move position center
 
 
 ### FLOATING
