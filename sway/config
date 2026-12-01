@@ -76,6 +76,7 @@ bindsym $mod+Shift+n exec makoctl dismiss --all
 exec wl-paste --type text --watch cliphist store
 exec wl-paste --type image --watch cliphist store
 exec_always sh -c 'pkill -x swayidle || true; exec /home/ravi/.config/sway/idle.sh'
+exec_always /home/ravi/.config/sway/power-mode.sh --watch
 # Volume OSD bar. NOT wob: wob has no rounded-corner support at all, and
 # swayfx can't round a layer-shell surface's own content either (only its
 # shadow - see volume-osd-gtk.py's docstring for the full story) - this is
@@ -162,12 +163,12 @@ bindsym $mod+f fullscreen toggle
 bindsym $mod+n splitv
 bindsym $mod+Shift+b splith
 bindsym $mod+Shift+f layout toggle split
-bindsym Print exec grim ~/Pictures/screenshot-$(date +%F-%T).png
-bindsym Shift+Print exec grim -g "$(slurp)" ~/Pictures/area-$(date +%F-%T).png
-bindsym Ctrl+Print exec grim -g "$(slurp)" - | wl-copy
+bindsym Print exec /home/ravi/.config/sway/screenshot.sh full
+bindsym Shift+Print exec /home/ravi/.config/sway/screenshot.sh area
+bindsym Ctrl+Print exec /home/ravi/.config/sway/screenshot.sh clip
 # Area screenshot on a mod-combo (Print key is awkward on laptops without Fn):
-# saves to file AND copies to clipboard in one shot.
-bindsym $mod+Shift+s exec grim -g "$(slurp)" - | tee ~/Pictures/area-$(date +%F-%T).png | wl-copy
+# saves to file, copies to clipboard, and offers Copy/Delete notification.
+bindsym $mod+Shift+s exec /home/ravi/.config/sway/screenshot.sh area-copy
 ### CUSTOM APP BINDINGS
 bindsym $mod+b exec firefox
 bindsym $mod+e exec env GTK_THEME=Adwaita:dark thunar   # file manager, neutral dark GTK (KDE settings.ini says light Breeze)

@@ -41,6 +41,13 @@ default-timeout=10000
 [app-name="AI Usage" urgency=critical]
 default-timeout=15000
 
+[app-name="Screenshot"]
+default-timeout=10000
+ignore-timeout=0
+on-button-left=invoke-action copy
+on-button-right=invoke-action delete
+on-button-middle=dismiss
+
 # Keep Do Not Disturb last so later-section precedence hides all urgencies/apps.
 [mode=do-not-disturb]
 invisible=1

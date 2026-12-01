@@ -149,7 +149,7 @@
 
   "power-profiles-daemon": {
     "format": "<span color='#cfcfd2'>{icon}</span>",
-    "tooltip-format": "Power profile: {profile}\nDriver: {driver} · click to cycle",
+    "tooltip-format": "Power profile: {profile}\npower-saver = 60 Hz · no blur · max battery\nClick to cycle",
     "tooltip": true,
     "format-icons": {
       "default": "󰾅",
