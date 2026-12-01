@@ -9,6 +9,7 @@ into memory for the request only: never copied, stored, logged, or refreshed.
 Session activity: ~/.gemini/antigravity-cli/history.jsonl and settings.json.
 """
 import json
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -32,16 +33,32 @@ WINDOW_MAP = {
 }
 
 
-def _read_access_token():
-    data = None
+def _read_keyring_record():
+    try:
+        res = subprocess.run(
+            ["secret-tool", "lookup", "service", "gemini", "username", "antigravity"],
+            capture_output=True, text=True, timeout=2,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return json.loads(res.stdout) or {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _load_token_record():
     for attempt in range(2):
         try:
             with open(TOKEN_FILE) as f:
-                data = json.load(f) or {}
-            break
+                return json.load(f) or {}
         except (OSError, ValueError):
-            if attempt == 0:
+            if attempt == 0 and TOKEN_FILE.exists():
                 time.sleep(0.25)
+    return _read_keyring_record()
+
+
+def _read_access_token():
+    data = _load_token_record()
     if data is None:
         raise LiveError("Antigravity is not signed in")
     tok = data.get("token") if isinstance(data.get("token"), dict) else data
@@ -210,7 +227,7 @@ class AntigravityCollector:
             "plan": _LAST_PLAN,
             "live_error": self.live_error,
             "live_retry_at": self.live_retry_at,
-            "configured": DATA_DIR.is_dir() and TOKEN_FILE.is_file(),
+            "configured": DATA_DIR.is_dir() and (TOKEN_FILE.is_file() or bool(self.live) or _load_token_record() is not None),
             "fetched_at": limits["fetched_at"] if limits else None,
             "windows": finalize(limits["windows"] if limits else [], limits["fetched_at"] if limits else None),
             "tokens_today": None,
