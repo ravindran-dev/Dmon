@@ -69,6 +69,7 @@ exec_always sh -c 'pkill -x waybar || true; exec waybar -c "$HOME/.config/sway/w
 # mako owns notifications in sway; swaync (Hyprland's daemon) is D-Bus
 # activated and would otherwise grab org.freedesktop.Notifications first.
 exec sh -c 'pkill -x swaync; sleep 0.3; exec mako'
+bindsym $mod+n exec $HOME/.config/sway/waybar/scripts/popup.sh notifications
 bindsym $mod+Shift+n exec makoctl dismiss --all
 # nm-applet removed: waybar's network module + network-popup.sh + right-click
 # nm-connection-editor cover it, and no VPN profiles exist. Saved ~48 MB RSS.
@@ -157,10 +158,6 @@ bindgesture swipe:3:left workspace next
 bindgesture swipe:3:right workspace prev
 ### LAYOUTS
 bindsym $mod+f fullscreen toggle
-# splitv moved off $mod+v (was here) to make room for the clipboard picker,
-# below - v is the universal paste-adjacent key (Ctrl+V, Win+V) and that
-# convention wins over the split binding.
-bindsym $mod+n splitv
 bindsym $mod+Shift+b splith
 bindsym $mod+Shift+f layout toggle split
 bindsym Print exec /home/ravi/.config/sway/screenshot.sh full
