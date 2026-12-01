@@ -20,6 +20,8 @@ import importlib.util
 import ipaddress
 import os
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -180,6 +182,73 @@ def _ago(ts):
     return f"{s // 86400} d ago"
 
 
+def _iface_ipv4(iface: str) -> str:
+    out = subprocess.run(["ip", "-4", "-o", "addr", "show", "dev", iface], text=True, capture_output=True).stdout
+    for line in out.splitlines():
+        parts = line.split()
+        if "inet" in parts:
+            return parts[parts.index("inet") + 1].split("/", 1)[0]
+    return "10.42.0.1"
+
+
+def _dns_read_name(buf: bytes, off: int) -> tuple[str, int]:
+    labels = []
+    jumped = False
+    orig_off = off
+    seen = set()
+    while off < len(buf):
+        if off in seen:
+            break
+        seen.add(off)
+        ln = buf[off]
+        if ln == 0:
+            off += 1
+            break
+        if (ln & 0xC0) == 0xC0 and off + 1 < len(buf):
+            ptr = ((ln & 0x3F) << 8) | buf[off + 1]
+            if not jumped:
+                orig_off = off + 2
+                jumped = True
+            off = ptr
+        else:
+            off += 1
+            labels.append(buf[off:off + ln].decode("utf-8", "replace"))
+            off += ln
+    return ".".join(labels), (orig_off if jumped else off)
+
+
+def _dnsmasq_ptr(ip: str, server: str) -> str | None:
+    """Query NetworkManager's local dnsmasq directly for a DHCP client's hostname."""
+    try:
+        rev = ".".join(reversed(ip.split("."))) + ".in-addr.arpa"
+        pkt = bytearray(b"\xab\xcd\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+        for part in rev.split("."):
+            b = part.encode("ascii")
+            pkt.append(len(b))
+            pkt.extend(b)
+        pkt.extend(b"\x00\x00\x0c\x00\x01")
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(0.25)
+            sock.sendto(pkt, (server, 53))
+            resp, _ = sock.recvfrom(512)
+        if len(resp) < 12 or struct.unpack("!H", resp[6:8])[0] < 1:
+            return None
+        _, off = _dns_read_name(resp, 12)
+        off += 4  # qtype + qclass
+        _, off = _dns_read_name(resp, off)
+        if off + 10 > len(resp):
+            return None
+        rtype, _, _, rdlen = struct.unpack("!HHIH", resp[off:off + 10])
+        off += 10
+        if rtype == 12 and off + rdlen <= len(resp):
+            name, _ = _dns_read_name(resp, off)
+            host = name.split(".")[0].strip()
+            return host or None
+    except Exception:
+        return None
+    return None
+
+
 def read_clients():
     """Associated stations - no privileged lease-file read (that would raise a
     polkit prompt every few seconds); IPs come from the neighbour table."""
@@ -221,13 +290,20 @@ def read_clients():
                     cl["name"] = parts[3]
     except OSError:
         pass
+    gw = _iface_ipv4(iface) if clients else "10.42.0.1"
     for c in clients.values():
         if c["ip"] and c["name"] == "Wi-Fi device":
-            r = subprocess.run(["getent", "hosts", c["ip"]], text=True, capture_output=True).stdout.split()
-            if len(r) > 1:
-                c["name"] = r[1].split(".")[0]
+            ptr_name = _dnsmasq_ptr(c["ip"], gw)
+            if ptr_name:
+                c["name"] = ptr_name
+            else:
+                r = subprocess.run(["getent", "hosts", c["ip"]], text=True, capture_output=True).stdout.split()
+                if len(r) > 1:
+                    c["name"] = r[1].split(".")[0]
         try:
-            c["name"] = hs.friendly_name(c["mac"], c["name"])
+            fn = hs.friendly_name(c["mac"], c["name"])
+            if fn and (fn != "Wi-Fi device" or c["name"] == "Wi-Fi device"):
+                c["name"] = fn
         except Exception:
             pass
     try:  # record history so devices that leave show up under "Recent"
