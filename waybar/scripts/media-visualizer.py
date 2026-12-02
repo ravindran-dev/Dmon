@@ -45,16 +45,15 @@ def render(wave=""):
     artist = state["artist"]
 
     if status != "Playing":
-        # Just the resting line - no title/artist - for BOTH no player at
-        # all AND a player that exists but isn't actively playing. Details
-        # only earn their space once something is actually audible; a
-        # paused track sitting there with its full title was taking up the
-        # same width as playing but conveying less, squeezing the fixed
-        # inter-module gap everywhere else on the bar.
-        tooltip = "Nothing playing" if not status else (
-            title + (f"\nby {artist}" if artist else "") + f"\n{status}")
-        cls = "idle" if not status else "paused"
-        print(json.dumps({"text": STATIC_WAVE, "class": cls, "tooltip": tooltip}),
+        if not status:
+            print(json.dumps({"text": STATIC_WAVE, "class": "idle", "tooltip": "Nothing playing"}),
+                  flush=True)
+            return
+        label = f"{title} — {artist}" if artist else title
+        if len(label) > MAX_LABEL:
+            label = label[:MAX_LABEL - 1] + "…"
+        tooltip = title + (f"\nby {artist}" if artist else "") + f"\n{status}"
+        print(json.dumps({"text": f"{STATIC_WAVE}  {label}", "class": "paused", "tooltip": tooltip}),
               flush=True)
         return
 

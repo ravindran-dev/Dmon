@@ -222,7 +222,7 @@ class AntigravityCollector:
             }
         limits = {"fetched_at": self.live[0], "windows": self.live[1]} if self.live else None
         return {
-            "available": bool(limits and limits["windows"]),
+            "available": bool((limits and limits["windows"]) or session),
             "source": "live" if limits else None,
             "plan": _LAST_PLAN,
             "live_error": self.live_error,

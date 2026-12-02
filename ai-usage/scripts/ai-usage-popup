@@ -12,8 +12,8 @@ if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
   cur="$(cat "$R/ai-usage-popup.provider" 2>/dev/null || echo all)"
   kill -USR1 "$pid" 2>/dev/null
   [ "$cur" = "$req" ] && exit 0
-  for _ in 1 2 3 4 5 6; do
-    kill -0 "$pid" 2>/dev/null || break
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ ! -f "$R/ai-usage-popup.pid" ] && break
     sleep 0.03
   done
 fi
@@ -21,7 +21,10 @@ fi
 fifo="$R/graphite-ai_usage_popup.fifo"
 arg=""
 [ "$req" != "all" ] && arg="$req"
-if [ -p "$fifo" ] && printf 'show %s\n' "$arg" | dd of="$fifo" oflag=nonblock status=none 2>/dev/null; then
-  exit 0
-fi
+for _ in 1 2 3 4 5 6 7 8; do
+  if [ -p "$fifo" ] && printf 'show %s\n' "$arg" | dd of="$fifo" oflag=nonblock status=none 2>/dev/null; then
+    exit 0
+  fi
+  sleep 0.04
+done
 exec python3 "$APP" ${arg:+"$arg"}

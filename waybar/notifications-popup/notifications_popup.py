@@ -16,7 +16,9 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.join(os.path.dirname(HERE), "scripts")
 sys.path.insert(0, HERE)
+sys.path.insert(0, SCRIPTS)
 
 RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 LOCK_PATH = f"{RUN}/notifications-popup.lock"
@@ -24,7 +26,7 @@ PID_PATH = f"{RUN}/notifications-popup.pid"
 CLEARED_PATH = f"{RUN}/notifications-cleared.json"
 OTHER_PIDS = [
     f"{RUN}/{n}-popup.pid"
-    for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper", "ai-usage")
+    for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper", "media", "ai-usage")
 ]
 CSS_PATH = os.path.join(HERE, "styles.css")
 
@@ -136,6 +138,7 @@ def main():
     gi.require_version("GtkLayerShell", "0.1")
     from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango
     import animations
+    from media_island import DynamicIslandPlayer
 
     def _label(text, *classes, xalign=0.0, wrap=False):
         lbl = Gtk.Label(label=text)
@@ -204,6 +207,18 @@ def main():
             sep.get_style_context().add_class("notif-sep")
             self._root.pack_start(sep, False, False, 0)
 
+            # ---- Dynamic Island Media Controls -------------------------------
+            self._media_island = DynamicIslandPlayer(compact=True, on_focus=self.close_popup)
+            self._media_island.set_margin_start(12)
+            self._media_island.set_margin_end(12)
+            self._media_island.set_margin_top(6)
+            self._media_island.set_margin_bottom(6)
+            self._root.pack_start(self._media_island, False, False, 0)
+
+            sep2 = Gtk.Separator()
+            sep2.get_style_context().add_class("notif-sep")
+            self._root.pack_start(sep2, False, False, 0)
+
             # ---- Notification Center -----------------------------------------
             head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
             head.get_style_context().add_class("wifi-header")
@@ -225,6 +240,8 @@ def main():
             self._root.pack_start(scroll, True, True, 0)
 
             self._last_win = None
+            self._media_anim_id = GLib.timeout_add(120, self._media_island.tick)
+            self._media_poll_id = GLib.timeout_add_seconds(1, lambda: (self._media_island.refresh(), True)[1])
             self._reload()
 
         def _load_css(self, *_):
@@ -393,6 +410,9 @@ def main():
             return False
 
         def close_popup(self):
+            for sid in (getattr(self, "_media_anim_id", None), getattr(self, "_media_poll_id", None)):
+                if sid:
+                    GLib.source_remove(sid)
             self.destroy()
             self.on_closed()
             return False

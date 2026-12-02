@@ -76,7 +76,7 @@
     "exec": "python3 $HOME/.config/sway/waybar/scripts/media-visualizer.py",
     "return-type": "json",
     "escape": true,
-    "on-click": "sh $HOME/.config/sway/waybar/scripts/media-focus-window.sh",
+    "on-click": "$HOME/.config/sway/waybar/scripts/media-click.sh",
     "on-click-middle": "playerctl play-pause",
     "on-click-right": "playerctl next",
     "on-scroll-down": "playerctl previous",
