@@ -282,3 +282,8 @@ include /home/ravi/.config/sway/swayfx.conf
 # Optional, installed separately by nvidia/install-nvidia.sh. Missing
 # include is non-fatal, so this line is inert until that runs.
 include /home/ravi/.config/sway/nvidia.conf
+
+output eDP-1 max_render_time 1
+
+# Jump directly to activating window (e.g. clicking a notification)
+focus_on_window_activation focus

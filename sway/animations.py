@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Smooth 60fps SwayFX window & workspace animations via direct Sway IPC.
+"""Smooth 120fps SwayFX window & workspace animations via direct Sway IPC.
 
 Uses the native SWAYSOCK binary protocol (zero subprocess overhead per frame)
-to animate:
-  - window::new      0.25 -> target opacity over 180 ms (ease-out cubic)
-  - workspace::focus 0.35 -> target opacity for all windows in the workspace (160 ms)
-  - window::focus    0.84 -> target opacity over 90 ms
+with quintic ease-out deceleration:
+  - window::new      0.00 -> target opacity over 220 ms (26 steps)
+  - workspace::focus 0.30 -> target opacity for all windows in the workspace (200 ms, 22 steps)
+  - window::focus    0.86 -> target opacity over 120 ms (14 steps)
 """
 import fcntl
 import json
@@ -99,7 +99,7 @@ _gen_lock = threading.Lock()
 
 
 def _animate(ipc, targets, start_op, duration, steps):
-    """targets: list of (con_id, target_opacity)."""
+    """targets: list of (con_id, target_opacity) with quintic ease-out."""
     if not targets:
         return
     with _gen_lock:
@@ -112,7 +112,7 @@ def _animate(ipc, targets, start_op, duration, steps):
     dt = duration / steps
     for i in range(steps + 1):
         t = i / steps
-        e = 1.0 - (1.0 - t) ** 3
+        e = 1.0 - (1.0 - t) ** 5
         cmds = []
         with _gen_lock:
             for cid, target in targets:
@@ -145,7 +145,7 @@ def main():
         try:
             sub.connect(sock_path)
             _ipc_send(sub, IPC_SUBSCRIBE, '["window","workspace"]')
-            _ipc_recv(sub)  # {"success": true}
+            _ipc_recv(sub)
             while True:
                 _mtype, ev = _ipc_recv(sub)
                 change = ev.get("change")
@@ -154,7 +154,7 @@ def main():
                     if c.get("id"):
                         threading.Thread(
                             target=_animate,
-                            args=(ipc, [(c["id"], _target_opacity(c))], 0.25, 0.18, 12),
+                            args=(ipc, [(c["id"], _target_opacity(c))], 0.0, 0.22, 26),
                             daemon=True,
                         ).start()
                 elif change == "focus" and isinstance(ev.get("current"), dict):
@@ -163,7 +163,7 @@ def main():
                     if targets:
                         threading.Thread(
                             target=_animate,
-                            args=(ipc, targets, 0.35, 0.16, 10),
+                            args=(ipc, targets, 0.30, 0.20, 22),
                             daemon=True,
                         ).start()
         except (OSError, EOFError, ValueError):

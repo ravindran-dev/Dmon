@@ -120,6 +120,69 @@ def _focused_window():
     return walk(tree)
 
 
+
+def _focus_notification_window(app_name, desktop_entry="", summary="", nid=None, is_history=False):
+    """Focus the Sway window corresponding to a notification (or invoke mako action)."""
+    app_l = (app_name or "").strip().lower()
+    desk_l = (desktop_entry or "").strip().lower()
+    sum_l = (summary or "").strip().lower()
+
+    if not is_history and nid is not None:
+        _mako(["invoke", "-n", str(nid), "default"])
+
+    if app_l == "ai usage":
+        subprocess.Popen([os.path.expanduser("~/.local/bin/ai-usage-popup")],
+                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+
+    try:
+        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True, timeout=2).stdout)
+    except Exception:
+        return False
+
+    windows = []
+    def walk(node, ws=None):
+        if node.get("type") == "workspace":
+            ws = node.get("name")
+        if node.get("type") in ("con", "floating_con") and node.get("id") and (node.get("nodes") == [] and node.get("floating_nodes") == []):
+            props = node.get("window_properties") or {}
+            windows.append({
+                "id": node["id"],
+                "ws": ws,
+                "app": (node.get("app_id") or props.get("class") or props.get("instance") or "").lower(),
+                "title": (node.get("name") or "").lower(),
+            })
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            walk(child, ws)
+    walk(tree)
+
+    tokens = [t for t in (desk_l, app_l) if t and t not in ("notification", "notify-send", "system")]
+    if app_l:
+        tokens.extend([w for w in app_l.replace("-", " ").split() if len(w) >= 3])
+
+    best = None
+    best_score = 0
+    for w in windows:
+        score = 0
+        for tok in tokens:
+            if w["app"] == tok:
+                score += 10
+            elif tok in w["app"] or (w["app"] and w["app"] in tok):
+                score += 6
+            if tok in w["title"]:
+                score += 3
+        if sum_l and len(sum_l) >= 4 and sum_l in w["title"]:
+            score += 5
+        if score > best_score:
+            best_score = score
+            best = w
+
+    if best is not None:
+        cmd = f"workspace \"{best['ws']}\"; [con_id={best['id']}] focus" if best.get("ws") else f"[con_id={best['id']}] focus"
+        subprocess.run(["swaymsg", cmd], capture_output=True, text=True, timeout=1.5)
+        return True
+    return False
+
 def _pid_of(path):
     try:
         pid = int(open(path).read().strip())
@@ -335,12 +398,24 @@ def main():
             if urgency in (2, "critical"):
                 ctx.add_class("critical")
 
-            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             app = str(_field(item, "app_name", "app-name", default="Notification") or "Notification")
-            top.pack_start(_label(app, "notif-app"), True, True, 0)
-            if is_history:
-                top.pack_start(_label("history", "notif-badge"), False, False, 0)
+            desk = str(_field(item, "desktop_entry", "desktop-entry", default="") or "")
             nid = _field(item, "id", default=None)
+            summary = str(_field(item, "summary", default="") or "")
+            body = str(_field(item, "body", default="") or "")
+
+            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            open_head = Gtk.Button()
+            open_head.get_style_context().add_class("notif-open-btn")
+            open_head.set_tooltip_text(f"Go to {app} window")
+            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            hbox.pack_start(_label(app, "notif-app"), True, True, 0)
+            if is_history:
+                hbox.pack_start(_label("history", "notif-badge"), False, False, 0)
+            open_head.add(hbox)
+            open_head.connect("clicked", lambda *_a, a=app, d=desk, s=summary, i=nid, h=is_history: self._open_notif(a, d, s, i, h))
+            top.pack_start(open_head, True, True, 0)
+
             if nid is not None:
                 btn = _icon_btn(
                     "󰅖",
@@ -351,13 +426,26 @@ def main():
                 top.pack_start(btn, False, False, 0)
             card.pack_start(top, False, False, 0)
 
-            summary = str(_field(item, "summary", default="") or "")
-            body = str(_field(item, "body", default="") or "")
-            if summary:
-                card.pack_start(_label(summary, "notif-summary", wrap=True), False, False, 0)
-            if body:
-                card.pack_start(_label(body.strip(), "notif-body", wrap=True), False, False, 0)
+            if summary or body:
+                open_body = Gtk.Button()
+                open_body.get_style_context().add_class("notif-open-btn")
+                open_body.set_tooltip_text(f"Go to {app} window")
+                bbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                if summary:
+                    bbox.pack_start(_label(summary, "notif-summary", wrap=True), False, False, 0)
+                if body:
+                    bbox.pack_start(_label(body.strip(), "notif-body", wrap=True), False, False, 0)
+                open_body.add(bbox)
+                open_body.connect("clicked", lambda *_a, a=app, d=desk, s=summary, i=nid, h=is_history: self._open_notif(a, d, s, i, h))
+                card.pack_start(open_body, False, False, 0)
             return card
+
+        def _open_notif(self, app_name, desktop_entry, summary, nid, is_history):
+            self.hide()
+            while Gtk.events_pending():
+                Gtk.main_iteration_do(False)
+            _focus_notification_window(app_name, desktop_entry, summary, nid, is_history)
+            self.close_popup()
 
         def _dismiss_one(self, nid, is_history=False):
             if not is_history:

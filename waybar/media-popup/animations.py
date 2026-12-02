@@ -13,12 +13,12 @@ from gi.repository import GLib
 
 
 def _ease_out_cubic(t):
-    return 1 - (1 - t) ** 3
+    return 1 - (1 - t) ** 5
 
 
 def _ensure_transparent(window, panel=None):
     """Clear the root layer-shell window to alpha=0 and realize CSS before mapping."""
-    from gi.repository import Gtk
+    from gi.repository import Gdk, Gtk
 
     settings = Gtk.Settings.get_default()
     if settings is not None:
@@ -36,14 +36,15 @@ def _ensure_transparent(window, panel=None):
             return False
 
         window.connect("draw", _clear)
-    window.set_opacity(0.0)
+    window.override_background_color(Gtk.StateFlags.NORMAL, Gdk.RGBA(0, 0, 0, 0))
+    window.set_opacity(1.0)
     if panel is not None:
         panel.set_opacity(0.0)
     if not window.get_realized():
         window.realize()
 
 
-def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150, fps=60):
+def fade_slide_in(window, panel, target_top_margin, slide_px=14, duration_ms=200, fps=120):
     """Animate window opacity 0->1 and the panel widget's own top margin
     (target - slide_px)->target over duration_ms. Animates the panel's
     widget margin rather than a layer-shell surface margin because the
@@ -53,7 +54,7 @@ def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150,
     duration_us = duration_ms * 1000
     start_margin = target_top_margin - slide_px
 
-    window.set_opacity(0.0)
+    window.set_opacity(1.0)
     panel.set_opacity(0.0)
     panel.set_margin_top(start_margin)
 
@@ -62,13 +63,11 @@ def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150,
         t = min(1.0, elapsed / duration_us)
         eased = _ease_out_cubic(t)
 
-        window.set_opacity(eased)
         panel.set_opacity(eased)
         margin = round(start_margin + (target_top_margin - start_margin) * eased)
         panel.set_margin_top(margin)
 
         if t >= 1.0:
-            window.set_opacity(1.0)
             panel.set_opacity(1.0)
             panel.set_margin_top(target_top_margin)
             return False
@@ -77,7 +76,7 @@ def fade_slide_in(window, panel, target_top_margin, slide_px=8, duration_ms=150,
     GLib.timeout_add(int(1000 / fps), _tick)
 
 
-def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duration_ms=110, edge=10):
+def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=14, duration_ms=190, edge=10, anchor_key=None):
     """Show a full-screen popup with its panel centred under the clicked button.
 
     Waybar passes no click coordinates, but the popup's surface covers the
@@ -121,7 +120,7 @@ def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duratio
         state["placed"] = True
         if x is not None:
             set_x(x)
-        fade_slide_in(window, panel, bar_height, slide_px, duration_ms)
+        fade_slide_in(window, panel, bar_height, slide_px, duration_ms, fps=120)
         _timing(f"placed ({how})")
         return False
 
@@ -135,7 +134,7 @@ def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duratio
         x, _y = target.translate_coordinates(window, event.x, event.y)
         if x is None:
             return False
-        _cache_anchor(x)
+        _cache_anchor(x, anchor_key)
         if not state["placed"]:
             place(x, "pointer")
         elif abs(x - (getattr(window, "_anchor_x", None) or x)) > 4:
@@ -144,9 +143,9 @@ def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=8, duratio
 
     state["ids"] = [window.connect("enter-notify-event", on_event),
                     window.connect("motion-notify-event", on_event)]
-    window.set_opacity(0.0)
+    _ensure_transparent(window, panel)
     window.show_all()
-    cached = _cached_anchor()
+    cached = _cached_anchor(anchor_key)
     if cached is not None:
         GLib.idle_add(lambda: place(cached, "remembered"))
     GLib.timeout_add(800, lambda: place(None, "fallback"))
@@ -164,24 +163,25 @@ def recenter(window, panel, edge=10):
 
 
 
-def _anchor_file():
+def _anchor_file(anchor_key=None):
     import os
     import sys
     name = os.path.splitext(os.path.basename(sys.argv[0] or "popup"))[0]
-    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"graphite-anchor-{name}")
+    suffix = f"-{anchor_key}" if anchor_key else ""
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"graphite-anchor-{name}{suffix}")
 
 
-def _cache_anchor(x):
+def _cache_anchor(x, anchor_key=None):
     try:
-        with open(_anchor_file(), "w") as f:
+        with open(_anchor_file(anchor_key), "w") as f:
             f.write(str(int(x)))
     except OSError:
         pass
 
 
-def _cached_anchor():
+def _cached_anchor(anchor_key=None):
     try:
-        with open(_anchor_file()) as f:
+        with open(_anchor_file(anchor_key)) as f:
             return int(f.read().strip())
     except (OSError, ValueError):
         return None

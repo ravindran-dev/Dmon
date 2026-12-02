@@ -21,8 +21,8 @@ max-visible=4
 default-timeout=5000
 ignore-timeout=1
 format=<b>%s</b>\n%b
-on-button-left=dismiss
-on-button-right=invoke-default-action
+on-button-left=invoke-default-action
+on-button-right=dismiss
 
 [urgency=low]
 text-color=#7D7D83

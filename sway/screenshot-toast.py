@@ -4,6 +4,7 @@
 Uses GTK3 + GtkLayerShell (overlay layer, top-right) to match mako's
 Graphite card while providing actual clickable Copy and Delete buttons.
 """
+import json
 import os
 import pathlib
 import subprocess
@@ -94,7 +95,59 @@ window, .toast-root {
 """
 
 
+
+def _estimate_mako_card_height(item):
+    """Estimate rendered pixel height of a mako notification from its text & mako/config."""
+    def _val(k):
+        v = item.get(k)
+        return str(v.get("data", "") if isinstance(v, dict) else (v or ""))
+    summary = _val("summary").strip()
+    body = _val("body").strip()
+    # mako/config: width=380, padding=14,16, border=2, icon=40, max height=140, font=10pt
+    chars_per_line = 35
+    sum_lines = max(1, (len(summary) + chars_per_line - 1) // chars_per_line) if summary else 0
+    body_lines = 0
+    if body:
+        for para in body.splitlines():
+            body_lines += max(1, (len(para) + chars_per_line - 1) // chars_per_line)
+    lines = min(4, sum_lines + body_lines)
+    h = 32 + lines * 18
+    return max(64, min(140, h))
+
+
+def _mako_top_offset():
+    """Compute exact TOP margin so screenshot toast sits 6px below active mako notifications."""
+    try:
+        res = subprocess.run(["makoctl", "list", "-j"], capture_output=True, text=True, timeout=0.6)
+        if res.returncode == 0 and res.stdout.strip():
+            parsed = json.loads(res.stdout)
+            data = parsed.get("data") if isinstance(parsed, dict) else parsed
+            items = data[0] if isinstance(data, list) and data and isinstance(data[0], list) else (data if isinstance(data, list) else [])
+            if items:
+                total = 6
+                for it in items[:4]:
+                    total += _estimate_mako_card_height(it) + 6
+                return total
+    except Exception:
+        pass
+    return 6
+
+
 class ScreenshotToast(Gtk.Window):
+    def _sync_mako_offset(self):
+        if not self.get_visible():
+            return False
+        target = _mako_top_offset()
+        if target != self._last_top:
+            # Smoothly ease towards target margin
+            step = (target - self._last_top) * 0.45
+            if abs(target - self._last_top) <= 2:
+                self._last_top = target
+            else:
+                self._last_top = int(round(self._last_top + (step if abs(step) >= 1 else (1 if target > self._last_top else -1))))
+            GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, self._last_top)
+        return True
+
     def __init__(self, image_path: pathlib.Path):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.path = image_path
@@ -111,7 +164,9 @@ class ScreenshotToast(Gtk.Window):
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, 6)
+        self._last_top = _mako_top_offset()
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, self._last_top)
+        GLib.timeout_add(50, self._sync_mako_offset)
         GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, 10)
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
 
