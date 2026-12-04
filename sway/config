@@ -175,7 +175,7 @@ bindsym Ctrl+Print exec /home/ravi/.config/sway/screenshot.sh clip
 bindsym $mod+Shift+s exec /home/ravi/.config/sway/screenshot.sh area-copy
 ### CUSTOM APP BINDINGS
 bindsym $mod+b exec firefox
-bindsym $mod+e exec thunar
+bindsym $mod+e exec env GTK_THEME=Breeze-Dark thunar
 bindsym $mod+Shift+m exec thunderbird  # email client
 bindsym $mod+Shift+v exec code         # VS Code
 bindsym $mod+Shift+d exec discord      # or any app
