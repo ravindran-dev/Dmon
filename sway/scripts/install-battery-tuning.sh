@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GRAPHITE system-level battery tuning installer (run once with sudo).
-# - Installs graphite-powerd: turbo / PCIe ASPM / audio sleep follow the
+# - Installs graphite-powerd: turbo / audio sleep / CoolerControl follow the
 #   power profile (power-saver saves, balanced/performance are normal)
 # - Enables runtime PM across PCI and I2C devices
 # - Moves SDDM greeter to Intel-only kwin_wayland so root Xorg stops holding
@@ -14,7 +14,7 @@ fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# Runtime PM only. Turbo / ASPM / writeback are NOT set from udev: matching any
+# Runtime PM only. Turbo / writeback are NOT set from udev: matching any
 # power_supply with online=0 also caught the idle USB-C port, which left turbo
 # off on AC. graphite-powerd sets them from the power profile instead.
 cat <<'EOF' > /etc/udev/rules.d/99-graphite-power.rules

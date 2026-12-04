@@ -1,7 +1,7 @@
 [Unit]
 Description=GRAPHITE power settings (follows the power profile)
 Wants=power-profiles-daemon.service
-After=power-profiles-daemon.service
+After=power-profiles-daemon.service coolercontrold.service
 
 [Service]
 ExecStart=/usr/local/bin/graphite-powerd

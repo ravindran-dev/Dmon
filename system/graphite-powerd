@@ -1,14 +1,15 @@
 #!/usr/bin/python3 -I
 """GRAPHITE root power daemon: follows the power-profiles-daemon profile.
 
-power-saver            -> turbo off, PCIe powersupersave, audio codec sleep,
-                          NMI watchdog off, lazier disk writeback
-balanced / performance -> normal settings (turbo on)
+power-saver            -> turbo off, audio codec sleep, NMI watchdog off,
+                          lazier disk writeback, CoolerControl stopped
+balanced / performance -> normal settings (turbo on, CoolerControl back)
 
 The profile is the only input, so the plug state never fights a manual choice
 (power-mode.py switches the profile on plug/unplug). Runs as root from
 graphite-powerd.service; it takes no input from user processes.
 """
+import subprocess
 from pathlib import Path
 
 import gi
@@ -19,12 +20,37 @@ from gi.repository import Gio, GLib  # noqa: E402
 # path: (power-saver, normal)
 SETTINGS = {
     "/sys/devices/system/cpu/intel_pstate/no_turbo": ("1", "0"),
-    "/sys/module/pcie_aspm/parameters/policy": ("powersupersave", "default"),
     # an idle HDA codec also lets the NVIDIA audio function (and so the dGPU) sleep
     "/sys/module/snd_hda_intel/parameters/power_save": ("1", "0"),
     "/proc/sys/kernel/nmi_watchdog": ("0", "1"),
     "/proc/sys/vm/dirty_writeback_centisecs": ("1500", "500"),
 }
+
+# Monitoring daemons that keep /dev/nvidia* open, so the dGPU can never
+# suspend. CoolerControl also drives fan curves: while it is stopped the
+# firmware controls the fans.
+GPU_HOLDERS = ("coolercontrold.service",)
+# remembers what we stopped, so only that is started again
+STOPPED = Path("/run/graphite-powerd")
+
+
+def systemctl(*args):
+    return subprocess.run(["/usr/bin/systemctl", *args], capture_output=True).returncode == 0
+
+
+def holders(saver):
+    for unit in GPU_HOLDERS:
+        mark = STOPPED / unit
+        if saver:
+            if systemctl("is-active", "--quiet", unit):
+                STOPPED.mkdir(exist_ok=True)
+                mark.touch()
+                systemctl("--no-block", "stop", unit)
+                print(f"stopping {unit}", flush=True)
+        elif mark.exists():
+            systemctl("--no-block", "start", unit)
+            mark.unlink()
+            print(f"starting {unit}", flush=True)
 
 
 def apply(profile):
@@ -34,6 +60,7 @@ def apply(profile):
             Path(path).write_text(values[0 if saver else 1])
         except OSError as e:  # not on this machine, or refused by firmware
             print(f"{path}: {e.strerror}", flush=True)
+    holders(saver)
     print(f"applied {'power-saver' if saver else 'normal'} settings ({profile})", flush=True)
 
 
