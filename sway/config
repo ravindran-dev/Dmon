@@ -25,8 +25,8 @@ set $up k
 default_border pixel 2
 default_floating_border pixel 2
 titlebar_padding 8 4
-gaps inner 8
-gaps outer 10
+gaps inner 5
+gaps outer 0
 smart_gaps off
 font pango:JetBrainsMono Nerd Font 10
 
@@ -175,7 +175,7 @@ bindsym Ctrl+Print exec /home/ravi/.config/sway/screenshot.sh clip
 bindsym $mod+Shift+s exec /home/ravi/.config/sway/screenshot.sh area-copy
 ### CUSTOM APP BINDINGS
 bindsym $mod+b exec firefox
-bindsym $mod+e exec env GTK_THEME=Adwaita:dark thunar   # file manager, neutral dark GTK (KDE settings.ini says light Breeze)
+bindsym $mod+e exec thunar
 bindsym $mod+Shift+m exec thunderbird  # email client
 bindsym $mod+Shift+v exec code         # VS Code
 bindsym $mod+Shift+d exec discord      # or any app
