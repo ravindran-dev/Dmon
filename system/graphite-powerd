@@ -10,6 +10,7 @@ The profile is the only input, so the plug state never fights a manual choice
 graphite-powerd.service; it takes no input from user processes.
 """
 import subprocess
+import time
 from pathlib import Path
 
 import gi
@@ -20,8 +21,10 @@ from gi.repository import Gio, GLib  # noqa: E402
 # path: (power-saver, normal)
 SETTINGS = {
     "/sys/devices/system/cpu/intel_pstate/no_turbo": ("1", "0"),
-    # an idle HDA codec also lets the NVIDIA audio function (and so the dGPU) sleep
+    # both are needed for the NVIDIA audio function, and with it the dGPU, to
+    # sleep (normal values match /etc/modprobe.d/audio-powersave.conf here)
     "/sys/module/snd_hda_intel/parameters/power_save": ("1", "0"),
+    "/sys/module/snd_hda_intel/parameters/power_save_controller": ("Y", "N"),
     "/proc/sys/kernel/nmi_watchdog": ("0", "1"),
     "/proc/sys/vm/dirty_writeback_centisecs": ("1500", "500"),
 }
@@ -53,6 +56,24 @@ def holders(saver):
             print(f"starting {unit}", flush=True)
 
 
+PCI = Path("/sys/bus/pci/devices")
+
+
+def recheck_gpu_audio():
+    """The controller setting is only looked at when the device next goes
+    idle, so wake the NVIDIA audio function and hand it back to runtime PM."""
+    for dev in PCI.glob("*"):
+        try:
+            if (dev / "vendor").read_text().strip() != "0x10de" or \
+                    not (dev / "class").read_text().startswith("0x0403"):
+                continue
+            (dev / "power/control").write_text("on")
+            time.sleep(1)
+            (dev / "power/control").write_text("auto")
+        except OSError as e:
+            print(f"{dev.name}: {e.strerror}", flush=True)
+
+
 def apply(profile):
     saver = profile == "power-saver"
     for path, values in SETTINGS.items():
@@ -61,6 +82,7 @@ def apply(profile):
         except OSError as e:  # not on this machine, or refused by firmware
             print(f"{path}: {e.strerror}", flush=True)
     holders(saver)
+    recheck_gpu_audio()
     print(f"applied {'power-saver' if saver else 'normal'} settings ({profile})", flush=True)
 
 
