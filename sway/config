@@ -103,8 +103,6 @@ exec_always /home/ravi/.config/sway/workspace-renumber-daemon.sh
 # Hyprland-style dwindle: each new window splits along the focused window's
 # longer side (wide -> side by side, tall -> stacked). Single instance via lock.
 exec_always python3 /home/ravi/.config/sway/autotiling.py
-# Minimal fade-in animation on new windows and workspace switches (single instance).
-exec_always python3 /home/ravi/.config/sway/animations.py
 # OpenWhispr state for the bar button (listening/ready/off). Runs OUTSIDE
 # waybar: waybar's tray is the StatusNotifierWatcher, so asking it from the
 # bar's own image-module exec would deadlock the bar.
@@ -133,6 +131,7 @@ bindsym $mod+l exec /home/ravi/.config/sway/lock.sh
 bindsym $mod+Ctrl+l exec /home/ravi/.config/sway/lock.sh
 bindsym $mod+Escape exec /home/ravi/.config/sway/lock.sh
 bindsym $mod+Shift+Escape exec /home/ravi/.config/sway/power-menu.sh
+bindsym $mod+p exec $HOME/.config/sway/waybar/scripts/popup.sh power
 
 ### LID SWITCH
 # Flush external USB SSD and turn off display on lid close while logind

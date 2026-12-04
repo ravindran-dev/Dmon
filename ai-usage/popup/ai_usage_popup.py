@@ -634,10 +634,10 @@ class UsagePopup(Gtk.Window):
             self.state = json.loads(STATE_FILE.read_text())
         except (OSError, ValueError):
             self.state = None
-        cfg = (self.state or {}).get("config") or config.load()
+        cfg = config.load()
         for key, sw in self.switches.items():
             sw.handler_block_by_func(self._on_setting)
-            sw.set_active(bool(cfg.get(key, True)))
+            sw.set_active(bool(cfg.get(key)))
             sw.handler_unblock_by_func(self._on_setting)
         self._update_tabs()
         stale_s = cfg.get("stale_after_minutes", 180) * 60
@@ -676,12 +676,29 @@ class UsagePopup(Gtk.Window):
         self._tick()
         return False
 
-    def _daemon_alive(self):
+    @staticmethod
+    def _daemon_pid():
+        """The monitor's pid, only if that process really is the monitor."""
         try:
-            os.kill(int(open(DAEMON_PID).read().strip()), 0)
-            return True
+            with open(DAEMON_PID) as f:
+                pid = int(f.read().strip())
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                return pid if b"daemon.py" in f.read() else None
         except (OSError, ValueError):
+            return None
+
+    def _signal_daemon(self):
+        pid = self._daemon_pid()
+        if pid is None:
             return False
+        try:
+            os.kill(pid, signal.SIGUSR1)
+            return True
+        except OSError:
+            return False
+
+    def _daemon_alive(self):
+        return self._daemon_pid() is not None
 
     def _tick(self):
         upd = (self.state or {}).get("updated")
@@ -705,16 +722,12 @@ class UsagePopup(Gtk.Window):
 
     # ---- actions --------------------------------------------------------------
     def _poke_daemon(self):
-        try:
-            os.kill(int(open(DAEMON_PID).read().strip()), signal.SIGUSR1)
-        except (OSError, ValueError):
-            pass
+        self._signal_daemon()
 
     def _refresh(self):
-        try:
-            os.kill(int(open(DAEMON_PID).read().strip()), signal.SIGUSR1)
+        if self._signal_daemon():
             self.updated.set_text("Refreshing…")
-        except (OSError, ValueError):
+        else:
             self.updated.set_text("Monitor not running — systemctl --user start ai-usage")
 
     def _toggle_pin(self):

@@ -251,8 +251,12 @@ class WallpaperPopup(Gtk.Window):
     def _apply(self, path):
         if self.busy:
             return
+        try:
+            big = os.path.getsize(path) > 8_000_000
+        except OSError:
+            self._status.set_text("That image no longer exists")
+            return
         self.busy = True
-        big = os.path.getsize(path) > 8_000_000
         self._status.set_text("Preparing graphite version…" if self.mono and big else "Applying…")
 
         def work():

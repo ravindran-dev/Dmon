@@ -73,10 +73,12 @@ def _visuals(saver: bool):
         if hz == 0.0 or hz > 70.0:
             _run(["swaymsg", "-q", "output eDP-1 mode 1920x1080@60.001Hz"])
         _run(["swaymsg", "-q", "blur disable; shadows disable; default_dim_inactive 0"])
+        _run(["swaymsg", "-q", "animation_duration_ms 0"])
     else:
         if hz == 0.0 or hz < 100.0:
             _run(["swaymsg", "-q", "output eDP-1 mode 1920x1080@144.003Hz"])
         _run(["swaymsg", "-q", "blur enable; shadows enable; default_dim_inactive 0.10"])
+        _run(["swaymsg", "-q", "animation_duration_ms 220"])   # as in swayfx.conf
 
 
 def _apply_saver():

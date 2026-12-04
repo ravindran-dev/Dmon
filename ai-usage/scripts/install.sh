@@ -50,7 +50,7 @@ cat <<MSG
 $(sed 's/^/    /' "$SRC/waybar/module.jsonc")
 
 ==> Waybar CSS (append to style.css):
-$(sed 's/^/    /' "$SRC/waybar/style.css")
+$(sed "s/^/    /; s|/home/ravi/.local/share/ai-usage|$DEST|g" "$SRC/waybar/style.css")
 
 ==> Compositor autostart for an instant popup (optional; it also works cold):
     sway:     exec_always ~/.local/bin/ai-usage-popup --serve

@@ -3,6 +3,7 @@ import math
 import os
 import signal
 import subprocess
+import threading
 import time
 import urllib.parse
 
@@ -245,7 +246,10 @@ class DynamicIslandPlayer(Gtk.Box):
         self.pack_start(self._prog_box, False, False, 0)
 
         self._last_art = None
-        self.refresh()
+        self._querying = False
+        self._gone = False
+        self.connect("destroy", lambda *_: setattr(self, "_gone", True))
+        self._show(query_player())
 
     @staticmethod
     def _btn(glyph, tip, cb, *classes):
@@ -267,7 +271,11 @@ class DynamicIslandPlayer(Gtk.Box):
         # If Hertix TUI is running (single-file mpv), signal it directly for queue next/prev
         pid_file = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "hertix-tui.pid")
         try:
-            pid = int(open(pid_file).read().strip())
+            with open(pid_file) as f:
+                pid = int(f.read().strip())
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                if b"hertix" not in f.read().lower():
+                    raise ValueError("stale pid file")
             os.kill(pid, signal.SIGUSR1 if direction == "next" else signal.SIGUSR2)
             GLib.timeout_add(250, lambda: (self.refresh(), False)[1])
             return
@@ -317,7 +325,25 @@ class DynamicIslandPlayer(Gtk.Box):
         return True
 
     def refresh(self):
-        st = query_player()
+        """Query off the UI thread: a hung player must not freeze the popup."""
+        if self._querying or self._gone:
+            return True
+        self._querying = True
+
+        def work():
+            st = query_player()
+            GLib.idle_add(done, st)
+
+        def done(st):
+            self._querying = False
+            if not self._gone:
+                self._show(st)
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _show(self, st):
         self._state = st
         dctx = self._dot.get_style_context()
         if not st:
@@ -347,7 +373,7 @@ class DynamicIslandPlayer(Gtk.Box):
         self._artist_lbl.set_text(st["artist"])
         self._play_btn.set_label("󰏤" if playing else "󰐊")
 
-        if st["art_url"] != self._last_art or not playing:
+        if st["art_url"] != self._last_art or playing != self._art.playing:
             self._art.set_state(st["art_url"], playing)
             self._last_art = st["art_url"]
 

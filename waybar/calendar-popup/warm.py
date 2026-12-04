@@ -10,6 +10,7 @@ process re-execs itself in `--serve` mode, so the next click is warm again
 Without --serve everything behaves exactly as before (cold start).
 """
 import fcntl
+import glob
 import os
 import signal
 import sys
@@ -25,9 +26,40 @@ def fifo_path(name=None):
     return os.path.join(RUN, f"graphite-{name or _name()}.fifo")
 
 
+def _is_popup(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return b"_popup" in f.read()
+    except OSError:
+        return False
+
+
+def prepare():
+    """Before opening: delete pid files whose process is gone (a reused pid must
+    never be signalled) and close every other open popup."""
+    own = _name().replace("_", "-") + ".pid"
+    for path in glob.glob(os.path.join(RUN, "*-popup.pid")):
+        try:
+            with open(path) as f:
+                pid = int(f.read().strip())
+        except (OSError, ValueError):
+            continue
+        if not _is_popup(pid):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        elif os.path.basename(path) != own:
+            try:
+                os.kill(pid, signal.SIGUSR1)
+            except OSError:
+                pass
+
+
 def serve_or_run(main, prewarm=None):
     """Entry point. --serve: wait (warm) for a trigger, then run main()."""
     if "--serve" not in sys.argv:
+        prepare()
         return main()
     name = _name()
     lock = open(os.path.join(RUN, f"graphite-{name}.serve.lock"), "w")
@@ -60,6 +92,7 @@ def serve_or_run(main, prewarm=None):
     _reap()
     os.environ["GRAPHITE_WARM"] = "1"
     sys.argv = [a for a in sys.argv if a != "--serve"] + extra
+    prepare()
     main()
 
 

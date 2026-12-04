@@ -185,10 +185,11 @@ class Network(GObject.Object):
 
             def _cb(client, res, _u=None):
                 try:
-                    client.activate_connection_finish(res)
-                    on_done(True, None)
+                    active = client.activate_connection_finish(res)
                 except GLib.Error as e:
                     on_done(False, e.message)
+                    return
+                self._await_activation(active, on_done, forget=False)
 
             self.client.activate_connection_async(conn, self._wifi_dev, None, None, _cb)
             return
@@ -236,9 +237,10 @@ class Network(GObject.Object):
             conn, self._wifi_dev, ap.get_path() if ap else None, None, _cb
         )
 
-    def _await_activation(self, active, on_done):
-        """"Started" is not "connected": wait for the result, and drop the new
-        profile on failure so a wrong password isn't remembered."""
+    def _await_activation(self, active, on_done, forget=True):
+        """"Started" is not "connected": wait for the result. A new profile is
+        dropped on failure so a wrong password isn't remembered; saved ones
+        (forget=False) are kept."""
         finished = []
 
         def finish(ok, err=None):
@@ -246,7 +248,7 @@ class Network(GObject.Object):
                 return
             finished.append(True)
             profile = active.get_connection()
-            if not ok and profile:
+            if not ok and forget and profile:
                 profile.delete_async(None, lambda *_: None)
             on_done(ok, err)
 
