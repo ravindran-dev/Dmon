@@ -329,8 +329,8 @@ class Network(GObject.Object):
 
         def work():
             _hs.ensure()
-            _hs.nm("connection", "modify", HOTSPOT_CON_NAME,
-                   "802-11-wireless.ssid", ssid, "wifi-sec.psk", password)
+            _hs.nm("connection", "modify", HOTSPOT_CON_NAME, "802-11-wireless.ssid", ssid)
+            _hctl.set_psk(HOTSPOT_CON_NAME, password)
             _hctl.start(_hs)
         self._run_py_async(work, on_done)
 
@@ -363,12 +363,14 @@ class Network(GObject.Object):
                 return
             self._run_nmcli_async(["nmcli", "connection", "up", HOTSPOT_CON_NAME], on_done)
 
-        self._run_nmcli_async(
-            ["nmcli", "connection", "modify", HOTSPOT_CON_NAME,
-             "802-11-wireless.ssid", ssid,
-             "wifi-sec.psk", password],
-            _after_modify,
-        )
+        def modify():
+            subprocess.run(["nmcli", "connection", "modify", HOTSPOT_CON_NAME, "802-11-wireless.ssid", ssid],
+                           check=True, capture_output=True, timeout=20)
+            if _hctl:
+                _hctl.set_psk(HOTSPOT_CON_NAME, password)
+            else:
+                raise RuntimeError("Hotspot suite not installed")
+        self._run_py_async(modify, _after_modify)
 
     def has_saved_hotspot(self):
         return self.client.get_connection_by_id(HOTSPOT_CON_NAME) is not None

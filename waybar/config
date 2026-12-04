@@ -84,7 +84,7 @@
   },
 
   "custom/hotspot": {
-    "exec": "python3 $HOME/.config/sway/waybar/hotspot-popup/hotspot_popup.py --status",
+    "exec": "python3 $HOME/.config/sway/waybar/hotspot-popup/status.py",
     "return-type": "json",
     "interval": 10,
     "format": "<span color='#cfcfd2'>󰀂</span> {}",

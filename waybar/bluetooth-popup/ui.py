@@ -114,8 +114,20 @@ class BluetoothPopup(Gtk.Window):
         self._footer.add(self._scan_row)
         self._root.pack_end(self._footer, False, False, 0)
 
-        bt.connect("changed", lambda *_: GLib.idle_add(self.refresh))
+        self._refresh_id = None
+        bt.connect("changed", lambda *_: self._queue_refresh())
         self.refresh()
+
+    def _queue_refresh(self):
+        # scanning emits a signal per RSSI change: rebuild at most 2x a second,
+        # otherwise rows are replaced while being clicked
+        if self._refresh_id is None:
+            self._refresh_id = GLib.timeout_add(500, self._do_refresh)
+
+    def _do_refresh(self):
+        self._refresh_id = None
+        self.refresh()
+        return False
 
     # ---- chrome -----------------------------------------------------
 
@@ -175,6 +187,9 @@ class BluetoothPopup(Gtk.Window):
         return False
 
     def close_popup(self):
+        if self._refresh_id is not None:
+            GLib.source_remove(self._refresh_id)
+            self._refresh_id = None
         if self._scanning:
             self.bt.stop_discovery()
         self.destroy()
@@ -182,7 +197,10 @@ class BluetoothPopup(Gtk.Window):
             self.on_closed()
 
     def _on_toggle(self, switch, state):
-        self.bt.set_enabled(state)
+        try:
+            self.bt.set_enabled(state)
+        except GLib.Error as e:      # e.g. blocked by rfkill
+            self._show_error(f"Couldn't change Bluetooth power: {e.message}")
         return False
 
     def _on_row_activated(self, _list, row):

@@ -60,9 +60,17 @@ def tray_items():
 
 
 def _whispr_pids():
-    import subprocess
-    out = subprocess.run(["pgrep", "-f", "open-whispr"], capture_output=True, text=True).stdout
-    return {int(p) for p in out.split()}
+    import os
+    pids = set()
+    for p in os.listdir("/proc"):
+        if p.isdigit():
+            try:
+                with open(f"/proc/{p}/cmdline", "rb") as f:
+                    if b"open-whispr" in f.read():
+                        pids.add(int(p))
+            except OSError:
+                pass
+    return pids
 
 
 def direct_items():
@@ -170,7 +178,9 @@ def watch():
                 f.write(st + "\n")
             os.replace(tmp, STATE_FILE)
             last = st
-        time.sleep(1)
+        # 1 s while the app runs (listening indicator), lazy while it doesn't
+        saver = os.path.exists(os.path.join(os.path.dirname(STATE_FILE), "graphite-saver"))
+        time.sleep((15 if saver else 5) if st == "off" else 1)
 
 
 def main():

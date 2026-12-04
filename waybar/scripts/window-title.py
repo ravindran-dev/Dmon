@@ -78,13 +78,27 @@ def focused_title():
     return None
 
 
+def event_title(line):
+    """Title carried by a window event; None to ignore it, False if unknown."""
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return False
+    con = ev.get("container")
+    if con and ev.get("change") in ("focus", "title"):
+        return con.get("name") or "" if con.get("focused") else None
+    return False
+
+
 def watch():
     """Re-read the focused title on every window/workspace event."""
     while True:
         proc = subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", '["window","workspace"]'],
                                 stdout=subprocess.PIPE, text=True)
-        for _ in proc.stdout:
-            title = focused_title()
+        for line in proc.stdout:
+            title = event_title(line)
+            if title is False:          # event doesn't carry it: ask sway
+                title = focused_title()
             if title is None:
                 continue
             with state["lock"]:

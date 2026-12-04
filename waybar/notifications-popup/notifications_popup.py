@@ -71,9 +71,26 @@ def _is_dnd():
     return ok and "do-not-disturb" in out.splitlines()
 
 
+def _mako_instance():
+    """Changes when mako restarts (its notification ids start again at 1)."""
+    for p in os.listdir("/proc"):
+        if p.isdigit():
+            try:
+                with open(f"/proc/{p}/stat") as f:
+                    stat = f.read()
+            except OSError:
+                continue
+            if "(mako)" in stat:
+                return f"{p}:{stat.rsplit(')', 1)[1].split()[19]}"   # pid:start time
+    return ""
+
+
 def _load_cleared():
     try:
-        d = json.loads(open(CLEARED_PATH).read())
+        with open(CLEARED_PATH) as f:
+            d = json.load(f)
+        if d.get("mako") != _mako_instance():
+            return set(), 0
         return set(d.get("ids") or []), int(d.get("before_id") or 0)
     except (OSError, ValueError, TypeError):
         return set(), 0
@@ -82,7 +99,7 @@ def _load_cleared():
 def _save_cleared(ids, before_id):
     try:
         with open(CLEARED_PATH, "w") as f:
-            json.dump({"ids": sorted(ids)[-200:], "before_id": before_id}, f)
+            json.dump({"ids": sorted(ids)[-200:], "before_id": before_id, "mako": _mako_instance()}, f)
     except OSError:
         pass
 

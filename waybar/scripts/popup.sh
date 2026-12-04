@@ -13,7 +13,7 @@ case "$name" in
 esac
 
 pid="$(cat "$R/$name-popup.pid" 2>/dev/null)"
-if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+if [ -n "$pid" ] && grep -qa "${name}_popup" "/proc/$pid/cmdline" 2>/dev/null; then
   exec kill -USR1 "$pid"                      # second click closes it
 fi
 

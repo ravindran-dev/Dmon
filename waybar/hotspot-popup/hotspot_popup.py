@@ -882,7 +882,10 @@ class HotspotPopup(Gtk.Window):
             note = ok_msg + (" · restart hotspot to apply" if self.state.get("active") else "")
             self._status.set_text(note)
             self.reload()
-        _run_bg(lambda: hs.nm("connection", "modify", hs.PROFILE, key, value), done)
+        if key == "wifi-sec.psk":
+            _run_bg(lambda: ctl.set_psk(hs.PROFILE, value), done)
+        else:
+            _run_bg(lambda: hs.nm("connection", "modify", hs.PROFILE, key, value), done)
 
     def _fetch_password(self, then):
         def done(pw, err):
@@ -998,7 +1001,7 @@ _PREFETCH = {}
 
 def _prewarm():
     """--serve: read the hotspot state while waiting for a click, and keep it
-    fresh (every 10 s) so the panel renders instantly from it. Paused in
+    fresh (every 25 s) so the panel renders instantly from it. Paused in
     power-saver (the panel then reads state when opened)."""
     import threading
 
@@ -1013,7 +1016,7 @@ def _prewarm():
                 _PREFETCH["at"] = time.time()
             except Exception:
                 pass
-            time.sleep(10)
+            time.sleep(25)
     threading.Thread(target=loop, daemon=True).start()
 
 

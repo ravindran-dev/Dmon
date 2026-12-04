@@ -26,6 +26,9 @@ import asyncio
 import json
 
 DEBOUNCE_S = 0.25
+# events that can change which workspaces exist. Title changes must not count:
+# a spinning terminal title would restart the debounce forever.
+RELEVANT = {"new", "close", "move", "init", "empty", "focus"}
 
 
 async def get_workspaces():
@@ -91,6 +94,11 @@ async def watch():
         # re-derive full state each time rather than parsing the specific
         # event, and debounce so a burst of closes (e.g. closing several
         # windows at once) triggers one renumber pass, not several.
+        try:
+            if json.loads(line).get("change") not in RELEVANT:
+                continue
+        except (ValueError, AttributeError):
+            continue
         if pending is not None:
             pending.cancel()
         pending = asyncio.ensure_future(debounced_renumber())

@@ -81,7 +81,10 @@ class VolumePopup(Gtk.Window):
         self._build_content()
 
         self._suppress_scale_signal = False
-        audio.connect("changed", lambda *_: GLib.idle_add(self.refresh))
+        self._refresh_id = None
+        self._set_id = None
+        self._wanted = None
+        audio.connect("changed", lambda *_: self._queue_refresh())
         self.refresh()
 
     # ---- chrome -----------------------------------------------------
@@ -166,6 +169,12 @@ class VolumePopup(Gtk.Window):
         return False
 
     def close_popup(self):
+        for sid in (self._set_id, self._refresh_id):
+            if sid is not None:
+                GLib.source_remove(sid)
+        if self._set_id is not None:
+            self.audio.set_volume(self._wanted)
+        self._set_id = self._refresh_id = None
         self.audio.stop()
         self.destroy()
         if self.on_closed:
@@ -174,12 +183,30 @@ class VolumePopup(Gtk.Window):
     def _on_scale_changed(self, scale):
         if self._suppress_scale_signal:
             return
+        # at most one pactl round per 40 ms while dragging
+        self._wanted = scale.get_value()
+        self._pct_label.set_text(f"{int(self._wanted)}%")
+        if self._set_id is None:
+            self._set_id = GLib.timeout_add(40, self._apply_volume)
+
+    def _apply_volume(self):
+        self._set_id = None
         # Dragging the slider implies "I want sound at this level" - auto-
-        # unmuting matches every mainstream OS's volume popover instead of
-        # leaving the user to separately notice and clear mute afterward.
+        # unmuting matches every mainstream OS's volume popover.
         if self.audio.is_muted():
             self.audio.set_muted(False)
-        self.audio.set_volume(scale.get_value())
+        self.audio.set_volume(self._wanted)
+        return False
+
+    def _queue_refresh(self):
+        if self._refresh_id is None:
+            self._refresh_id = GLib.timeout_add(80, self._do_refresh)
+
+    def _do_refresh(self):
+        self._refresh_id = None
+        if self._set_id is None:      # mid-drag: don't yank the slider back
+            self.refresh()
+        return False
 
     # ---- content ------------------------------------------------------
 

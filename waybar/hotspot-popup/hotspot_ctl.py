@@ -40,6 +40,22 @@ def run(*cmd, check=True, timeout=30, input=None):
     return p.stdout.strip()
 
 
+def set_psk(profile, psk):
+    """Store a new passphrase without putting it in a process argument list."""
+    import gi
+    gi.require_version("NM", "1.0")
+    from gi.repository import NM
+    client = NM.Client.new(None)       # must outlive conn, or the object is dropped
+    conn = client.get_connection_by_id(profile)
+    security = conn and conn.get_setting_wireless_security()
+    if not security:
+        raise RuntimeError(f"No secured connection named {profile}")
+    security.set_property(NM.SETTING_WIRELESS_SECURITY_PSK, psk)
+    if not conn.verify():
+        raise RuntimeError("NetworkManager rejected the passphrase")
+    conn.commit_changes(True, None)
+
+
 def helper_ready():
     return os.access(HELPER, os.X_OK) and os.access(AP_HELPER, os.X_OK) and os.path.exists(POLICY)
 

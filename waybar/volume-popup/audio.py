@@ -41,7 +41,7 @@ class Audio(GObject.Object):
             line = source.readline()
             if not line:
                 return False
-            if "sink" in line or "server" in line:
+            if "on sink #" in line or "on server" in line:   # not sink-inputs
                 self.emit("changed")
             return True
 
@@ -52,6 +52,10 @@ class Audio(GObject.Object):
     def stop(self):
         if self._subscribe_proc is not None:
             self._subscribe_proc.terminate()
+            try:
+                self._subscribe_proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self._subscribe_proc.kill()
             self._subscribe_proc = None
 
     # ---- state -----------------------------------------------------
