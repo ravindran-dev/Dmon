@@ -233,7 +233,8 @@ case "$action" in
       password="$(printf '' | wofi --dmenu --normal-window --password --prompt "Password" --width 380 --lines 1 --location top_right --xoffset -10 --yoffset 48 --style "$popup_style" || true)"
       kill "$reposition_pid" 2>/dev/null || true
       [ -n "$password" ] || exit 0
-      if nmcli_fast dev wifi connect "$ssid" password "$password"; then
+      # password goes in on stdin, never on the command line (visible in ps)
+      if printf '%s\n' "$password" | nmcli_fast --ask dev wifi connect "$ssid"; then
         notify-send "Wi-Fi" "Connected to $ssid"
       else
         notify-send "Wi-Fi" "Couldn't connect to $ssid — check the password"
