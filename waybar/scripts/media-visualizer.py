@@ -35,6 +35,7 @@ FIELD_SEP = "\x1f"  # ASCII unit separator - won't collide with real track text
 STATIC_WAVE = BARS[1] * 8
 
 state = {"status": None, "title": None, "artist": None}
+SAVER_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
 cava_proc = None
 cava_task = None
 
@@ -102,7 +103,8 @@ async def run_cava():
 
 async def sync_cava_to_status():
     global cava_task
-    should_run = state["status"] == "Playing" and shutil.which("cava") is not None
+    should_run = (state["status"] == "Playing" and shutil.which("cava") is not None
+                  and not os.path.exists(SAVER_FLAG))
     running = cava_task is not None and not cava_task.done()
     if should_run and not running:
         cava_task = asyncio.create_task(run_cava())
@@ -181,6 +183,7 @@ async def watch_no_players():
         await asyncio.sleep(2)
         if state["status"] is None:
             continue
+        await sync_cava_to_status()     # follows power-saver on/off
         proc = await asyncio.create_subprocess_exec(
             "playerctl", "-l",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,

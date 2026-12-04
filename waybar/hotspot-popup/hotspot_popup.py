@@ -903,7 +903,7 @@ class HotspotPopup(Gtk.Window):
     def _copy_password(self):
         if self.password is None:
             return self._fetch_password(self._copy_password)
-        subprocess.run(["wl-copy"], input=self.password, text=True)
+        subprocess.run(["wl-copy", "--sensitive"], input=self.password, text=True)  # kept out of cliphist
         self._status.set_text("Password copied to clipboard")
 
     def _rename_device(self, mac, alias):
@@ -998,11 +998,16 @@ _PREFETCH = {}
 
 def _prewarm():
     """--serve: read the hotspot state while waiting for a click, and keep it
-    fresh (every 10 s) so the panel renders instantly from it."""
+    fresh (every 10 s) so the panel renders instantly from it. Paused in
+    power-saver (the panel then reads state when opened)."""
     import threading
 
     def loop():
+        saver = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
         while True:
+            if os.path.exists(saver):
+                time.sleep(30)
+                continue
             try:
                 _PREFETCH["state"] = read_state()
                 _PREFETCH["at"] = time.time()

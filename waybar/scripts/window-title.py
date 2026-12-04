@@ -11,6 +11,7 @@ Prints one JSON object per line for waybar (return-type json).
 """
 import html
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -18,6 +19,7 @@ import time
 
 MAX_LEN = 42
 FPS = 14
+SAVER_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
 SPINNER = set("◐◑◒◓◴◵◶◷✢✳✶✻✽·⋅∙●○◌◍◎⣾⣽⣻⢿⡿⣟⣯⣷⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|/-\\")
 
 state = {"title": "", "lock": threading.Lock(), "changed": threading.Event()}
@@ -102,6 +104,12 @@ def main():
             title = state["title"]
             state["changed"].clear()
         busy, rest = split_spinner(title)
+        if busy and os.path.exists(SAVER_FLAG):
+            if (busy, rest) != last:        # power-saver: one still frame, no 14 fps redraw
+                emit(True, rest)
+            last = (busy, rest)
+            state["changed"].wait(5)
+            continue
         if busy:
             emit(True, rest, phase)
             phase = (phase + 1.0 / (FPS * 2.0)) % 1.0   # one turn / 2 s

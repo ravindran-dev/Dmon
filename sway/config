@@ -51,9 +51,9 @@ exec_always python3 /home/ravi/.config/sway/wallpaper/wallpaper.py restore
 exec python3 /home/ravi/.config/sway/wallpaper/wallpaper.py thumbs
 
 ### AUTOSTART
-exec_always systemctl --user set-environment XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland BROWSER=brave-nightly
+exec_always systemctl --user set-environment XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
 exec_always systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK
-exec_always dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland BROWSER=brave-nightly
+exec_always dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
 # Unlock kwalletd6 via pam_kwallet5 (SDDM sets PAM_KWALLET5_LOGIN, but Sway
 # does not run /etc/xdg/autostart/pam_kwallet_init.desktop on its own).
 exec sh -c '[ -x /usr/lib/pam_kwallet_init ] && /usr/lib/pam_kwallet_init'
@@ -78,6 +78,13 @@ exec wl-paste --type text --watch cliphist store
 exec wl-paste --type image --watch cliphist store
 exec_always sh -c 'pkill -x swayidle || true; exec /home/ravi/.config/sway/idle.sh'
 exec_always /home/ravi/.config/sway/power-mode.sh --watch
+# A reload re-applies swayfx.conf (blur/shadows on): put power-saver back.
+exec_always /home/ravi/.config/sway/power-mode.sh --reapply
+# Password prompts for polkit (hotspot start, nm-connection-editor, ...).
+exec /usr/lib/polkit-kde-authentication-agent-1
+# Stops this session's background scripts on logout so they can't linger and
+# block the next login's copies.
+exec_always /home/ravi/.config/sway/session-cleanup.sh
 exec_always python3 /home/ravi/.config/sway/wifi-smart-switch.py
 # Volume OSD bar. NOT wob: wob has no rounded-corner support at all, and
 # swayfx can't round a layer-shell surface's own content either (only its
@@ -106,7 +113,7 @@ exec_always python3 /home/ravi/.config/sway/waybar/scripts/openwhispr-ctl.py wat
 # popup without ~0.3 s of Python/GTK start-up (scripts/popup.sh; one lock each).
 # AI usage popup (Claude/Codex limits) pre-started for an instant open
 exec_always $HOME/.local/bin/ai-usage-popup --serve
-exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
+exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
 
 ### TERMINAL
 bindsym $mod+Return exec $term

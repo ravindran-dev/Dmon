@@ -10,8 +10,8 @@ So:
       -> starting would take over wlo1 and drop the internet: callers must
          ask first (plan()["disconnects"] is True).
   * not connected -> single-interface hotspot on wlo1, as before.
-Root work goes through /usr/local/bin/graphite-hotspot-helper via pkexec;
-its polkit policy allows the active session without a password.
+Root work goes through pkexec: starting an AP asks for a password; stopping
+and client controls don't.
 """
 import json
 import os
@@ -20,7 +20,8 @@ import subprocess
 import time
 from pathlib import Path
 
-HELPER = "/usr/local/bin/graphite-hotspot-helper"
+HELPER = "/usr/local/bin/graphite-hotspot-helper"      # no password
+AP_HELPER = "/usr/local/bin/graphite-hotspot-ap"       # asks for one
 RUN_DIR = Path("/run/graphite-hotspot")
 BAD_CHANNELS = Path.home() / ".local/share/waybar-hotspot/no-concurrent-channels.json"
 POLICY = "/usr/share/polkit-1/actions/org.graphite.hotspot.policy"
@@ -32,21 +33,28 @@ PAUSED_FILE = Path.home() / ".local/share/waybar-hotspot/paused.json"
 RESUME_FILE = Path(f"/run/user/{os.getuid()}/hotspot-resume-connection")
 
 
-def run(*cmd, check=True, timeout=30):
-    p = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout)
+def run(*cmd, check=True, timeout=30, input=None):
+    p = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout, input=input)
     if check and p.returncode:
         raise RuntimeError((p.stderr or p.stdout).strip() or f"{cmd[0]} failed")
     return p.stdout.strip()
 
 
 def helper_ready():
-    return os.access(HELPER, os.X_OK) and os.path.exists(POLICY)
+    return os.access(HELPER, os.X_OK) and os.access(AP_HELPER, os.X_OK) and os.path.exists(POLICY)
 
 
 def helper(*args):
     if not helper_ready():
-        raise RuntimeError("Hotspot helper not installed (see ~/swayfx/hotspot/README)")
+        raise RuntimeError("Hotspot helper not installed (run: sudo ~/swayfx/install-root.sh)")
     return run("pkexec", HELPER, *args)
+
+
+def start_ap(psk, *args):
+    if not helper_ready():
+        raise RuntimeError("Hotspot helper not installed (run: sudo ~/swayfx/install-root.sh)")
+    # long timeout: the user may be typing their password
+    return run("pkexec", AP_HELPER, "ap-start", *args, input=psk + "\n", timeout=120)
 
 
 def iface_exists(name):
@@ -213,7 +221,7 @@ def start(hs, allow_disconnect=False, via_alt=False):
         ssid = _nm("-g", "802-11-wireless.ssid", "connection", "show", hs.PROFILE)
         psk = _nm("--show-secrets", "-g", "802-11-wireless-security.psk", "connection", "show", hs.PROFILE)
         try:
-            helper("ap-start", VIF, PARENT, str(link["channel"]), ssid.encode().hex(), psk)
+            start_ap(psk, VIF, PARENT, str(link["channel"]), ssid.encode().hex())
         except RuntimeError as e:
             if "hostapd failed" in str(e):
                 _mark_bad(link["freq"])   # kernel refused an AP here - never retry silently

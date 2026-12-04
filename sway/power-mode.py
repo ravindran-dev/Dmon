@@ -26,6 +26,8 @@ from gi.repository import Gio, GLib  # noqa: E402
 RUNTIME_DIR = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/runtime-{os.getuid()}")
 LOCK_FILE = RUNTIME_DIR / "graphite-power-mode.lock"
 BRI_FILE = RUNTIME_DIR / "graphite-brightness-before-saver"
+# read by the bar scripts and daemons that slow down in power-saver
+SAVER_FLAG = RUNTIME_DIR / "graphite-saver"
 
 _applied_mode = None
 _last_on_battery = None
@@ -57,16 +59,33 @@ def _edp_refresh_hz() -> float:
     return 0.0
 
 
+def _visuals(saver: bool):
+    """Flag, refresh rate and effects. Safe to repeat (a sway reload resets them)."""
+    try:
+        if saver:
+            SAVER_FLAG.touch()
+        else:
+            SAVER_FLAG.unlink(missing_ok=True)
+    except OSError:
+        pass
+    hz = _edp_refresh_hz()
+    if saver:
+        if hz == 0.0 or hz > 70.0:
+            _run(["swaymsg", "-q", "output eDP-1 mode 1920x1080@60.001Hz"])
+        _run(["swaymsg", "-q", "blur disable; shadows disable; default_dim_inactive 0"])
+    else:
+        if hz == 0.0 or hz < 100.0:
+            _run(["swaymsg", "-q", "output eDP-1 mode 1920x1080@144.003Hz"])
+        _run(["swaymsg", "-q", "blur enable; shadows enable; default_dim_inactive 0.10"])
+
+
 def _apply_saver():
     global _applied_mode
     if _applied_mode == "power-saver":
         return
     _applied_mode = "power-saver"
 
-    hz = _edp_refresh_hz()
-    if hz == 0.0 or hz > 70.0:
-        _run(["swaymsg", "-q", "output eDP-1 mode 1920x1080@60.001Hz"])
-    _run(["swaymsg", "-q", "blur disable; shadows disable; default_dim_inactive 0"])
+    _visuals(True)
 
     cur = _run(["brightnessctl", "get"])
     mx = _run(["brightnessctl", "max"])
@@ -86,10 +105,7 @@ def _apply_normal(profile: str):
         return
     _applied_mode = profile
 
-    hz = _edp_refresh_hz()
-    if hz == 0.0 or hz < 100.0:
-        _run(["swaymsg", "-q", "output eDP-1 mode 1920x1080@144.003Hz"])
-    _run(["swaymsg", "-q", "blur enable; shadows enable; default_dim_inactive 0.10"])
+    _visuals(False)
 
     if BRI_FILE.is_file():
         saved = BRI_FILE.read_text().strip()
@@ -140,6 +156,10 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("power-saver", "balanced", "performance"):
         _run(["powerprofilesctl", "set", sys.argv[1]])
         apply_for_profile(sys.argv[1])
+        return
+
+    if "--reapply" in sys.argv:  # after a sway reload; brightness is left alone
+        _visuals(_current_profile() == "power-saver")
         return
 
     _lock_fd = _acquire_lock()  # keep fd open for process lifetime

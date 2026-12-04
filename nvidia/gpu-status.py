@@ -5,6 +5,7 @@ Reads the PCI runtime-PM status from sysfs first; nvidia-smi is only called
 when the GPU is already awake, so polling never keeps it out of RTD3 sleep.
 """
 import json
+import os
 import subprocess
 
 PCI = "/sys/bus/pci/devices/0000:01:00.0/power/runtime_status"
@@ -26,6 +27,22 @@ if state != "active":
     out("sleep", "suspended", "RTX dGPU powered down (RTD3)\nRun apps on it: nvidia-offload <cmd> or $mod+g")
     raise SystemExit
 
+def frugal():
+    """True on battery or in power-saver: each nvidia-smi call restarts the
+    dGPU's idle timer, so polling it could keep it from ever suspending."""
+    run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    if os.path.exists(os.path.join(run, "graphite-saver")):
+        return True
+    try:
+        return open("/sys/class/power_supply/ADP1/online").read().strip() == "0"
+    except OSError:
+        return False
+
+
+if frugal():
+    out("on", "active", "RTX awake (not polled on battery, so it can go to sleep)")
+    raise SystemExit
+
 try:
     q = subprocess.run(
         ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw,memory.used,memory.total,pstate",
@@ -39,6 +56,6 @@ try:
            + (f"\n\ncompute:\n{apps}" if apps else "")
            + ("\n\nholding GPU:\n" + "\n".join(sorted(set(procs))) if procs else ""))
     cls = "busy" if float(util or 0) >= 30 else "active"
-    out(f"{int(util):>2}% {temp}°", cls, tip)
+    out(f"{int(util)}% {temp}°", cls, tip)
 except Exception as e:  # nvidia-smi missing / timed out
     out("on", "active", f"RTX awake (nvidia-smi: {e})")

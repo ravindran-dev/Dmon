@@ -41,7 +41,7 @@ changing anything, run `./setup.sh --dry-run`.
 5. creates `~/Pictures/wallpapers` (Super+W picks from it)
 6. runs `install-graphite.sh`, which deploys every config; anything it replaces is first copied to `~/.config/graphite-backup-<time>/`
 7. installs the AI usage monitor (`ai-usage/`, a user systemd service)
-8. installs the hotspot root helper + polkit policy
+8. installs the root pieces (`install-root.sh`: hotspot helpers, power daemon)
 9. sets default apps, adds `SWAY_UNSUPPORTED_GPU` on NVIDIA machines and, with `--nvidia`, the hybrid-GPU layer
 
 It is safe to run again. To update configs only, without packages or sudo,
@@ -77,6 +77,7 @@ mako/ swaylock/ wofi/  notifications, fallback locker, launcher
 kitty/ foot/ btop/     terminal + monitor themes
 wallpaper/             wallpaper.py (awww, Super+W picker backend)
 hotspot/               root helper + polkit policy for the hotspot
+system/                graphite-powerd: turbo etc. follow the power profile
 ai-usage/              Claude Code / Codex usage monitor (own README)
 nvidia/                optional hybrid-GPU layer
 applications/          mimeapps.list, imv + thunar desktop entries

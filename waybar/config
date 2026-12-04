@@ -8,7 +8,7 @@
   "margin-right": 10,
   "modules-left": ["sway/workspaces", "custom/media", "group/ai-usage"],
   "modules-center": ["custom/window"],
-  "modules-right": ["tray", "group/connectivity", "group/system", "clock"],
+  "modules-right": ["tray", "group/connectivity", "group/system", "clock", "custom/power"],
 
   "group/ai-usage": {
     "orientation": "horizontal",
@@ -18,7 +18,7 @@
   "custom/ai-claude": {
     "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider claude",
     "return-type": "json",
-    "interval": 10,
+    "interval": 60,
     "signal": 9,
     "tooltip": true,
     "on-click": "$HOME/.local/bin/ai-usage-popup claude",
@@ -28,7 +28,7 @@
   "custom/ai-codex": {
     "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider codex",
     "return-type": "json",
-    "interval": 10,
+    "interval": 60,
     "signal": 9,
     "tooltip": true,
     "on-click": "$HOME/.local/bin/ai-usage-popup codex",
@@ -38,7 +38,7 @@
   "custom/ai-antigravity": {
     "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider antigravity",
     "return-type": "json",
-    "interval": 10,
+    "interval": 60,
     "signal": 9,
     "tooltip": true,
     "on-click": "$HOME/.local/bin/ai-usage-popup antigravity",
@@ -86,7 +86,7 @@
   "custom/hotspot": {
     "exec": "python3 $HOME/.config/sway/waybar/hotspot-popup/hotspot_popup.py --status",
     "return-type": "json",
-    "interval": 5,
+    "interval": 10,
     "format": "<span color='#cfcfd2'>󰀂</span> {}",
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh hotspot",
@@ -143,7 +143,7 @@
   "custom/gpu": {
     "exec": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py",
     "return-type": "json",
-    "interval": 5,
+    "interval": 15,
     "tooltip": true
   },
 
@@ -195,5 +195,12 @@
       "on-scroll-up": "shift_up",
       "on-scroll-down": "shift_down"
     }
+  },
+  "custom/power": {
+    "format": "<span color='#cfcfd2'>󰐥</span>",
+    "tooltip": true,
+    "tooltip-format": "Power menu · Lock, Logout, Sleep, Reboot, Shutdown",
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh power",
+    "on-click-right": "$HOME/.config/sway/lock.sh"
   }
 }

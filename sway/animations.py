@@ -148,6 +148,8 @@ def main():
             _ipc_recv(sub)
             while True:
                 _mtype, ev = _ipc_recv(sub)
+                if os.path.exists(f"{RUN}/graphite-saver"):
+                    continue            # power-saver: no per-frame redraws
                 change = ev.get("change")
                 if change == "new" and isinstance(ev.get("container"), dict):
                     c = ev["container"]

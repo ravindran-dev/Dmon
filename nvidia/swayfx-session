@@ -28,6 +28,7 @@ if [ -n "$igpu" ]; then
 fi
 
 export WLR_RENDERER=gles2
+export WLR_NO_HARDWARE_CURSORS=1
 export XDG_CURRENT_DESKTOP=sway
 export XDG_SESSION_DESKTOP=sway
 export XDG_SESSION_TYPE=wayland

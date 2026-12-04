@@ -34,7 +34,7 @@ case "${1:-status}" in
     ;;
   toggle)
     if running; then python3 "$CTL" dictate || notify-send "OpenWhispr" "Couldn't reach the app's tray menu"
-    else setsid -f "$BIN" --no-sandbox >/dev/null 2>&1; fi
+    else setsid -f "$BIN" >/dev/null 2>&1; fi
     ;;
   agent)
     running && python3 "$CTL" agent
@@ -43,6 +43,6 @@ case "${1:-status}" in
     exec python3 "$(dirname "$(readlink -f "$0")")/../openwhispr-popup/openwhispr_popup.py"
     ;;
   panel)
-    if running; then python3 "$CTL" panel; else setsid -f "$BIN" --no-sandbox >/dev/null 2>&1; fi
+    if running; then python3 "$CTL" panel; else setsid -f "$BIN" >/dev/null 2>&1; fi
     ;;
 esac

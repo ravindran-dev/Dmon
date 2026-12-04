@@ -9,7 +9,7 @@ We read ONLY that subtree (never .credentials.json, never the account id) and
 never call the network - so the numbers are exactly as fresh as Claude Code's
 last fetch, which is reported as `fetched_at`.
 
-Live mode (opt-in, config "claude_live"): Claude Code refreshes that cache
+Live mode (on by default; "claude_live": false disables it): Claude Code refreshes that cache
 only every ~1-2 h, so fetch_live() asks Anthropic directly - the same GET
 Claude Code makes (api.anthropic.com/api/oauth/usage) - with the OAuth token
 Claude Code already keeps in ~/.claude/.credentials.json. The token is read

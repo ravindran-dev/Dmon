@@ -23,7 +23,7 @@ note() { printf '%s  %s%s\n' "$c_dim" "$*" "$c_off"; }
 head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 
 # ---------------------------------------------------------------- packages
-REPO_PKGS=(scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock awww kitty btop
+REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock awww kitty btop
            thunar tumbler gvfs hostapd iw nftables
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
            python-gobject gtk-layer-shell libnm networkmanager dnsmasq
@@ -105,7 +105,7 @@ else
 fi
 for s in idle.sh lock.sh power-mode.sh power-mode.py wifi-smart-switch.py screenshot.sh screenshot-toast.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
-         volume-osd-daemon.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py animations.py sni-watcher.py; do
+         volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py animations.py sni-watcher.py; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
 done
 say "config, swayfx.conf, helper scripts"
@@ -119,14 +119,14 @@ put "$REPO/waybar/network-popup.css"         "$W/network-popup.css"
 put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup; do
+for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup; do
   for f in "$REPO/waybar/$d"/*.py "$REPO/waybar/$d"/styles.css; do
     [[ -f $f ]] || continue
     put "$f" "$W/$d/$(basename "$f")"
   done
   chmod 755 "$W/$d/"*_popup.py
 done
-say "bar, wifi/bluetooth/volume popups, media visualizer"
+say "bar, popups, media visualizer"
 
 # ---------------------------------------------------------------- hotspot (dotfiles)
 head_ "hotspot suite (from $DOTFILES/hotspot)"
@@ -137,9 +137,13 @@ if [[ -f $DOTFILES/hotspot/hotspot.py ]]; then
 else
   note "skipped: $DOTFILES/hotspot not found"
 fi
-if [[ ! -x /usr/local/bin/graphite-hotspot-helper ]] || ! cmp -s "$REPO/hotspot/graphite-hotspot-helper" /usr/local/bin/graphite-hotspot-helper; then
-  note "hotspot helper (keeps Wi-Fi online while sharing, pause/kick without passwords) - install once:"
-  note "  sudo install -Dm755 $REPO/hotspot/graphite-hotspot-helper /usr/local/bin/graphite-hotspot-helper && sudo install -Dm644 $REPO/hotspot/org.graphite.hotspot.policy /usr/share/polkit-1/actions/org.graphite.hotspot.policy"
+stale=0
+for pair in hotspot/graphite-hotspot-helper:graphite-hotspot-helper hotspot/graphite-hotspot-helper:graphite-hotspot-ap system/graphite-powerd:graphite-powerd; do
+  cmp -s "$REPO/${pair%:*}" "/usr/local/bin/${pair#*:}" || stale=1
+done
+if ((stale)); then
+  note "root pieces (hotspot helpers, power daemon) missing or outdated - install with:"
+  note "  sudo $REPO/install-root.sh"
 fi
 
 # ---------------------------------------------------------------- mako / swaylock / wofi
@@ -246,9 +250,10 @@ for p in $(pgrep -f -- "_popup.py --serve" || true); do
   [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null || true
 done
 if [[ -n ${SWAYSOCK:-} ]]; then
-  for p in wifi bluetooth volume calendar hotspot wallpaper notifications; do
+  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power; do
     (setsid python3 "$W/$p-popup/${p}_popup.py" --serve >/dev/null 2>&1 &)
   done
+  [[ -x $HOME/.local/bin/ai-usage-popup ]] && (setsid "$HOME/.local/bin/ai-usage-popup" --serve >/dev/null 2>&1 &)
 fi
 
 # ---------------------------------------------------------------- apply

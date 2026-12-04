@@ -10,7 +10,7 @@
 # Steps
 #   1. packages (official repos)       6. desktop config  (install-graphite.sh)
 #   2. swayfx from the AUR             7. AI usage monitor (user service)
-#   3. system + user services          8. hotspot helper + polkit rule (root)
+#   3. system + user services          8. root: hotspot helpers, power daemon
 #   4. ~/dotfiles companion repo       9. default apps, GPU env, optional NVIDIA
 #   5. wallpaper folder
 #
@@ -58,7 +58,9 @@ head_ "packages (official repositories)"
 PKGS=(
   # compositor stack (swayfx itself comes from the AUR in step 2)
   scenefx swayidle swaybg swaylock hyprlock awww xorg-xwayland
-  xdg-desktop-portal-wlr xdg-desktop-portal-gtk polkit
+  xdg-desktop-portal-wlr xdg-desktop-portal-gtk polkit polkit-kde-agent
+  # power profiles (battery saving)
+  power-profiles-daemon upower
   # bar, notifications, launchers, terminals
   waybar mako wofi rofi kitty foot xdg-terminal-exec btop
   # popups / helper scripts (Python GTK3 + layer-shell)
@@ -97,6 +99,7 @@ fi
 head_ "services"
 run sudo systemctl enable --now NetworkManager.service
 run sudo systemctl enable --now bluetooth.service
+run sudo systemctl enable --now power-profiles-daemon.service
 run systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service
 say "NetworkManager, bluetooth, PipeWire"
 
@@ -128,14 +131,13 @@ head_ "AI usage monitor (Claude Code + Codex limits in the bar)"
 run bash "$REPO/ai-usage/scripts/install.sh"
 
 # ------------------------------------------------------------------ 8. hotspot helper
-head_ "hotspot helper (share Wi-Fi without dropping it; root part)"
-run sudo install -Dm755 "$REPO/hotspot/graphite-hotspot-helper" /usr/local/bin/graphite-hotspot-helper
-run sudo install -Dm644 "$REPO/hotspot/org.graphite.hotspot.policy" /usr/share/polkit-1/actions/org.graphite.hotspot.policy
-say "installed /usr/local/bin/graphite-hotspot-helper + polkit policy"
+head_ "root pieces (hotspot helpers, power daemon)"
+run sudo bash "$REPO/install-root.sh"
 
 # ------------------------------------------------------------------ 9. apps, GPU
 head_ "default apps, GPU environment"
 A="$HOME/.local/share/applications"
+[[ -f $HOME/.config/mimeapps.list ]] && run cp -a "$HOME/.config/mimeapps.list" "$HOME/.config/mimeapps.list.bak-$(date +%Y%m%d-%H%M%S)"
 run install -Dm644 "$REPO/applications/mimeapps.list" "$HOME/.config/mimeapps.list"
 run install -Dm644 "$REPO/applications/imv-image-viewer.desktop" "$A/imv-image-viewer.desktop"
 run update-desktop-database "$A" || true

@@ -41,7 +41,8 @@ window#waybar {
 #custom-gpu,
 #power-profiles-daemon,
 #battery,
-#clock {
+#clock,
+#custom-power {
   margin: 5px 0;
 }
 
@@ -57,7 +58,8 @@ window#waybar {
 #custom-gpu,
 #power-profiles-daemon,
 #battery,
-#clock {
+#clock,
+#custom-power {
   background: rgba(255, 255, 255, 0.035);
   color: #e4e4e6;
   border: 1px solid rgba(255, 255, 255, 0.05);
@@ -78,7 +80,8 @@ window#waybar {
 #custom-gpu:hover,
 #power-profiles-daemon:hover,
 #battery:hover,
-#clock:hover {
+#clock:hover,
+#custom-power:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }

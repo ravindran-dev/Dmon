@@ -209,23 +209,57 @@ class Network(GObject.Object):
         s_wifi.set_property(NM.SETTING_WIRELESS_SSID, GLib.Bytes.new(ssid.encode("utf-8")))
         conn.add_setting(s_wifi)
 
-        needs_security = bool(ap and _security_label(ap))
-        if needs_security:
+        label = _security_label(ap) if ap else ""
+        if label:
+            flags = ap.get_rsn_flags() | ap.get_wpa_flags()
+            if flags & _ApSecurityFlags.KEY_MGMT_PSK:
+                key_mgmt = "wpa-psk"
+            elif flags & _ApSecurityFlags.KEY_MGMT_SAE:
+                key_mgmt = "sae"                        # WPA3-only
+            else:
+                on_done(False, "This network type needs Wi-Fi Settings")
+                return
             s_sec = NM.SettingWirelessSecurity.new()
-            s_sec.set_property(NM.SETTING_WIRELESS_SECURITY_KEY_MGMT, "wpa-psk")
+            s_sec.set_property(NM.SETTING_WIRELESS_SECURITY_KEY_MGMT, key_mgmt)
             s_sec.set_property(NM.SETTING_WIRELESS_SECURITY_PSK, password or "")
             conn.add_setting(s_sec)
 
         def _cb(client, res, _u=None):
             try:
-                client.add_and_activate_connection_finish(res)
-                on_done(True, None)
+                active = client.add_and_activate_connection_finish(res)
             except GLib.Error as e:
                 on_done(False, e.message)
+                return
+            self._await_activation(active, on_done)
 
         self.client.add_and_activate_connection_async(
             conn, self._wifi_dev, ap.get_path() if ap else None, None, _cb
         )
+
+    def _await_activation(self, active, on_done):
+        """"Started" is not "connected": wait for the result, and drop the new
+        profile on failure so a wrong password isn't remembered."""
+        finished = []
+
+        def finish(ok, err=None):
+            if finished:
+                return
+            finished.append(True)
+            profile = active.get_connection()
+            if not ok and profile:
+                profile.delete_async(None, lambda *_: None)
+            on_done(ok, err)
+
+        def check(*_a):
+            state = active.get_state()
+            if state == NM.ActiveConnectionState.ACTIVATED:
+                finish(True)
+            elif state == NM.ActiveConnectionState.DEACTIVATED:
+                finish(False, "Couldn't connect - check the password")
+
+        active.connect("notify::state", check)
+        GLib.timeout_add_seconds(45, lambda: (finish(False, "Connection timed out"), False)[1])
+        check()
 
     def disconnect(self):
         if self._wifi_dev:
@@ -317,11 +351,15 @@ class Network(GObject.Object):
         the new password immediately instead of it silently only applying
         on the next manual toggle."""
         was_active = self.is_hotspot_active()
+        concurrent = bool(_hctl and _hctl.concurrent_active())
 
         def _after_modify(ok, err):
             if not ok or not was_active:
                 if on_done:
                     on_done(ok, err)
+                return
+            if concurrent:      # `connection up` would take wlo1 and drop Wi-Fi
+                self._run_py_async(lambda: (_hctl.stop(_hs), _hctl.start(_hs)), on_done)
                 return
             self._run_nmcli_async(["nmcli", "connection", "up", HOTSPOT_CON_NAME], on_done)
 

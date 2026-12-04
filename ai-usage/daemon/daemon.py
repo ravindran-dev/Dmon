@@ -38,6 +38,10 @@ from notifications import notify  # noqa: E402
 import waybar_text  # noqa: E402
 
 
+def _saver():
+    return (_RT.parent / "graphite-saver").exists()
+
+
 class Daemon:
     MIN_GAP = 120
     MAX_HOLD = 1800
@@ -184,6 +188,8 @@ class Daemon:
             self.MIN_GAP,
             int(cfg.get("live_interval_seconds", 180) if active else cfg.get("idle_interval_seconds", 600)),
         )
+        if _saver():
+            interval = max(interval, 900)
         try:
             collector.live = fetcher()
             collector.live_error = collector.live_retry_at = None
@@ -229,6 +235,10 @@ class Daemon:
         self.live_tick()
 
     def tick(self):
+        # power-saver: periodic rescan once a minute (file changes still refresh)
+        if _saver() and time.time() - getattr(self, "last_tick", 0) < 60:
+            return True
+        self.last_tick = time.time()
         self.rewatch()
         self.refresh()
         return True
