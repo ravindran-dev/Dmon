@@ -63,7 +63,7 @@ label.win-meta {
 }
 
 .wifi-header {
-  padding: 6px 14px 6px 14px;
+  padding: 8px 12px 8px 16px;
 }
 
 .wifi-header label.title {
@@ -83,6 +83,7 @@ button.notif-icon-btn {
   background-color: transparent;
 }
 button.notif-icon-btn label {
+  font-family: "JetBrainsMono Nerd Font";
   font-size: 14px;
   color: @fg3;
 }
@@ -100,85 +101,178 @@ button.notif-icon-btn.active label {
 }
 
 .notif-sep {
-  background-color: alpha(@overlay, 0.06);
+  background-color: @border;
   min-height: 1px;
-  margin: 2px 14px 4px 14px;
+  margin: 4px 12px;
 }
 
 .notif-list {
-  padding: 2px 12px;
+  padding: 0 12px 4px 12px;
 }
 
-.notif-card {
-  background-color: @surface;
-  border: 1px solid @border;
-  border-left: 3px solid @accent;      /* unread: accent edge */
-  border-radius: 10px;
-  padding: 10px 12px 10px 10px;
-  margin: 4px 0;
-}
-.notif-card.critical {
-  border-color: alpha(@error, 0.55);
-  border-left-color: @error;
-}
-.notif-card.history {
-  background-color: alpha(@overlay, 0.025);
-  border-color: alpha(@overlay, 0.05);
-  border-left-color: transparent;      /* read: quiet */
-}
-label.notif-section {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: @fg3;
-  padding: 8px 2px 2px 2px;
-}
-
-label.notif-app {
-  font-size: 11px;
+label.notif-count {
+  margin-left: 8px;
+  font-size: 12px;
   font-weight: 600;
   color: @fg3;
 }
+
+/* ---- one stack per originating application ------------------------- */
+box.notif-group {
+  background-color: @surface;
+  border: 1px solid @border;
+  border-radius: 12px;
+  padding: 4px;
+  margin: 0 0 8px 0;
+}
+
+box.notif-group-head {
+  padding: 6px 4px 4px 8px;
+  min-height: 24px;
+}
+box.notif-group-head image {
+  min-width: 18px;
+}
+label.notif-app {
+  font-size: 12px;
+  font-weight: 600;
+  color: @fg2;
+}
+label.notif-app-fallback {
+  min-width: 18px;
+  min-height: 18px;
+  border-radius: 5px;
+  background-color: @elevated;
+  font-size: 10px;
+  font-weight: 700;
+  color: @fg2;
+}
+label.notif-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: @fg2;
+  background-color: @elevated;
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+box.notif-item {
+  border-radius: 8px;
+  padding: 8px 4px 8px 8px;
+  transition: background-color 120ms ease;
+}
+box.notif-item:hover {
+  background-color: alpha(@overlay, 0.04);
+}
+box.notif-item + box.notif-item {
+  border-top: 1px solid alpha(@border, 0.6);
+  border-radius: 0 0 8px 8px;
+}
+box.notif-item.critical {
+  background-color: alpha(@error, 0.08);
+}
+
+/* unread marker: the only accent in the list */
+box.notif-dot {
+  min-width: 6px;
+  min-height: 6px;
+  margin: 6px 10px 0 0;
+  border-radius: 999px;
+  background-color: transparent;
+}
+box.notif-dot.unread   { background-color: @accent; }
+box.notif-dot.critical { background-color: @error; }
+
 label.notif-summary {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: @fg;
 }
 label.notif-body {
   font-size: 12px;
   color: @fg2;
 }
-label.notif-badge {
-  font-size: 10px;
+
+button.notif-action {
+  min-height: 26px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid @border;
+  background-image: none;
+  background-color: @elevated;
+  box-shadow: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+button.notif-action label {
+  font-size: 12px;
   font-weight: 600;
   color: @fg;
-  background-color: alpha(@overlay, 0.08);
-  border-radius: 6px;
-  padding: 1px 6px;
+}
+button.notif-action:hover {
+  border-color: alpha(@accent, 0.6);
 }
 
-button.notif-dismiss {
-  min-width: 22px;
-  min-height: 22px;
-  padding: 0;
+button.notif-more {
+  margin: 0 4px 4px 20px;
+  min-height: 24px;
+  padding: 0 4px;
   border: none;
   border-radius: 6px;
   background: transparent;
   box-shadow: none;
 }
-button.notif-dismiss label {
+button.notif-more label {
   font-size: 12px;
-  color: @faint;
+  font-weight: 600;
+  color: @fg3;
 }
-button.notif-dismiss:hover {
-  background-color: alpha(@overlay, 0.08);
+button.notif-more:hover label {
+  color: @accent;
+}
+
+button.notif-dismiss {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 120ms ease;
+}
+button.notif-dismiss label {
+  font-family: "JetBrainsMono Nerd Font";
+  font-size: 12px;
+  color: @fg3;
+}
+button.notif-dismiss.item {
+  opacity: 0;                    /* per-item clear appears on row hover */
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+box.notif-item:hover button.notif-dismiss.item {
+  opacity: 1;
 }
 button.notif-dismiss:hover label {
   color: @fg;
 }
+button.notif-dismiss:hover {
+  background-color: alpha(@overlay, 0.08);
+}
 
+box.notif-empty-box {
+  padding: 28px 12px 32px 12px;
+}
+label.notif-empty-icon {
+  font-family: "JetBrainsMono Nerd Font";
+  font-size: 22px;
+  color: @fg3;
+}
 label.notif-empty {
-  padding: 22px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: @fg2;
+}
+label.notif-empty-sub {
   font-size: 12px;
   color: @fg3;
 }
@@ -260,7 +354,7 @@ button.notif-open-btn {
 button.notif-open-btn:hover {
   background-color: transparent;
 }
-box.notif-card:hover {
-  background-color: alpha(@overlay, 0.08);
-  border-color: alpha(@overlay, 0.16);
+button.notif-open-btn label {
+  /* keep wrapped text left-aligned inside the full-width button */
+  margin: 0;
 }

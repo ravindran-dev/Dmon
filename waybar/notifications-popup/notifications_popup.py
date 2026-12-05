@@ -216,7 +216,7 @@ def main():
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     gi.require_version("GtkLayerShell", "0.1")
-    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango
+    from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango
     import animations
     from media_island import DynamicIslandPlayer
 
@@ -240,6 +240,44 @@ def main():
             b.get_style_context().add_class(c)
         b.connect("clicked", lambda *_: cb())
         return b
+
+    _icon_cache = {}
+
+    def _app_icon(app, desk, app_icon, size=18):
+        """Originating application's icon: desktop entry -> notification
+        icon -> icon theme by app name. None if nothing resolves."""
+        key = (app, desk, app_icon, size)
+        if key in _icon_cache:
+            return _icon_cache[key]
+        theme = Gtk.IconTheme.get_default()
+        pix = None
+        gicon = None
+        for d in filter(None, (desk, app.lower().replace(" ", "-") if app else "")):
+            try:
+                info = Gio.DesktopAppInfo.new(d if d.endswith(".desktop") else d + ".desktop")
+            except TypeError:
+                info = None
+            if info and info.get_icon():
+                gicon = info.get_icon()
+                break
+        try:
+            if gicon is not None:
+                ii = theme.lookup_by_gicon(gicon, size, Gtk.IconLookupFlags.FORCE_SIZE)
+                pix = ii.load_icon() if ii else None
+            if pix is None and app_icon:
+                if app_icon.startswith("file://"):
+                    app_icon = app_icon[7:]
+                if os.path.isabs(app_icon) and os.path.exists(app_icon):
+                    from gi.repository import GdkPixbuf
+                    pix = GdkPixbuf.Pixbuf.new_from_file_at_size(app_icon, size, size)
+                elif theme.has_icon(app_icon):
+                    pix = theme.load_icon(app_icon, size, Gtk.IconLookupFlags.FORCE_SIZE)
+            if pix is None and app and theme.has_icon(app.lower()):
+                pix = theme.load_icon(app.lower(), size, Gtk.IconLookupFlags.FORCE_SIZE)
+        except GLib.Error:
+            pix = None
+        _icon_cache[key] = pix
+        return pix
 
     class CenterPopup(Gtk.Window):
         def __init__(self, on_closed):
@@ -308,11 +346,12 @@ def main():
             head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
             head.get_style_context().add_class("wifi-header")
             title = _label("Notifications", "title")
-            # glyph + gap in the Nerd Font: the UI font's space is too narrow
-            title.set_markup("<span font_family='JetBrainsMono Nerd Font'>󰂚  </span>Notifications")
-            head.pack_start(title, True, True, 0)
+            head.pack_start(title, False, False, 0)
+            self._count_lbl = _label("", "notif-count")
+            head.pack_start(self._count_lbl, True, True, 0)
+            self._expanded = set()
             self._dnd_btn = _icon_btn("󰂛", "Toggle Do Not Disturb", self._toggle_dnd, "notif-icon-btn")
-            self._clear_btn = _icon_btn("󰎟", "Clear active notifications", self._clear_all, "notif-icon-btn")
+            self._clear_btn = _icon_btn("󰎟", "Clear all notifications", self._clear_all, "notif-icon-btn")
             close_btn = _icon_btn("󰅖", "Close (Esc)", self.close_popup, "notif-icon-btn")
             for w in (self._dnd_btn, self._clear_btn, close_btn):
                 head.pack_start(w, False, False, 0)
@@ -404,68 +443,151 @@ def main():
             active = [i for i in active if _keep(i)]
             history = [i for i in history if _keep(i)]
 
-            if not active and not history:
-                self._list.pack_start(_label("No notifications", "notif-empty", xalign=0.5), False, False, 0)
+            total = len(active) + min(len(history), 30)
+            self._count_lbl.set_text(str(total) if total else "")
+            self._clear_btn.set_sensitive(bool(total))
+            if not total:
+                empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                empty.get_style_context().add_class("notif-empty-box")
+                empty.pack_start(_label("󰂚", "notif-empty-icon", xalign=0.5), False, False, 0)
+                empty.pack_start(_label("All caught up", "notif-empty", xalign=0.5), False, False, 0)
+                empty.pack_start(_label("New notifications will appear here", "notif-empty-sub", xalign=0.5), False, False, 0)
+                self._list.pack_start(empty, False, False, 0)
             else:
-                if active:
-                    self._list.pack_start(_label("NEW", "notif-section", xalign=0), False, False, 0)
-                for item in active:
-                    self._list.pack_start(self._make_card(item, is_history=False), False, False, 0)
-                if history:
-                    self._list.pack_start(_label("EARLIER", "notif-section", xalign=0), False, False, 0)
-                for item in history[:15]:
-                    self._list.pack_start(self._make_card(item, is_history=True), False, False, 0)
+                # group by originating application, newest group first;
+                # unread (still on screen) items lead each group
+                groups = {}
+                order = []
+                for item, unread in [(i, True) for i in active] + [(i, False) for i in history[:30]]:
+                    app = str(_field(item, "app_name", "app-name", default="Notification") or "Notification")
+                    desk = str(_field(item, "desktop_entry", "desktop-entry", default="") or "")
+                    key = (desk or app).lower()
+                    if key not in groups:
+                        groups[key] = {"app": app, "desk": desk,
+                                       "icon": str(_field(item, "app_icon", "app-icon", default="") or ""),
+                                       "items": []}
+                        order.append(key)
+                    groups[key]["items"].append((item, unread))
+                for key in order:
+                    self._list.pack_start(self._make_group(key, groups[key]), False, False, 0)
             self._list.show_all()
 
-        def _make_card(self, item, is_history=False):
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            ctx = card.get_style_context()
-            ctx.add_class("notif-card")
-            if is_history:
-                ctx.add_class("history")
-            urgency = _field(item, "urgency", default="normal")
-            if urgency in (2, "critical"):
-                ctx.add_class("critical")
+        def _make_group(self, key, g):
+            app, desk, items = g["app"], g["desk"], g["items"]
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            box.get_style_context().add_class("notif-group")
+            if any(u for _i, u in items):
+                box.get_style_context().add_class("unread")
 
-            app = str(_field(item, "app_name", "app-name", default="Notification") or "Notification")
-            desk = str(_field(item, "desktop_entry", "desktop-entry", default="") or "")
+            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            head.get_style_context().add_class("notif-group-head")
+            pix = _app_icon(app, desk, g["icon"])
+            if pix is not None:
+                head.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+            else:
+                head.pack_start(_label(app[:1].upper(), "notif-app-fallback", xalign=0.5), False, False, 0)
+            head.pack_start(_label(app, "notif-app"), False, False, 0)
+            if len(items) > 1:
+                head.pack_start(_label(str(len(items)), "notif-badge"), False, False, 0)
+            head.pack_start(Gtk.Box(), True, True, 0)
+            ids = [(_field(i, "id", default=None), not u) for i, u in items]
+            head.pack_start(_icon_btn("󰅖", f"Clear {app}", lambda ids=ids: self._dismiss_many(ids),
+                                      "notif-dismiss"), False, False, 0)
+            box.pack_start(head, False, False, 0)
+
+            limit = len(items) if key in self._expanded else 3
+            for item, unread in items[:limit]:
+                box.pack_start(self._make_item(app, desk, item, unread), False, False, 0)
+            if len(items) > 3:
+                more = Gtk.Button(label=("Show less" if key in self._expanded else f"Show {len(items) - 3} more"))
+                more.get_style_context().add_class("notif-more")
+                more.set_halign(Gtk.Align.START)
+                more.connect("clicked", lambda *_a, k=key: self._toggle_group(k))
+                box.pack_start(more, False, False, 0)
+            return box
+
+        def _make_item(self, app, desk, item, unread):
             nid = _field(item, "id", default=None)
             summary = str(_field(item, "summary", default="") or "")
-            body = str(_field(item, "body", default="") or "")
+            body = str(_field(item, "body", default="") or "").strip()
+            urgency = _field(item, "urgency", default="normal")
+            critical = urgency in (2, "critical")
 
-            top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            open_head = Gtk.Button()
-            open_head.get_style_context().add_class("notif-open-btn")
-            open_head.set_tooltip_text(f"Go to {app} window")
-            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            hbox.pack_start(_label(app, "notif-app"), True, True, 0)
-            open_head.add(hbox)
-            open_head.connect("clicked", lambda *_a, a=app, d=desk, s=summary, i=nid, h=is_history: self._open_notif(a, d, s, i, h))
-            top.pack_start(open_head, True, True, 0)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+            ctx = row.get_style_context()
+            ctx.add_class("notif-item")
+            if critical:
+                ctx.add_class("critical")
+
+            dot = Gtk.Box()
+            dot.set_valign(Gtk.Align.START)
+            dot.get_style_context().add_class("notif-dot")
+            if critical:
+                dot.get_style_context().add_class("critical")
+            elif unread:
+                dot.get_style_context().add_class("unread")
+            row.pack_start(dot, False, False, 0)
+
+            open_btn = Gtk.Button()
+            open_btn.get_style_context().add_class("notif-open-btn")
+            open_btn.set_tooltip_text(f"Go to {app}")
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            for text, cls, lines in ((summary, "notif-summary", 2), (body, "notif-body", 3)):
+                if text:
+                    lbl = _label(text, cls, wrap=True)
+                    lbl.set_lines(lines)                     # clamp; full text in tooltip
+                    lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                    col.pack_start(lbl, False, False, 0)
+            if len(summary) + len(body) > 120:
+                open_btn.set_tooltip_text(f"{summary}\n\n{body}".strip())
+            open_btn.add(col)
+            open_btn.connect("clicked", lambda *_a, i=nid, u=unread, s=summary:
+                             self._open_notif(app, desk, s, i, not u))
+
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            inner.pack_start(open_btn, False, False, 0)
+            # real freedesktop actions (only live notifications can be invoked)
+            actions = _field(item, "actions", default={}) or {}
+            if unread and nid is not None and isinstance(actions, dict):
+                acts = [(k, v) for k, v in actions.items() if k != "default" and v]
+                if acts:
+                    bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                    for k, v in acts[:3]:
+                        b = Gtk.Button(label=str(v))
+                        b.get_style_context().add_class("notif-action")
+                        b.connect("clicked", lambda *_a, i=nid, k=k: self._invoke(i, k))
+                        bar.pack_start(b, False, False, 0)
+                    inner.pack_start(bar, False, False, 0)
+            row.pack_start(inner, True, True, 0)
 
             if nid is not None:
-                btn = _icon_btn(
-                    "󰅖",
-                    "Clear notification",
-                    lambda i=nid, h=is_history: self._dismiss_one(i, h),
-                    "notif-dismiss",
-                )
-                top.pack_start(btn, False, False, 0)
-            card.pack_start(top, False, False, 0)
+                x = _icon_btn("󰅖", "Clear", lambda i=nid, u=unread: self._dismiss_one(i, not u),
+                              "notif-dismiss", "item")
+                x.set_valign(Gtk.Align.START)
+                row.pack_start(x, False, False, 0)
+            return row
 
-            if summary or body:
-                open_body = Gtk.Button()
-                open_body.get_style_context().add_class("notif-open-btn")
-                open_body.set_tooltip_text(f"Go to {app} window")
-                bbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                if summary:
-                    bbox.pack_start(_label(summary, "notif-summary", wrap=True), False, False, 0)
-                if body:
-                    bbox.pack_start(_label(body.strip(), "notif-body", wrap=True), False, False, 0)
-                open_body.add(bbox)
-                open_body.connect("clicked", lambda *_a, a=app, d=desk, s=summary, i=nid, h=is_history: self._open_notif(a, d, s, i, h))
-                card.pack_start(open_body, False, False, 0)
-            return card
+        def _toggle_group(self, key):
+            (self._expanded.discard if key in self._expanded else self._expanded.add)(key)
+            self._reload()
+
+        def _invoke(self, nid, action):
+            _mako(["invoke", "-n", str(nid), action])
+            self.close_popup()
+
+        def _dismiss_many(self, ids):
+            cleared_ids, before_id = _load_cleared()
+            for nid, is_history in ids:
+                if nid is None:
+                    continue
+                if not is_history:
+                    _mako(["dismiss", "-n", str(nid)])
+                try:
+                    cleared_ids.add(int(nid))
+                except (TypeError, ValueError):
+                    pass
+            _save_cleared(cleared_ids, before_id)
+            self._reload()
 
         def _open_notif(self, app_name, desktop_entry, summary, nid, is_history):
             self.hide()
