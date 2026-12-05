@@ -1,5 +1,5 @@
 [Unit]
-Description=GRAPHITE power settings (follows the power profile)
+Description=Dmon power settings (follows the power profile)
 Wants=power-profiles-daemon.service
 After=power-profiles-daemon.service coolercontrold.service
 

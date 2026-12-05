@@ -218,6 +218,25 @@ def is_swayfx() -> bool:
     return bool(r and "swayfx" in r.stdout.lower())
 
 
+def write_rendered(out: Path, text: str) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if not out.exists() or out.read_text() != text:
+        tmp = out.with_name(out.name + ".dmon-tmp")
+        tmp.write_text(text)
+        tmp.replace(out)
+
+
+def render_panel_mark(theme: dict) -> Path:
+    mark = THEME_OUT / "panel-mark.svg"
+    master = (DATA / "assets/brand/svg/dmon-mark-small.svg").read_text()
+    svg = master.replace('fill="#F4F6F8"', 'fill="{{fg}}"')
+    svg = svg.replace('fill="#B8F53D"', 'fill="{{accent}}"')
+    write_rendered(mark, render(svg, theme, {}))
+    active = svg.replace("{{fg}}", "{{on_accent}}").replace("{{accent}}", "{{on_accent}}")
+    write_rendered(THEME_OUT / "panel-mark-active.svg", render(active, theme, {}))
+    return mark
+
+
 def render_theme(tid: str, dry: bool = False) -> list[Path]:
     t = load_theme(tid)
     extra = {
@@ -225,6 +244,9 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
         "home": str(HOME), "data": str(DATA), "version": VERSION,
         "lockscreen": str(XDG_CONFIG / "sway" / "graphite" / "lockscreen.png"),
     }
+    colors = t["colors"]
+    extra["hub_bg"] = "#13171C" if tid == "void" else _mix(colors["bg1"], colors["surface"], 0.35)
+    extra["hub_border"] = "#303740" if tid == "void" else _mix(colors["border"], colors["faint"], 0.18)
     written = []
     for tmpl, out, req in targets():
         if req and not have(req):
@@ -238,12 +260,16 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
             info(f"would write {out}")
             written.append(out)
             continue
-        out.parent.mkdir(parents=True, exist_ok=True)
-        if not out.exists() or out.read_text() != text:
-            tmp = out.with_name(out.name + ".dmon-tmp")
-            tmp.write_text(text)
-            tmp.replace(out)
+        write_rendered(out, text)
         written.append(out)
+    if dry:
+        mark = THEME_OUT / "panel-mark.svg"
+        info(f"would write {mark}")
+        info(f"would write {THEME_OUT / 'panel-mark-active.svg'}")
+    else:
+        mark = render_panel_mark(t)
+    written.append(mark)
+    written.append(THEME_OUT / "panel-mark-active.svg")
     tokens = {"id": t["id"], "name": t["name"], "mode": t["mode"], "glass": t.get("glass", 0.8),
               "colors": t["colors"], "ansi": ansi_palette(t["colors"])}
     if dry:
@@ -309,7 +335,7 @@ def reload_components(quiet: bool = False) -> dict:
 
 
 POPUPS = ["wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper",
-          "notifications", "media", "power", "netspeed"]
+          "notifications", "media", "power"]
 
 
 def restart_popups() -> str:
@@ -688,6 +714,16 @@ def cmd_lock(a) -> int:
     os.execv(str(script), [str(script)])
 
 
+def cmd_gpu(a) -> int:
+    name = Path("waybar/scripts/gpu-status.py")
+    script = DATA / name
+    if not script.is_file():
+        script = XDG_CONFIG / "sway" / name
+    if not script.is_file():
+        fail("Dmon GPU support is missing from the panel installation.")
+    os.execv(sys.executable, [sys.executable, str(script), f"--{a.action}"])
+
+
 def cmd_fetch(a) -> int:
     conf = XDG_CONFIG / "fastfetch" / "dmon.jsonc"
     if not have("fastfetch"):
@@ -732,6 +768,8 @@ def cmd_wallpaper(a) -> int:
 
 def cmd_boot(a) -> int:
     script = DATA / "boot" / "install-boot-splash.sh"
+    if a.mode and a.action != "preview":
+        fail("--mode applies only to dmon boot preview", 2)
     if a.action in (None, "status"):
         p = _plymouth()
         if a.json:
@@ -743,7 +781,8 @@ def cmd_boot(a) -> int:
         print(f"  dmon theme present   {p['dmon_theme_present']}")
         print(f"  splash on cmdline    {p['splash_on_cmdline']}")
         return 0
-    flags = {"install": [], "uninstall": ["--uninstall"], "preview": ["--preview"]}[a.action]
+    flags = {"install": [], "uninstall": ["--uninstall"],
+             "preview": [f"--preview={a.mode or 'boot'}"]}[a.action]
     if a.static:
         flags.append("--static")
     if a.fast:
@@ -819,6 +858,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("path", nargs="?")
     sp = add("boot", cmd_boot, "Dmon Awakening boot splash: status, install, uninstall, preview", True)
     sp.add_argument("action", nargs="?", choices=["status", "install", "uninstall", "preview"])
+    sp.add_argument("--mode", choices=["boot", "shutdown", "reboot"], help="Plymouth mode to preview")
     sp.add_argument("--static", action="store_true", help="reduced-motion splash (no intro animation)")
     sp.add_argument("--fast", action="store_true",
                     help="show the splash as early as possible (slim boot image; UKI + Intel display)")
@@ -835,6 +875,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-n", "--lines", type=int, default=60)
     sp.add_argument("--list", action="store_true")
     add("lock", cmd_lock, "lock the session now (Dmon Lock)")
+    sp = add("gpu", cmd_gpu, "check, wake, or enable sleep for the NVIDIA GPU")
+    sp.add_argument("action", nargs="?", choices=("status", "sleep", "wake"), default="status")
     add("fetch", cmd_fetch, "system summary with the Dmon logo (fastfetch)")
     sp = add("completion", cmd_completion, "print shell completion script")
     sp.add_argument("shell", choices=["bash", "zsh", "fish"])

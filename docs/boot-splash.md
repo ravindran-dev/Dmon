@@ -80,3 +80,14 @@ takes over the display. NVIDIA-only display outputs show no splash.
 The plymouth package's `plymouth-poweroff/reboot/halt` services show the theme:
 the finished logo, the running four-segment loader and "powering off" or
 "restarting". It needs `splash` on the running kernel's command line.
+
+From a text console, preview either presentation without shutting down or
+restarting the machine:
+
+```bash
+dmon boot preview --mode shutdown --run
+dmon boot preview --mode reboot --run
+```
+
+The preview runs for 12 seconds. On a real shutdown or restart, Plymouth
+shows the animation for the time the system needs to finish. Dmon adds no delay.

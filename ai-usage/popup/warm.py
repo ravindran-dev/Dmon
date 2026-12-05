@@ -1,4 +1,4 @@
-"""Warm-start for GRAPHITE bar popups (copied verbatim into each popup dir).
+"""Popup handoff and warm start for Dmon and AI Usage.
 
 A cold popup costs ~0.2-0.3 s just importing GTK before anything is drawn.
 In `--serve` mode the popup process starts at login with GTK already
@@ -14,6 +14,8 @@ import glob
 import os
 import signal
 import sys
+import time
+from pathlib import Path
 
 RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 
@@ -26,40 +28,56 @@ def fifo_path(name=None):
     return os.path.join(RUN, f"graphite-{name or _name()}.fifo")
 
 
-def _is_popup(pid):
+def active_pid(path):
+    path = Path(path)
+    expected = path.stem.replace("-", "_") + ".py"
     try:
-        with open(f"/proc/{pid}/cmdline", "rb") as f:
-            return b"_popup" in f.read()
-    except OSError:
-        return False
+        pid = int(path.read_text())
+        if pid <= 1:
+            return None
+        args = (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
+        if len(args) >= 2 and os.path.basename(os.fsdecode(args[1])) == expected:
+            return pid
+    except (OSError, ValueError):
+        pass
+    return None
 
 
-def prepare():
-    """Before opening: delete pid files whose process is gone (a reused pid must
-    never be signalled) and close every other open popup."""
-    own = _name().replace("_", "-") + ".pid"
-    for path in glob.glob(os.path.join(RUN, "*-popup.pid")):
-        try:
-            with open(path) as f:
-                pid = int(f.read().strip())
-        except (OSError, ValueError):
-            continue
-        if not _is_popup(pid):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-        elif os.path.basename(path) != own:
+def present(popup, pid_path):
+    """Close the old popup before showing the new one and publish only ready PIDs."""
+    pid_path = Path(pid_path)
+    with (pid_path.parent / "dmon-popup-transition.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        closing = []
+        for path in pid_path.parent.glob("*-popup.pid"):
+            if path == pid_path:
+                continue
+            pid = active_pid(path)
+            if pid is None:
+                path.unlink(missing_ok=True)
+                continue
             try:
                 os.kill(pid, signal.SIGUSR1)
-            except OSError:
+                closing.append((path, pid))
+            except ProcessLookupError:
                 pass
+        if closing:
+            deadline = time.monotonic() + 0.16
+            while time.monotonic() < deadline and any(active_pid(path) == pid for path, pid in closing):
+                time.sleep(0.01)
+        staged = pid_path.with_suffix(".pid.new")
+        staged.write_text(str(os.getpid()))
+        staged.replace(pid_path)
+        try:
+            popup.show_animated()
+        except BaseException:
+            pid_path.unlink(missing_ok=True)
+            raise
 
 
 def serve_or_run(main, prewarm=None):
     """Entry point. --serve: wait (warm) for a trigger, then run main()."""
     if "--serve" not in sys.argv:
-        prepare()
         return main()
     name = _name()
     lock = open(os.path.join(RUN, f"graphite-{name}.serve.lock"), "w")
@@ -92,7 +110,6 @@ def serve_or_run(main, prewarm=None):
     _reap()
     os.environ["GRAPHITE_WARM"] = "1"
     sys.argv = [a for a in sys.argv if a != "--serve"] + extra
-    prepare()
     main()
 
 

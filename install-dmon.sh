@@ -142,11 +142,12 @@ head_ "waybar -> ~/.config/sway/waybar"
 W="$CFG/sway/waybar"
 put "$REPO/waybar/config"                    "$W/config"
 put "$REPO/waybar/style.css"                 "$W/style.css"
+put "$REPO/waybar/popup.css"                 "$W/popup.css"
 put "$REPO/waybar/network-popup.css"         "$W/network-popup.css"
 put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup; do
+for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup; do
   for f in "$REPO/waybar/$d"/*.py "$REPO/waybar/$d"/styles.css; do
     [[ -f $f ]] || continue
     put "$f" "$W/$d/$(basename "$f")"
@@ -317,7 +318,7 @@ for p in $(pgrep -f -- "_popup.py --serve" || true); do
   [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null || true
 done
 if [[ -n ${SWAYSOCK:-} ]]; then
-  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power netspeed; do
+  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power; do
     (setsid python3 "$W/$p-popup/${p}_popup.py" --serve >/dev/null 2>&1 &)
   done
   [[ -x $HOME/.local/bin/ai-usage-popup ]] && (setsid "$HOME/.local/bin/ai-usage-popup" --serve >/dev/null 2>&1 &)

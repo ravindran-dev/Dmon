@@ -1,79 +1,239 @@
 #!/usr/bin/env python3
-"""Waybar custom/gpu - NVIDIA dGPU state without waking it.
-
-Reads the PCI runtime-PM status from sysfs first; nvidia-smi is only called
-when the GPU is already awake, so polling never keeps it out of RTD3 sleep.
-"""
+"""Dmon Panel NVIDIA runtime power and telemetry."""
+import http.client
 import json
 import os
+from pathlib import Path
 import subprocess
-import sys as _sys, os as _os
-_sys.path.insert(0, _os.path.expanduser("~/.local/share/dmon/lib"))
-try:
-    from dmon_theme import hex_ as _tok, rgb as _rgb
-except ImportError:  # Dmon Core not installed: keep the Void defaults
-    _V = {"fg": "#F4F6F8", "fg2": "#A4ADB8", "fg3": "#747E8A", "accent": "#B8F53D", "bg1": "#101419", "surface": "#181D24", "faint": "#46505C"}
-    def _tok(n): return _V.get(n, "#F4F6F8")
-    def _rgb(n):
-        h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+import sys
+import time
+
+PCI = Path("/sys/bus/pci/devices")
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+ICON = "\U000F08AE"
+HELPER = Path("/usr/local/libexec/dmon-gpu-control")
+PROC = Path("/proc")
+IMAGE_SERVICE = "localmind-imagegen.service"
 
 
-PCI = "/sys/bus/pci/devices/0000:01:00.0/power/runtime_status"
-ICON = "\U000F08AE"  # 󰢮 nf-md-expansion_card
-
-
-def out(text, cls, tooltip):
+def read(path):
     try:
-        run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-        with open(os.path.join(run, "graphite-bar-gpu.txt"), "w", encoding="utf-8") as cf:
-            cf.write(f"{ICON} {text}")
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+def nvidia_gpu():
+    for device in sorted(PCI.glob("*")):
+        if (read(device / "vendor") == "0x10de" and read(device / "class").startswith("0x03")
+                and (device / "driver").resolve().name == "nvidia"):
+            return device
+    return None
+
+
+def set_policy(gpu, action):
+    if gpu is None:
+        raise ValueError("NVIDIA GPU with a loaded driver was not detected.")
+    if read(gpu / "power/control") == action:
+        return
+    if not HELPER.is_file():
+        raise ValueError("Install Dmon GPU control with nvidia/install-gpu-control.sh.")
+    try:
+        subprocess.run(["pkexec", "--disable-internal-agent", str(HELPER), gpu.name, action],
+                       capture_output=True, text=True, timeout=15, check=True)
+    except subprocess.CalledProcessError as error:
+        raise ValueError((error.stderr or "").strip() or "The GPU control helper declined the request.") from error
+
+
+def toggle_gpu(gpu):
+    try:
+        set_policy(gpu, "toggle")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        details = getattr(error, "stderr", "") or str(error)
+        print(f"Dmon GPU: {details.strip()}", file=sys.stderr)
+        try:
+            subprocess.run(["notify-send", "Dmon GPU", details.strip()], timeout=2, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return 1
+    return 0
+
+
+def gpu_client(process, gpu):
+    nodes = {f"/dev/dri/{path.name}" for path in (gpu / "drm").glob("*")}
+    try:
+        for fd in (process / "fd").iterdir():
+            try:
+                target = str(fd.readlink())
+            except OSError:
+                continue
+            if target in nodes or target.startswith("/dev/nvidia"):
+                return True
     except OSError:
         pass
-    # icon + its trailing space in the Nerd Font: a proportional UI font's
-    # narrow space would let the wide glyph collide with the value
-    icon = f"<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{ICON} </span>"
-    print(json.dumps({"text": f"{icon}{text}", "class": cls, "tooltip": tooltip}))
+    return False
 
 
-try:
-    state = open(PCI).read().strip()
-except OSError:
-    out("n/a", "missing", "NVIDIA dGPU not found")
-    raise SystemExit
+def image_pid():
+    result = subprocess.run(["systemctl", "--user", "show", "--property=MainPID", "--value", IMAGE_SERVICE],
+                            capture_output=True, text=True, timeout=2, check=False)
+    value = result.stdout.strip()
+    return int(value) if result.returncode == 0 and value.isdecimal() else 0
 
-if state != "active":
-    out("sleep", "suspended", "RTX dGPU powered down (RTD3)\nRun apps on it: nvidia-offload <cmd> or $mod+g")
-    raise SystemExit
 
-def frugal():
-    """True on battery or in power-saver: each nvidia-smi call restarts the
-    dGPU's idle timer, so polling it could keep it from ever suspending."""
-    run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-    if os.path.exists(os.path.join(run, "graphite-saver")):
-        return True
+def release_idle_image_runtime(gpu):
+    """Release an idle LocalMind-managed ComfyUI process, which starts on demand."""
     try:
-        return open("/sys/class/power_supply/ADP1/online").read().strip() == "0"
+        pid = image_pid()
+        process = PROC / str(pid)
+        if not pid or not gpu_client(process, gpu):
+            return
+        arguments = process.joinpath("cmdline").read_bytes().decode().rstrip("\0").split("\0")
+        if ("/localmind/imagegen/" not in arguments[0] or "main.py" not in arguments
+                or arguments[arguments.index("--listen") + 1] != "127.0.0.1"):
+            return
+        port = int(arguments[arguments.index("--port") + 1])
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            connection.request("GET", "/queue")
+            response = connection.getresponse()
+            if response.status != 200:
+                return
+            queue = json.loads(response.read(256 * 1024))
+        finally:
+            connection.close()
+        if not isinstance(queue, dict) or any(queue.get(key) != [] for key in ("queue_running", "queue_pending")):
+            return
+        if image_pid() != pid:
+            return
+        subprocess.run(["systemctl", "--user", "stop", IMAGE_SERVICE], capture_output=True,
+                       text=True, timeout=12, check=True)
+        print("Released LocalMind's idle image generator.", flush=True)
+    except (OSError, UnicodeError, ValueError, IndexError, http.client.HTTPException, subprocess.SubprocessError):
+        return
+
+
+def wait_for_runtime(gpu, expected, timeout):
+    deadline = time.monotonic() + timeout
+    path = gpu / "power/runtime_status"
+    while time.monotonic() < deadline:
+        state = read(path)
+        if state == expected:
+            return state
+        time.sleep(0.2)
+    return read(path)
+
+
+def cli(action):
+    gpu = nvidia_gpu()
+    if gpu is None:
+        print("Dmon GPU: NVIDIA GPU with a loaded driver was not detected.", file=sys.stderr)
+        return 1
+    try:
+        if action == "sleep":
+            set_policy(gpu, "auto")
+            if read(gpu / "power/runtime_status") != "suspended":
+                release_idle_image_runtime(gpu)
+            state = wait_for_runtime(gpu, "suspended", 12)
+        elif action == "wake":
+            set_policy(gpu, "on")
+            state = wait_for_runtime(gpu, "active", 5)
+        else:
+            state = read(gpu / "power/runtime_status")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"Dmon GPU: {error}", file=sys.stderr)
+        return 1
+
+    policy = read(gpu / "power/control") or "unknown"
+    print(f"NVIDIA GPU {gpu.name} · {state or 'unknown'} · policy {policy}")
+    if action == "sleep" and state != "suspended":
+        audio = gpu.with_name(gpu.name.rsplit(".", 1)[0] + ".1")
+        if read(audio / "power/runtime_status") == "active":
+            print("NVIDIA HDMI audio is active.")
+        clients = [f"{read(process / 'comm') or 'process'} ({process.name})"
+                   for process in PROC.glob("[0-9]*") if gpu_client(process, gpu)][:5]
+        if clients:
+            print("GPU device open in " + ", ".join(clients))
+        print("Automatic sleep is enabled. The GPU can suspend once it is idle.")
+        return 1
+    return int((action == "wake" and state != "active") or not state)
+
+
+def telemetry(gpu):
+    try:
+        query = subprocess.run(
+            ["nvidia-smi", f"--id={gpu.name}", "--query-gpu=utilization.gpu,temperature.gpu",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=2, check=True,
+        )
+        usage, temp = (part.strip() for part in query.stdout.strip().split(","))
+        load = f"{usage}%" if usage.isdecimal() else "—%"
+        temperature = f"{temp}°C" if temp.isdecimal() else "—°C"
+        return f"{load} {temperature}"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def status(gpu):
+    if gpu is None:
+        return "n/a", "missing", "NVIDIA GPU not detected."
+
+    state = read(gpu / "power/runtime_status") or "unknown"
+    policy = read(gpu / "power/control") or "unknown"
+    audio = gpu.with_name(gpu.name.rsplit(".", 1)[0] + ".1")
+    audio_state = read(audio / "power/runtime_status")
+    text = {
+        "active": "awake", "suspended": "sleep", "suspending": "suspending", "resuming": "waking",
+    }.get(state, "n/a")
+    css_class = state
+    message = [f"NVIDIA GPU {gpu.name} · {state}"]
+    if audio_state:
+        message.append(f"HDMI audio · {audio_state}")
+    if policy == "on":
+        css_class = "forced-on"
+        message.append("Mode: Always awake")
+        if state == "active":
+            sample = telemetry(gpu)
+            if sample:
+                text = sample
+                message.append(f"Utilization and temperature: {sample}")
+            else:
+                message.append("GPU metrics are temporarily unavailable.")
+    elif policy == "auto":
+        message.append("Mode: Automatic sleep. Telemetry is paused.")
+        if state == "active":
+            message.append("The driver can suspend the GPU when its clients and devices are idle.")
+    else:
+        message.append("Runtime power policy is unavailable.")
+
+    if HELPER.is_file():
+        message.append("Click to switch between Always awake and Automatic sleep.")
+    else:
+        message.append("Dmon GPU control needs its administrator-installed helper.")
+    return text, css_class, "\n".join(message)
+
+
+def main():
+    if sys.argv[1:] == ["--toggle"]:
+        return toggle_gpu(nvidia_gpu())
+    if len(sys.argv) == 2 and sys.argv[1] in ("--sleep", "--wake", "--status"):
+        return cli(sys.argv[1][2:])
+    if sys.argv[1:]:
+        print("usage: gpu-status.py [--toggle|--sleep|--wake|--status]", file=sys.stderr)
+        return 2
+
+    value, css_class, tooltip = status(nvidia_gpu())
+    cache = RUNTIME / "graphite-bar-gpu.txt"
+    plain = f"{ICON} {value}"
+    try:
+        if read(cache) != plain:
+            cache.write_text(plain)
     except OSError:
-        return False
+        pass
+    icon = f"<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{ICON} </span>"
+    print(json.dumps({"text": icon + value, "class": css_class, "tooltip": tooltip}))
+    return 0
 
 
-if frugal():
-    out("on", "active", "RTX awake (not polled on battery, so it can go to sleep)")
-    raise SystemExit
-
-try:
-    q = subprocess.run(
-        ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw,memory.used,memory.total,pstate",
-         "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=4).stdout.strip()
-    util, temp, power, mused, mtotal, pstate = [x.strip() for x in q.split(",")]
-    apps = subprocess.run(["nvidia-smi", "--query-compute-apps=process_name,used_memory", "--format=csv,noheader"],
-                          capture_output=True, text=True, timeout=4).stdout.strip()
-    gfx = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=4).stdout
-    procs = [l.split()[-3] for l in gfx.splitlines() if l.startswith("|") and (" G " in l or " C+G " in l)]
-    tip = (f"RTX awake · {pstate}\nutil {util}%  ·  {temp}°C  ·  {power} W\nVRAM {mused}/{mtotal} MiB"
-           + (f"\n\ncompute:\n{apps}" if apps else "")
-           + ("\n\nholding GPU:\n" + "\n".join(sorted(set(procs))) if procs else ""))
-    cls = "busy" if float(util or 0) >= 30 else "active"
-    out(f"{int(util)}% {temp}°", cls, tip)
-except Exception as e:  # nvidia-smi missing / timed out
-    out("on", "active", f"RTX awake (nvidia-smi: {e})")
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -22,4 +22,6 @@
 @define-color cyan {{cyan}};
 @define-color overlay {{overlay}};
 @define-color shadow {{shadow}};
+@define-color hub_bg {{hub_bg}};
+@define-color hub_border {{hub_border}};
 /* glass panel fill: alpha(@bg1, {{glass}}) */

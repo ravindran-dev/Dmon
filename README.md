@@ -16,7 +16,7 @@ or a Linux distribution; your distro and Sway stay exactly what they are.
 | --- | --- |
 | **Dmon Design System** | One token set (`branding/themes/*.json`) driving every surface. 7 themes: Void (default), Frost, AMOLED, Aurora, Carbon, Ember, Mono. All pass WCAG AA for body text. |
 | **Dmon Awakening** | Plymouth boot splash: a point of light, four tiles, the mark drawing itself, then a four-segment loader for as long as boot actually runs. Shutdown/reboot splash, LUKS prompt, Esc for verbose boot. |
-| **Dmon Panel** | waybar with the monogram as launcher button, accent-marked active workspace, themed popups (Wi-Fi, Bluetooth, volume, calendar, media, notifications, power, hotspot, net speed). |
+| **Dmon Panel** | Waybar with the monogram opening Dmon Command Hub, accent-marked workspaces, and themed system popups. |
 | **Dmon Lock** | hyprlock on ext-session-lock (a real secure lock) with the Dmon mark, theme colours, caps-lock and failure feedback. swaylock fallback. |
 | **Dmon Notify** | mako, themed; accent reserved for critical/progress. |
 | **Dmon Shell** | Sway with an accent focus border, restrained accent halo on swayfx, Super+Space launcher. |
@@ -78,6 +78,7 @@ dmon fetch                    # fastfetch with the Dmon logo
 
 - [Design system](docs/design-system.md) - tokens, themes, typography, spacing, motion (Dmon Flow), logo usage
 - [CLI reference](docs/cli.md)
+- [Dmon Command Hub](docs/command-hub.md)
 - [Boot splash](docs/boot-splash.md) - Dmon Awakening install, preview, uninstall
 - [Configuration](docs/configuration.md) - files, XDG paths, schema
 - [Architecture](docs/architecture.md)

@@ -8,17 +8,16 @@
   "margin-right": 10,
   "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage"],
   "modules-center": ["custom/window"],
-  "modules-right": ["tray", "group/connectivity", "group/system", "clock", "custom/power"],
+  "modules-right": ["tray", "group/connectivity", "group/system", "group/session"],
 
-  // Dmon Panel system button: the monogram opens Dmon Launch (left click)
-  // and the power menu (right click). Rendered from the SVG master, so it
-  // stays crisp at any output scale.
+  // A native GTK image button, refreshed only when the hub opens or closes.
   "image#dmon": {
-    "path": "/home/ravi/.local/share/dmon/assets/brand/svg/dmon-mark-small.svg",
+    "multiple": true,
+    "exec": "python3 \"${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/hub-button.py\"",
     "size": 18,
-    "on-click": "wofi --show drun",
+    "signal": 17,
     "on-click-right": "$HOME/.config/sway/waybar/scripts/popup.sh power",
-    "tooltip": false
+    "tooltip": true
   },
 
   "group/ai-usage": {
@@ -64,6 +63,11 @@
   "group/system": {
     "orientation": "horizontal",
     "modules": ["cpu", "memory", "custom/gpu", "power-profiles-daemon", "battery"]
+  },
+
+  "group/session": {
+    "orientation": "horizontal",
+    "modules": ["clock", "custom/power"]
   },
 
   "sway/workspaces": {
@@ -155,7 +159,8 @@
   "custom/gpu": {
     "exec": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py",
     "return-type": "json",
-    "interval": 15,
+    "interval": 3,
+    "on-click": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py --toggle",
     "tooltip": true
   },
 
@@ -197,10 +202,10 @@
       "on-scroll": 1,
       "format": {
         "months": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'><b>{}</b></span>",
-        "weekdays": "<span color='#55555a'><b>{}</b></span>",
-        "weeks": "<span color='#3e3e42'>{:%V}</span>",
-        "days": "<span color='#a8a8ad'>{}</span>",
-        "today": "<span color='#ffffff'><b><u>{}</u></b></span>"
+        "weekdays": "<b>{}</b>",
+        "weeks": "<span fgalpha='80%'>{:%V}</span>",
+        "days": "{}",
+        "today": "<b><u>{}</u></b>"
       }
     },
     "actions": {
@@ -211,7 +216,7 @@
   "custom/power": {
     "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰐥</span>",
     "tooltip": true,
-    "tooltip-format": "Power menu · Lock, Logout, Sleep, Reboot, Shutdown",
+    "tooltip-format": "Dmon Power · Lock, Sleep, Logout, Reboot, Shutdown",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh power",
     "on-click-right": "$HOME/.config/sway/lock.sh"
   }

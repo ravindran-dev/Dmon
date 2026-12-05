@@ -4,12 +4,12 @@
 # Open already -> close it (toggle). Otherwise wake the warm (pre-imported)
 # popup through its FIFO - no Python/GTK start-up on the click path. If no warm
 # popup is listening (first boot, just updated), fall back to a cold launch.
-W="$HOME/.config/sway/waybar"
+W="${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar"
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 name="$1"; shift
 case "$name" in
-  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed) script="$W/$name-popup/${name}_popup.py" ;;
-  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed [args]" >&2; exit 2 ;;
+  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub) script="$W/$name-popup/${name}_popup.py" ;;
+  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub [args]" >&2; exit 2 ;;
 esac
 
 pid="$(cat "$R/$name-popup.pid" 2>/dev/null)"

@@ -1,34 +1,5 @@
-@import url("dmon-colors.css");
-/* Dmon Notify centre: current window + media island + notification history. */
-window.wifi-popup {
-  background: transparent;
-}
-
-box.wifi-popup-panel {
-  background-color: @bg1;
-  border-radius: 14px;
-  border: 1px solid @border;
-  box-shadow:
-    inset 0 1px alpha(@overlay, 0.08),
-    0 10px 28px alpha(@shadow, 0.45);
-}
-
-.wifi-popup * {
-  font-family: "JetBrainsMono Nerd Font", monospace;
-  font-size: 13px;
-  color: @fg;
-}
-
-.wifi-popup list,
-.wifi-popup row,
-.wifi-popup scrolledwindow,
-.wifi-popup viewport,
-.wifi-popup undershoot,
-.wifi-popup overshoot {
-  background-color: transparent;
-  background-image: none;
-  border: none;
-}
+@import url("../popup.css");
+/* Dmon Notify */
 
 .notif-panel {
   min-width: 380px;
@@ -39,8 +10,8 @@ box.wifi-popup-panel {
   margin: 12px 12px 8px 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background-color: alpha(@overlay, 0.04);
-  border: 1px solid alpha(@overlay, 0.06);
+  background-color: @surface;
+  border: 1px solid @border;
 }
 label.win-kicker {
   font-size: 10px;
@@ -94,10 +65,14 @@ button.notif-icon-btn:hover label {
   color: @fg;
 }
 button.notif-icon-btn.active {
-  background-color: alpha(@overlay, 0.12);
+  background-color: alpha(@overlay, 0.10);
+  background-image: linear-gradient(@accent, @accent);
+  background-size: 12px 2px;
+  background-position: 50% 88%;
+  background-repeat: no-repeat;
 }
 button.notif-icon-btn.active label {
-  color: @accent;
+  color: @fg;
 }
 
 .notif-sep {
@@ -297,17 +272,23 @@ button.media-ctrl-btn {
   min-width: 26px;
   min-height: 26px;
   padding: 0;
-  border-radius: 999px;
-  border: 1px solid alpha(@overlay, 0.08);
+  border-radius: 8px;
+  border: none;
   background-image: none;
   box-shadow: none;
-  background-color: alpha(@overlay, 0.05);
-  transition: background-color 150ms ease, border-color 150ms ease;
+  background-color: transparent;
+  transition: background-color 150ms ease, color 150ms ease;
 }
-button.media-ctrl-btn label { font-size: 12.5px; color: @fg; }
-button.media-ctrl-btn:hover { background-color: alpha(@overlay, 0.14); border-color: alpha(@overlay, 0.18); }
+button.media-ctrl-btn label { font-size: 12.5px; color: @fg2; }
+button.media-ctrl-btn:hover { background-color: alpha(@overlay, 0.06); }
 button.media-ctrl-btn:hover label { color: @fg; }
-button.media-ctrl-btn.media-play-btn { background-color: alpha(@overlay, 0.14); border-color: alpha(@overlay, 0.18); }
+button.media-ctrl-btn.media-play-btn {
+  background-color: alpha(@overlay, 0.10);
+  background-image: linear-gradient(@accent, @accent);
+  background-size: 12px 2px;
+  background-position: 50% 88%;
+  background-repeat: no-repeat;
+}
 button.media-ctrl-btn.media-play-btn label { color: @fg; }
 button.media-ctrl-btn:disabled { opacity: 0.35; }
 

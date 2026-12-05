@@ -25,3 +25,48 @@ motion = "full"     # full | reduced | off
 `dmon config set` validates before writing; an invalid file is reported with
 the parse error, never silently replaced. Add a theme by copying a JSON file
 in `branding/themes/` (all 20 colour tokens are required; the tests enforce it).
+
+## NVIDIA GPU power on hybrid laptops
+
+Install the dedicated NVIDIA helper once from the repository.
+
+```bash
+sudo bash nvidia/install-gpu-control.sh
+```
+
+The installer backs up affected system files under `/var/lib/dmon/`. It gives
+active local sessions access to a helper which changes only the runtime power
+policy on a PCI display function bound to the NVIDIA driver. On systems that
+already run `graphite-powerd`, the installer also enables HDA controller idle
+sleep across power profiles so HDMI audio can release the GPU. This applies to
+all devices using `snd_hda_intel` and can add a brief delay when sound resumes.
+
+Click the GPU icon to switch between these modes. The separate power-profile
+control still manages the system profile.
+
+Run `dmon gpu sleep` to enable automatic sleep and wait for the NVIDIA driver to
+report that the card is suspended. The command releases the LocalMind image
+service if it has the GPU open and its queue is empty. LocalMind starts that
+service on the next image request. `dmon gpu status` reads the kernel state
+without waking the GPU. `dmon gpu wake` selects Always awake.
+
+- **Always awake** wakes the GPU through Linux runtime power management and
+  holds it awake. The bar shows utilization and temperature from `nvidia-smi`
+  every three seconds while the driver reports that the GPU is active.
+- **Automatic sleep** lets the kernel suspend the GPU when idle. The bar shows
+  the actual runtime state and stops all NVIDIA telemetry in this mode. GPU
+  applications, monitoring utilities, or a display driven by NVIDIA can keep
+  it active. Use `nvidia-offload <command>` to wake the GPU for an individual
+  application while leaving automatic sleep enabled.
+
+Check the policy and actual state without waking the GPU. The PCI address
+below is the address on the Intel/NVIDIA reference laptop.
+
+```bash
+cat /sys/bus/pci/devices/0000:01:00.0/power/{control,runtime_status}
+```
+
+To roll back the installation, first select Automatic sleep, then restore the
+backed-up files and remove files that were new in that installation. Reload
+systemd and restart `graphite-powerd.service` if its files changed. The
+installer prints the exact backup directory.

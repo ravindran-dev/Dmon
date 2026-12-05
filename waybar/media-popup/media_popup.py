@@ -17,22 +17,9 @@ sys.path.insert(0, SCRIPTS)
 RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 LOCK_PATH = f"{RUN}/media-popup.lock"
 PID_PATH = f"{RUN}/media-popup.pid"
-OTHER_PIDS = [
-    f"{RUN}/{n}-popup.pid"
-    for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper", "notifications", "ai-usage")
-]
 CSS_PATH = os.path.join(HERE, "styles.css")
 BAR_HEIGHT = 34 + 8 + 6
-GAP = 1460
-
-
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
+GAP = 10
 
 
 def main():
@@ -136,23 +123,16 @@ def main():
             self.on_closed()
             return False
 
-    existing = _pid_of(PID_PATH)
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
-    for p in OTHER_PIDS:
-        other = _pid_of(p)
-        if other:
-            os.kill(other, signal.SIGUSR1)
 
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
-
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
 
     def quit_app():
         try:
@@ -163,7 +143,7 @@ def main():
 
     win = MediaPopup(quit_app)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, lambda: (win.close_popup(), GLib.SOURCE_REMOVE)[1])
-    win.show_animated()
+    warm.present(win, PID_PATH)
     Gtk.main()
 
 

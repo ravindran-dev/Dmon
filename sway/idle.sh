@@ -7,7 +7,7 @@ L=/home/ravi/.config/sway/lock.sh
 B=/home/ravi/.config/sway/brightness.sh
 exec swayidle -w \
   timeout 270 "$B dim" resume "$B undim" \
-  timeout 300 '/home/ravi/.config/sway/lock.sh; swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
+  timeout 300 '/home/ravi/.config/sway/lock.sh && swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
   timeout 30 '(pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null) && swaymsg "output * power off"' \
      resume 'swaymsg "output * power on"' \
   before-sleep "/home/ravi/.config/sway/before-sleep.sh" \

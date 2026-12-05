@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GRAPHITE calendar popup - opened by the waybar clock (replaces the old
+"""Dmon calendar popup - opened by the Waybar clock (replaces the old
 `kitty -e cal -3` window). Same architecture as the Wi-Fi/Bluetooth/Volume
 popups: full-screen layer-shell click catcher, PID-file toggle (a second
 click closes it), only one waybar popup open at a time.
@@ -24,24 +24,14 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 
 import animations
 
-RUN = "/run/user/{}".format(os.getuid())
+RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 LOCK_PATH = f"{RUN}/calendar-popup.lock"
 PID_PATH = f"{RUN}/calendar-popup.pid"
-OTHER_PIDS = [f"{RUN}/{n}-popup.pid" for n in ("wifi", "bluetooth", "volume", "hotspot", "openwhispr")]
 CSS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "styles.css")
 
 BAR_HEIGHT = 34 + 8 + 6   # waybar height + margin-top + gap (same as other popups)
-GAP = 10                  # clock is the right-most module; align with bar edge
+GAP = 10                  # fallback edge inset when the bar anchor is unavailable
 FIRST_WEEKDAY = calendar.MONDAY
-
-
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
 
 
 def _label(text, *classes, xalign=0.5):
@@ -228,22 +218,16 @@ class CalendarPopup(Gtk.Window):
 
 
 def main():
-    existing = _pid_of(PID_PATH)
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
-    for p in OTHER_PIDS:
-        other = _pid_of(p)
-        if other:
-            os.kill(other, signal.SIGUSR1)
 
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
 
     def quit_app():
         # hard exit, same reason as the other popups (Gtk.main can hang on teardown)
@@ -256,7 +240,7 @@ def main():
     popup = CalendarPopup(quit_app)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1,
                          lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1])
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
     Gtk.main()
 
 

@@ -1,8 +1,9 @@
 #!/bin/sh
-# Lid-close handler: record timestamp, flush external USB SSD buffers cleanly,
-# save brightness, lock the session, and turn off the panel while systemd-logind enters sleep.
-date +%s > "$XDG_RUNTIME_DIR/graphite-lid-close-ts"
-/home/ravi/.config/sway/brightness.sh save 2>/dev/null || true
-sync
-/home/ravi/.config/sway/lock.sh
+# Keep the panel dark after the compositor acknowledges the session lock.
+S="${XDG_CONFIG_HOME:-$HOME/.config}/sway"
+R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+date +%s > "$R/graphite-lid-close-ts"
+"$S/lock.sh" || exit 1
+"$S/brightness.sh" save 2>/dev/null || true
 swaymsg 'output * power off'
+sync

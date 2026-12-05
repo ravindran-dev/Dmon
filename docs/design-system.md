@@ -49,8 +49,15 @@ Contrast (WCAG 2.1, checked by `tests/test_dmon.py`): `fg` and `fg2` ≥ 4.5:1 o
 ## Spacing, radius, elevation
 4 px grid (paddings 4/8/12/16). Radius: bar and launcher 14, capsules and
 popup cards 10-12, notifications 12, windows 8 (swayfx). Elevation comes from a
-1 px `overlay` hairline plus a soft shadow; blur only on swayfx and
+1 px `border` hairline plus a soft shadow; blur only on swayfx and
 desaturated (`blur_saturation 0`).
+
+Waybar's right side uses shared `surface` capsules for connectivity, system
+status, and clock and power. Each control uses `elevated` on hover. The
+Power menu uses the same tokens for its tiles. Popup frames share
+`waybar/popup.css`. The panel
+monogram preserves the small SVG master's geometry and uses the active
+`fg` and `accent` tokens.
 
 ## Motion: Dmon Flow
 | Interaction | Duration |
@@ -65,6 +72,15 @@ desaturated (`blur_saturation 0`).
 `animation_duration_ms` live (0 for reduced/off). The boot splash has its own
 static variant (`dmon boot install --static`) because Plymouth cannot read
 user settings.
+
+Dmon's Waybar popups choose an output and calculate their position before
+becoming visible. SwayFX supplies the bar's current dimensions through IPC.
+On standard Sway, the default bar spacing supplies the fallback. Anchored
+popups open with a short fade and a rise of up to 6 logical pixels. Reduced
+motion and GTK's disabled animations setting show the final position immediately.
+The bar stays clickable while a popup is open. Selecting another module
+closes the previous popup before the next one appears. Network Speed opens
+under the Network control and starts only on demand.
 
 ## Logo
 Source of truth: `branding/logo.py` (geometry traced from the reference art

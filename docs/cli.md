@@ -18,6 +18,7 @@
 | `dmon restore [archive] [--dry-run] [--yes]` | list backups or restore one; refuses archives with paths dmon didn't create; backs up current state first |
 | `dmon logs [session\|lock] [-n N] [--list]` | tail logs |
 | `dmon lock` | lock now (Dmon Lock) |
+| `dmon gpu [status\|sleep\|wake]` | report or change NVIDIA runtime power and verify the resulting state |
 | `dmon fetch` | fastfetch with the Dmon logo (your own fastfetch config is untouched) |
 | `dmon completion bash\|zsh\|fish` | print completions (also installed by `install-dmon.sh`) |
 

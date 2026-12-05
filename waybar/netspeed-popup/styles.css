@@ -1,24 +1,5 @@
-@import url("dmon-colors.css");
-/* GRAPHITE Speedometer Popup — GTK3 Layer-Shell panel */
-
-window.wifi-popup {
-  background: transparent;
-}
-
-box.wifi-popup-panel {
-  background-color: @bg1;
-  border-radius: 16px;
-  border: 1px solid @border;
-  box-shadow:
-    inset 0 1px alpha(@overlay, 0.08),
-    0 16px 40px alpha(@shadow, 0.60);
-}
-
-.wifi-popup * {
-  font-family: "JetBrainsMono Nerd Font", monospace;
-  font-size: 12.5px;
-  color: @fg;
-}
+@import url("../popup.css");
+/* Dmon Network Speed */
 
 box.netspeed-panel {
   min-width: 492px;
@@ -71,35 +52,40 @@ button.ns-action-btn {
 button.ns-mode-btn {
   background-color: transparent;
   border: none;
-  border-radius: 7px;
+  border-radius: 8px;
   padding: 4px 10px;
   font-size: 11.5px;
   font-weight: 600;
-  color: @fg2;
+  color: @fg3;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 button.ns-mode-btn:hover {
+  background-color: alpha(@overlay, 0.06);
   color: @fg;
 }
 
 button.ns-mode-btn.active {
-  background-color: alpha(@accent, 0.14);
-  color: @accent;
+  background-color: alpha(@overlay, 0.10);
+  background-image: linear-gradient(@accent, @accent);
+  background-size: 12px 2px;
+  background-position: 50% 88%;
+  background-repeat: no-repeat;
+  color: @fg;
 }
 
 button.ns-icon-btn {
-  background-color: alpha(@overlay, 0.04);
-  border: 1px solid alpha(@overlay, 0.07);
+  background-color: transparent;
+  border: none;
   border-radius: 8px;
   padding: 4px 9px;
   font-size: 12px;
-  color: @fg2;
+  color: @fg3;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 button.ns-icon-btn:hover {
-  background-color: alpha(@overlay, 0.10);
+  background-color: alpha(@overlay, 0.06);
   color: @fg;
 }
 

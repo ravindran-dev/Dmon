@@ -9,11 +9,8 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 import config
 import animations
 
-BAR_HEIGHT = 34 + 8 + 6  # waybar height + its margin-top + a small macOS-like gap
-# Same fixed-anchor reasoning as wifi-popup/ui.py - see there for why this
-# can't track the actual clicked button on Wayland, and why 300 specifically
-# (measured position of the Network+Bluetooth cluster in the bar).
-GAP = 300
+BAR_HEIGHT = 48  # fallback when the compositor does not report the bar extent
+GAP = 10         # fallback edge inset when the module anchor is unavailable
 
 
 def _row(children, css_class="wifi-row"):

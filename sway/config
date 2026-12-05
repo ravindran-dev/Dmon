@@ -112,7 +112,8 @@ exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper not
 bindsym $mod+Return exec $term
 
 ### APP LAUNCHER (Dmon Launch)
-bindsym $mod+space exec $menu
+bindsym --release --no-repeat Super_L exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
+bindsym $mod+space exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
 bindsym $mod+d exec $menu
 
 ### CLOSE WINDOW
@@ -131,7 +132,7 @@ bindsym $mod+p exec $HOME/.config/sway/waybar/scripts/popup.sh power
 
 ### LID SWITCH
 # Flush external USB SSD and turn off display on lid close while logind
-# enters sleep; on lid open, wake panel cleanly and lock if closed >= 5 min.
+# enters sleep. On lid open, confirm the lock before turning on the panel.
 bindswitch --reload lid:on exec /home/ravi/.config/sway/lid-close.sh
 bindswitch --reload lid:off exec /home/ravi/.config/sway/lid-open.sh
 

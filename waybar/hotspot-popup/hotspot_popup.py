@@ -40,15 +40,14 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 import animations
 import hotspot_ctl as ctl
 
-RUN = "/run/user/{}".format(os.getuid())
+RUN = warm.RUN
 LOCK_PATH = f"{RUN}/hotspot-popup.lock"
 PID_PATH = f"{RUN}/hotspot-popup.pid"
-OTHER_PIDS = [f"{RUN}/{n}-popup.pid" for n in ("wifi", "bluetooth", "volume", "calendar", "openwhispr")]
 CSS_PATH = os.path.join(HERE, "styles.css")
 BACKEND = os.path.join(os.path.dirname(HERE), "scripts", "hotspot.py")
 
 BAR_HEIGHT = 34 + 8 + 6
-GAP = 327            # keyboard/fallback right margin: centres the panel under the module
+GAP = 10             # fallback edge inset
 WIDTH = 340          # fixed: content truncates/wraps, the panel never resizes
 REFRESH_S = 3
 
@@ -966,15 +965,6 @@ class HotspotPopup(Gtk.Window):
         self.on_closed()
 
 
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
-
-
 def cli_toggle():
     """Bar right-click: toggle without the panel - unless starting would cut
     this laptop's Wi-Fi, then open the panel so the user sees the warning."""
@@ -1033,14 +1023,10 @@ def main():
         except Exception as e:  # noqa: BLE001
             hs.notify(str(e))
             sys.exit(1)
-    existing = _pid_of(PID_PATH)
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
-    for p in OTHER_PIDS:
-        other = _pid_of(p)
-        if other:
-            os.kill(other, signal.SIGUSR1)
     __import__("threading").Thread(target=subprocess.run, args=(["pkill", "-x", "rofi"],),  # async, reaped
                                    kwargs={"capture_output": True}, daemon=True).start()
 
@@ -1049,8 +1035,6 @@ def main():
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
 
     def quit_app():
         try:
@@ -1069,7 +1053,7 @@ def main():
             GLib.idle_add(lambda: (popup._start(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1,
                          lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1])
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
     Gtk.main()
 
 

@@ -18,30 +18,11 @@ import network
 import warm
 import ui
 
-LOCK_PATH = "/run/user/{}/wifi-popup.lock".format(os.getuid())
-PID_PATH = "/run/user/{}/wifi-popup.pid".format(os.getuid())
+LOCK_PATH = os.path.join(warm.RUN, "wifi-popup.lock")
+PID_PATH = os.path.join(warm.RUN, "wifi-popup.pid")
 
 
-def _already_running_pid():
-    """Returns the running instance's PID if one holds the lock, else None."""
-    try:
-        with open(PID_PATH) as f:
-            pid = int(f.read().strip())
-        os.kill(pid, 0)  # raises if not running
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
-
-
-BLUETOOTH_PID_PATH = "/run/user/{}/bluetooth-popup.pid".format(os.getuid())
-VOLUME_PID_PATH = "/run/user/{}/volume-popup.pid".format(os.getuid())
-
-
-def _close_other_waybar_popups():
-    # Without this, opening the Wi-Fi popup while the Bluetooth or Volume
-    # one (or any other waybar popup) is open leaves both stacked in the
-    # same corner - confirmed live, not hypothetical. Each popup script
-    # closes the others on open so only one is ever visible at a time.
+def _close_wofi_prompt():
     try:
         # timeout=: confirmed live on this system that `pkill -f <pattern>`
         # can take far longer than expected to return (isolated the exact
@@ -58,25 +39,17 @@ def _close_other_waybar_popups():
             kwargs={"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}).start()
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
-    for pid_path in (BLUETOOTH_PID_PATH, VOLUME_PID_PATH, "/run/user/{}/calendar-popup.pid".format(os.getuid()), "/run/user/{}/hotspot-popup.pid".format(os.getuid()), "/run/user/{}/openwhispr-popup.pid".format(os.getuid())):
-        try:
-            with open(pid_path) as f:
-                other_pid = int(f.read().strip())
-            os.kill(other_pid, 0)
-            os.kill(other_pid, signal.SIGUSR1)
-        except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-            pass
 
 
 def main():
-    existing = _already_running_pid()
+    existing = warm.active_pid(PID_PATH)
     if existing:
         # Second click: ask the running instance to close itself and exit -
         # matches the old wofi script's "invoke again to dismiss" behavior.
         os.kill(existing, signal.SIGUSR1)
         return
 
-    _close_other_waybar_popups()
+    _close_wofi_prompt()
 
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
     try:
@@ -84,8 +57,6 @@ def main():
     except OSError:
         return  # another instance won the race
 
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
 
     net = network.Network()
 
@@ -120,7 +91,7 @@ def main():
     # whose window was gone but whose process never exited). unix_signal_add
     # registers it as a GLib main-loop source, so it fires immediately.
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, _on_sigusr1)
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
 
     Gtk.main()
 

@@ -1,0 +1,51 @@
+#!/usr/bin/python3 -I
+"""Set only the runtime power policy of a bound NVIDIA display function."""
+import fcntl
+import os
+import re
+import sys
+from pathlib import Path
+
+PCI = Path("/sys/bus/pci/devices")
+LOCK_DIR = Path("/run/dmon-gpu-control")
+
+
+def set_policy(address, action):
+    if not re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", address):
+        raise ValueError("Invalid PCI address.")
+    device = PCI / address
+    if ((device / "vendor").read_text().strip() != "0x10de"
+            or not (device / "class").read_text().startswith("0x03")
+            or (device / "driver").resolve().name != "nvidia"):
+        raise ValueError("The PCI device must be a display controller bound to the NVIDIA driver.")
+    control = device / "power/control"
+    current = control.read_text().strip()
+    if current not in ("on", "auto"):
+        raise ValueError("The GPU does not expose a supported runtime power policy.")
+    target = ("auto" if current == "on" else "on") if action == "toggle" else action
+    control.write_text(target)
+    if control.read_text().strip() != target:
+        raise OSError("The driver did not retain the requested power policy.")
+    return target
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[2] not in ("toggle", "on", "auto"):
+        print("usage: dmon-gpu-control PCI_ADDRESS toggle|on|auto", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("Administrator permission is required.", file=sys.stderr)
+        return 1
+    try:
+        LOCK_DIR.mkdir(mode=0o700, exist_ok=True)
+        with (LOCK_DIR / "control.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            print(set_policy(sys.argv[1], sys.argv[2]))
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

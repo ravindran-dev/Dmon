@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GRAPHITE power popup - opened by the waybar power module.
+"""Dmon Power popup opened by the Waybar power module.
 
 Same architecture as the Wi-Fi/Bluetooth/Volume/Calendar popups:
 full-screen layer-shell click catcher, PID-file toggle (a second click
@@ -25,13 +25,9 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 
 import animations
 
-RUN = f"/run/user/{os.getuid()}"
+RUN = warm.RUN
 LOCK_PATH = f"{RUN}/power-popup.lock"
 PID_PATH = f"{RUN}/power-popup.pid"
-OTHER_PIDS = [
-    f"{RUN}/{n}-popup.pid"
-    for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper", "notifications", "media", "openwhispr")
-]
 CSS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "styles.css")
 
 BAR_HEIGHT = 34 + 8 + 6   # waybar height (34) + margin-top (8) + gap (6)
@@ -86,15 +82,6 @@ BOTTOM_ACTIONS = [
 ]
 
 
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
-
-
 def _uptime_str():
     try:
         secs = int(float(open("/proc/uptime").read().split()[0]))
@@ -147,7 +134,8 @@ class PowerPopup(Gtk.Window):
             GtkLayerShell.Edge.LEFT,
         ):
             GtkLayerShell.set_anchor(self, edge, True)
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        # Give shortcuts and Escape focus as soon as the menu opens.
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
 
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("button-press-event", self._on_outside_click)
@@ -246,9 +234,7 @@ class PowerPopup(Gtk.Window):
         )
 
     def show_animated(self):
-        animations._ensure_transparent(self, self._root)
-        self.show_all()
-        animations.fade_slide_in(self, self._root, BAR_HEIGHT)
+        animations.show_at_button(self, self._root, BAR_HEIGHT, GAP)
 
     def _run_action(self, action):
         cmd = action["cmd"]
@@ -318,22 +304,16 @@ class PowerPopup(Gtk.Window):
 
 
 def main():
-    existing = _pid_of(PID_PATH)
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
-    for p in OTHER_PIDS:
-        other = _pid_of(p)
-        if other:
-            os.kill(other, signal.SIGUSR1)
 
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
 
     def quit_app():
         try:
@@ -348,7 +328,7 @@ def main():
         signal.SIGUSR1,
         lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1],
     )
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
     Gtk.main()
 
 

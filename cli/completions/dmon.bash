@@ -4,7 +4,7 @@ _dmon() {
   COMPREPLY=()
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
-  cmds="init status doctor reload theme motion config wallpaper boot backup restore logs lock fetch completion"
+  cmds="init status doctor reload theme motion config wallpaper boot backup restore logs lock gpu fetch completion"
   if [[ $COMP_CWORD -eq 1 ]]; then
     COMPREPLY=($(compgen -W "$cmds --help --version" -- "$cur")); return
   fi
@@ -16,6 +16,7 @@ _dmon() {
     config)
       if [[ $COMP_CWORD -eq 2 ]]; then COMPREPLY=($(compgen -W "show path get set reset" -- "$cur"))
       else COMPREPLY=($(compgen -W "appearance.theme appearance.motion" -- "$cur")); fi ;;
+    gpu) COMPREPLY=($(compgen -W "status sleep wake" -- "$cur")) ;;
     wallpaper) COMPREPLY=($(compgen -W "list set pick" -- "$cur")) ;;
     boot) COMPREPLY=($(compgen -W "status install uninstall preview --static --fast --dry-run --run --json" -- "$cur")) ;;
     logs) COMPREPLY=($(compgen -W "session lock --list --lines" -- "$cur")) ;;

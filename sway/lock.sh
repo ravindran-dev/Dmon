@@ -1,31 +1,61 @@
 #!/bin/sh
-# GRAPHITE lock: hyprlock (clock, date, battery, network, circular password
-# ring - ~/.config/sway/graphite/hyprlock.conf). If hyprlock is missing or
-# crashes, swaylock (same grey ring) takes over so the session is never left
-# without a working locker. Returns once the screen is confirmed locked, so
-# swayidle -w (before-sleep) and lid-close.sh don't block until unlock and
-# don't let the machine sleep unlocked.
+# Dmon Lock. Return after the compositor confirms a secure session lock.
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+state="$R/graphite-lock-${WAYLAND_DISPLAY##*/}"
 log="$R/graphite-lock.log"
-exec 9>"$R/graphite-lock.lock"
-# a second caller waits here until the first one has the screen locked
-flock -w 5 9 || exit 1
-pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null && exit 0
-(umask 077; : > "$log")
-(
-  # 9>&- : only this script holds the lock, never the long-running locker
-  if command -v hyprlock >/dev/null; then
-    hyprlock -c "$HOME/.config/sway/graphite/hyprlock.conf" >"$log" 2>&1 9>&- && exit 0
-  fi
-  # -f returns once locked
-  swaylock -f -C "$HOME/.config/swaylock/config" 9>&- && echo onLockLocked >>"$log"
-) >/dev/null 2>&1 9>&- &
-# hyprlock prints onLockLocked when the compositor confirms the lock
+umask 077
+exec 9>"$state.lock"
+flock -w 4 9 || exit 1
+
+locker_alive() {
+  read -r pid backend 2>/dev/null < "$state.pid" || return 1
+  case "$backend" in hyprlock|swaylock) ;; *) return 1 ;; esac
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$backend" ]
+}
+
+lock_ready() {
+  locker_alive || return 1
+  case "$backend" in
+    hyprlock) grep -q 'onLockLocked called' "$log" ;;
+    swaylock) [ -s "$state.ready" ] ;;
+  esac
+}
+
+if ! locker_alive; then
+  : > "$log"
+  : > "$state.ready"
+  (
+    # A temporary compositor binding consumes wake-up Space before a locker
+    # can append it to the password. Remove it as soon as the locker exits so
+    # Space remains an ordinary key throughout the rest of the session.
+    swaymsg 'unbindsym --locked space' >/dev/null 2>&1 || :
+    swaymsg 'bindsym --locked space nop' >/dev/null 2>&1 || :
+    trap 'swaymsg "unbindsym --locked space" >/dev/null 2>&1 || :' EXIT
+
+    if command -v hyprlock >/dev/null; then
+      hyprlock --grace 0 --immediate-render --no-fade-in \
+        -c "$config/sway/graphite/hyprlock.conf" >>"$log" 2>&1 &
+      child=$!
+      printf '%s hyprlock\n' "$child" > "$state.pid"
+      wait "$child" && exit 0
+      # A crash after locking is handled by the compositor's session lock.
+      grep -q 'onLockLocked called' "$log" && exit 1
+    fi
+    swaylock --ready-fd 3 -C "$config/swaylock/config" \
+      3>"$state.ready" >>"$log" 2>&1 &
+    child=$!
+    printf '%s swaylock\n' "$child" > "$state.pid"
+    wait "$child"
+  ) >/dev/null 2>&1 9>&- &
+fi
+
 n=0
-while [ "$n" -lt 80 ]; do
-  grep -q onLockLocked "$log" 2>/dev/null && exit 0
+while [ "$n" -lt 75 ]; do
+  lock_ready && exit 0
   sleep 0.05
   n=$((n + 1))
 done
-echo "lock.sh: no lock confirmation within 4 s" >&2
+printf '%s\n' 'Dmon Lock: the compositor did not confirm the session lock.' >&2
 exit 1

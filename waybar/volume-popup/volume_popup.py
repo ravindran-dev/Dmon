@@ -19,27 +19,11 @@ from gi.repository import Gtk, GLib
 import audio
 import ui
 
-LOCK_PATH = "/run/user/{}/volume-popup.lock".format(os.getuid())
-PID_PATH = "/run/user/{}/volume-popup.pid".format(os.getuid())
-WIFI_PID_PATH = "/run/user/{}/wifi-popup.pid".format(os.getuid())
-BLUETOOTH_PID_PATH = "/run/user/{}/bluetooth-popup.pid".format(os.getuid())
+LOCK_PATH = os.path.join(warm.RUN, "volume-popup.lock")
+PID_PATH = os.path.join(warm.RUN, "volume-popup.pid")
 
 
-def _already_running_pid():
-    try:
-        with open(PID_PATH) as f:
-            pid = int(f.read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
-
-
-def _close_other_waybar_popups():
-    # Mirrors wifi_popup.py/bluetooth_popup.py's own version of this -
-    # without it, opening this popup while Wi-Fi or Bluetooth is open
-    # leaves multiple stacked in the same corner (confirmed live when this
-    # was first built for those two).
+def _close_wofi_prompt():
     try:
         # timeout=: see the matching comment in wifi_popup.py - `pkill -f`
         # confirmed live to sometimes take far longer than expected to
@@ -51,23 +35,15 @@ def _close_other_waybar_popups():
             kwargs={"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}).start()
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
-    for pid_path in (WIFI_PID_PATH, BLUETOOTH_PID_PATH, "/run/user/{}/calendar-popup.pid".format(os.getuid()), "/run/user/{}/hotspot-popup.pid".format(os.getuid()), "/run/user/{}/openwhispr-popup.pid".format(os.getuid())):
-        try:
-            with open(pid_path) as f:
-                other_pid = int(f.read().strip())
-            os.kill(other_pid, 0)
-            os.kill(other_pid, signal.SIGUSR1)
-        except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-            pass
 
 
 def main():
-    existing = _already_running_pid()
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
 
-    _close_other_waybar_popups()
+    _close_wofi_prompt()
 
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
     try:
@@ -75,8 +51,6 @@ def main():
     except OSError:
         return
 
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
 
     aud = audio.Audio()
 
@@ -106,7 +80,7 @@ def main():
     # NOT signal.signal(): see wifi_popup.py for why (Gtk.main() blocks in
     # C; a plain Python signal handler would sit pending indefinitely).
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, _on_sigusr1)
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
 
     Gtk.main()
 

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs before system sleep: save brightness, flush external SSD buffers, and lock.
-/home/ravi/.config/sway/brightness.sh save 2>/dev/null || true
+# Secure the session before any potentially slow disk or brightness operation.
+S="${XDG_CONFIG_HOME:-$HOME/.config}/sway"
+"$S/lock.sh" || exit 1
+"$S/brightness.sh" save 2>/dev/null || true
 sync
-exec "$HOME/.config/sway/lock.sh"

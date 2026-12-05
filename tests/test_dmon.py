@@ -10,11 +10,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 REPO = Path(__file__).resolve().parent.parent
 CLI = REPO / "cli" / "dmon"
@@ -99,6 +102,9 @@ class Rendering(unittest.TestCase):
             tok = json.loads((e.cfg / "dmon/theme/tokens.json").read_text())
             self.assertEqual(tok["id"], t)
             self.assertEqual(len(tok["ansi"]), 16)
+            mark = (e.cfg / "dmon/theme/panel-mark.svg").read_text()
+            self.assertEqual(set(re.findall(r'fill="(#[0-9A-F]+)"', mark)),
+                             {tok["colors"]["fg"], tok["colors"]["accent"]})
 
     def test_gtk_css_parses_with_every_stylesheet(self):
         try:
@@ -108,18 +114,23 @@ class Rendering(unittest.TestCase):
         except (ImportError, ValueError):
             self.skipTest("GTK3 bindings not available")
         e = Env()
-        e.run("theme", "set", "frost", "--no-reload")
-        colors = e.cfg / "dmon/theme/colors.css"
-        sheets = [p for p in REPO.rglob("*.css") if "dmon-colors.css" in p.read_text() and "templates" not in p.parts]
-        self.assertGreater(len(sheets), 10)
+        installed_bar = e.cfg / "sway/waybar"
+        shutil.copytree(REPO / "waybar", installed_bar, ignore=shutil.ignore_patterns("__pycache__"))
+        sheets = [installed_bar / "style.css", installed_bar / "popup.css",
+                  *sorted(installed_bar.glob("*-popup/styles.css"))]
+        for sheet in (REPO / "ai-usage").rglob("*.css"):
+            if "dmon-colors.css" in sheet.read_text():
+                dest = e.data / "ai-usage" / sheet.relative_to(REPO / "ai-usage")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(sheet, dest)
+                sheets.append(dest)
         errors = []
-        with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "dmon-colors.css").symlink_to(colors)
+        for theme in THEMES:
+            e.run("theme", "set", theme, "--no-reload")
             for sheet in sheets:
-                (Path(d) / "s.css").write_text(sheet.read_text())
                 prov = Gtk.CssProvider()
-                prov.connect("parsing-error", lambda p, sec, err, s=sheet: errors.append(f"{s}: {err.message}"))
-                prov.load_from_path(str(Path(d) / "s.css"))
+                prov.connect("parsing-error", lambda _p, _sec, err: errors.append(f"{theme}: {sheet}: {err.message}"))
+                prov.load_from_path(str(sheet))
         self.assertEqual(errors, [])
 
     def test_no_hardcoded_hex_left_in_stylesheets(self):
@@ -220,6 +231,128 @@ class Cli(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
 
 
+class PopupPlacement(unittest.TestCase):
+    def test_popup_handoff_closes_old_window_before_publishing_new_pid(self):
+        present = runpy.run_path(str(REPO / "waybar/scripts/popup_warm.py"))["present"]
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / "calendar-popup.pid"
+            new = Path(directory) / "power-popup.pid"
+            old.write_text("100")
+
+            def close(_pid, _signal):
+                old.unlink()
+
+            def show():
+                self.assertFalse(old.exists())
+                self.assertEqual(new.read_text(), str(os.getpid()))
+
+            with patch.dict(present.__globals__, active_pid=lambda path: 100 if path.exists() else None):
+                with patch("os.kill", side_effect=close) as kill:
+                    present(Mock(show_animated=show), new)
+            kill.assert_called_once()
+
+    def test_right_edge_clamp_uses_logical_output_width(self):
+        try:
+            motion = runpy.run_path(str(REPO / "waybar/scripts/popup_motion.py"))
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        margin = motion["_margin_end"]
+        self.assertEqual(margin(1920, 1785, 412, 10), 10)
+        self.assertEqual(margin(1280, 1145, 412, 10), 10)
+        self.assertEqual(margin(1920, 1280, 400, 10), 440)
+        self.assertEqual(margin(320, 280, 400, 10), 0)
+
+    def test_clock_anchor_uses_live_bar_extent_without_probes(self):
+        try:
+            anchor = runpy.run_path(str(REPO / "waybar/scripts/bar_anchor.py"))
+        except (ImportError, ValueError) as error:
+            self.skipTest(str(error))
+        center = anchor["button_center_x"]
+        with patch.dict(center.__globals__, _text_width=lambda *_: 100):
+            with patch("subprocess.check_output") as probe:
+                wide = center("calendar", 1920, extent={"x": 10, "width": 1900})
+                scaled = center("calendar", 1280, extent={"x": 10, "width": 1260})
+            probe.assert_not_called()
+        self.assertEqual(1920 - wide, 1280 - scaled)
+        self.assertGreater(wide, 1600)
+        self.assertEqual(anchor["resolve_button_key"]("netspeed_popup.py"), "wifi")
+
+
+class GpuPanel(unittest.TestCase):
+    SCRIPT = REPO / "waybar/scripts/gpu-status.py"
+
+    def test_status_reads_gpu_and_audio_without_starting_processes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for address, pci_class, state in (("0000:01:00.0", "0x030000", "suspended"),
+                                              ("0000:01:00.1", "0x040300", "active")):
+                device = root / address
+                (device / "power").mkdir(parents=True)
+                (device / "vendor").write_text("0x10de")
+                (device / "class").write_text(pci_class)
+                (device / "power/runtime_status").write_text(state)
+                (device / "power/control").write_text("auto")
+                (device / "driver").symlink_to(root / "nvidia")
+            module = runpy.run_path(str(self.SCRIPT))
+            with patch.dict(module["nvidia_gpu"].__globals__, PCI=root), patch("subprocess.run") as run:
+                gpu = module["nvidia_gpu"]()
+                value, css_class, tooltip = module["status"](gpu)
+            self.assertEqual((value, css_class), ("sleep", "suspended"))
+            self.assertIn("HDMI audio · active", tooltip)
+            run.assert_not_called()
+
+    def test_click_targets_gpu_helper_and_selected_pci_device(self):
+        toggle = runpy.run_path(str(self.SCRIPT))["toggle_gpu"]
+        gpu = Path("/sys/bus/pci/devices/0000:01:00.0")
+        with tempfile.TemporaryDirectory() as directory:
+            helper = Path(directory) / "dmon-gpu-control"
+            helper.touch()
+            with patch.dict(toggle.__globals__, HELPER=helper), patch("subprocess.run") as run:
+                self.assertEqual(toggle(gpu), 0)
+            run.assert_called_once_with(
+                ["pkexec", "--disable-internal-agent", str(helper), gpu.name, "toggle"],
+                capture_output=True, text=True, timeout=15, check=True,
+            )
+
+    def test_telemetry_runs_only_when_explicitly_awake(self):
+        status = runpy.run_path(str(self.SCRIPT))["status"]
+        with tempfile.TemporaryDirectory() as directory:
+            gpu = Path(directory) / "0000:01:00.0"
+            power = gpu / "power"
+            power.mkdir(parents=True)
+            (power / "runtime_status").write_text("active")
+            (power / "control").write_text("auto")
+            with patch("subprocess.run") as run:
+                self.assertEqual(status(gpu)[:2], ("awake", "active"))
+                run.assert_not_called()
+                (power / "control").write_text("on")
+                run.return_value.stdout = "8, 47\n"
+                self.assertEqual(status(gpu)[:2], ("8% 47°C", "forced-on"))
+                self.assertIn(f"--id={gpu.name}", run.call_args.args[0])
+
+    def test_privileged_helper_toggles_only_valid_nvidia_display_function(self):
+        set_policy = runpy.run_path(str(REPO / "nvidia/dmon-gpu-control"))["set_policy"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gpu = root / "0000:01:00.0"
+            (gpu / "power").mkdir(parents=True)
+            control = gpu / "power/control"
+            control.write_text("auto")
+            (gpu / "vendor").write_text("0x10de")
+            (gpu / "class").write_text("0x030000")
+            (gpu / "driver").symlink_to(root / "nvidia")
+            with patch.dict(set_policy.__globals__, PCI=root):
+                self.assertEqual(set_policy(gpu.name, "toggle"), "on")
+                self.assertEqual(control.read_text(), "on")
+                self.assertEqual(set_policy(gpu.name, "toggle"), "auto")
+                self.assertEqual(control.read_text(), "auto")
+                (gpu / "class").write_text("0x040300")
+                with self.assertRaises(ValueError):
+                    set_policy(gpu.name, "on")
+                with self.assertRaises(ValueError):
+                    set_policy("../not-a-pci-device", "on")
+
+
 class BootSplash(unittest.TestCase):
     THEME = REPO / "boot/plymouth/dmon"
 
@@ -252,6 +385,17 @@ class BootSplash(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would run", r.stdout)
+
+    def test_shutdown_and_reboot_preview_dry_run_passes_mode(self):
+        env = Env()
+        for mode in ("shutdown", "reboot"):
+            r = env.run("boot", "preview", "--mode", mode)
+            self.assertIn(f"--preview={mode}", r.stdout)
+            r = subprocess.run(
+                ["bash", str(REPO / "boot/install-boot-splash.sh"), f"--preview={mode}", "--dry-run"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn(f"preview Plymouth in {mode} mode", r.stdout)
 
 
 class Brand(unittest.TestCase):

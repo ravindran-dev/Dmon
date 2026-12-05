@@ -1,5 +1,5 @@
 #!/bin/sh
-# Capture a screenshot with grim (+ slurp for area) and show the Graphite
+# Capture a screenshot with grim (+ slurp for area) and show the Dmon Capture
 # interactive toast with clickable Copy and Delete buttons.
 set -u
 

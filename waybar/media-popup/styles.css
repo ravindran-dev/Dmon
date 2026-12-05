@@ -1,23 +1,5 @@
-@import url("dmon-colors.css");
-/* GRAPHITE Dynamic Island media popup */
-window.wifi-popup {
-  background: transparent;
-}
-
-box.wifi-popup-panel {
-  background-color: alpha(@bg1, 0.97);
-  border-radius: 18px;
-  border: 1px solid alpha(@overlay, 0.11);
-  box-shadow:
-    inset 0 1px alpha(@overlay, 0.08),
-    0 14px 36px alpha(@shadow, 0.55);
-}
-
-.wifi-popup * {
-  font-family: "JetBrainsMono Nerd Font", monospace;
-  font-size: 13px;
-  color: @fg;
-}
+@import url("../popup.css");
+/* Dmon Media */
 
 .media-panel {
   min-width: 370px;
@@ -27,8 +9,8 @@ box.wifi-popup-panel {
 box.media-island {
   padding: 10px 12px;
   border-radius: 14px;
-  background-color: alpha(@overlay, 0.045);
-  border: 1px solid alpha(@overlay, 0.08);
+  background-color: @surface;
+  border: 1px solid @border;
 }
 
 label.media-dot { font-size: 8px; color: @fg3; }
@@ -58,27 +40,29 @@ button.media-ctrl-btn {
   min-width: 28px;
   min-height: 28px;
   padding: 0;
-  border-radius: 999px;
-  border: 1px solid alpha(@overlay, 0.08);
+  border-radius: 8px;
+  border: none;
   background-image: none;
   box-shadow: none;
-  background-color: alpha(@overlay, 0.05);
-  transition: background-color 150ms ease, border-color 150ms ease;
+  background-color: transparent;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 button.media-ctrl-btn label {
   font-size: 13px;
-  color: @fg;
+  color: @fg2;
 }
 button.media-ctrl-btn:hover {
-  background-color: alpha(@overlay, 0.14);
-  border-color: alpha(@overlay, 0.18);
+  background-color: alpha(@overlay, 0.06);
 }
 button.media-ctrl-btn:hover label {
   color: @fg;
 }
 button.media-ctrl-btn.media-play-btn {
-  background-color: alpha(@overlay, 0.14);
-  border-color: alpha(@overlay, 0.18);
+  background-color: alpha(@overlay, 0.10);
+  background-image: linear-gradient(@accent, @accent);
+  background-size: 12px 2px;
+  background-position: 50% 88%;
+  background-repeat: no-repeat;
 }
 button.media-ctrl-btn.media-play-btn label {
   color: @fg;

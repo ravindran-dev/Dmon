@@ -38,6 +38,7 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # no
 import cairo  # noqa: E402
 
 import animations  # noqa: E402
+import popup_warm as warm  # noqa: E402
 
 RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 LOCK_PATH = f"{RUN}/netspeed-popup.lock"
@@ -616,8 +617,8 @@ class NetspeedPopup(Gtk.Window):
         self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._root.get_style_context().add_class("wifi-popup-panel")
         self._root.get_style_context().add_class("netspeed-panel")
-        self._root.set_halign(Gtk.Align.CENTER)
-        self._root.set_valign(Gtk.Align.CENTER)
+        self._root.set_halign(Gtk.Align.END)
+        self._root.set_valign(Gtk.Align.START)
         self.add(self._root)
 
         self._build_ui()
@@ -1200,9 +1201,7 @@ class NetspeedPopup(Gtk.Window):
 
     # ---- window lifecycle / events -----------------------------------------
     def show_animated(self):
-        animations._ensure_transparent(self, self._root)
-        self.show_all()
-        animations.fade_slide_in(self, self._root, 12, slide_px=12, duration_ms=150)
+        animations.show_at_button(self, self._root, 48, 10)
 
     def _on_outside_click(self, _w, event):
         target = Gtk.get_event_widget(event)
@@ -1247,17 +1246,10 @@ class NetspeedPopup(Gtk.Window):
         return False
 
 
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
-
-
 def main():
-    existing = _pid_of(PID_PATH)
+    if "--serve" in sys.argv:
+        return
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
@@ -1268,15 +1260,11 @@ def main():
     except OSError:
         return
 
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
-
     def quit_app():
-        for p in (PID_PATH, LOCK_PATH):
-            try:
-                os.remove(p)
-            except FileNotFoundError:
-                pass
+        try:
+            os.remove(PID_PATH)
+        except FileNotFoundError:
+            pass
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
             os.close(lock_fd)
@@ -1294,7 +1282,7 @@ def main():
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, _on_sigusr1)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, _on_sigusr1)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, _on_sigusr1)
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
     Gtk.main()
 
 

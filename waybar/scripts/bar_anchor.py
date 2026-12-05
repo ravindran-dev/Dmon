@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Compute the exact Waybar button center-X on the active output.
-
-Popups anchor to the Waybar button's actual layout position rather than the
-cursor's pointer coordinates (which shift if the mouse moves or clicks an edge).
-"""
+"""Locate the active output and estimate button centers from Dmon's bar layout."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -52,33 +48,33 @@ def _read_str(path):
         return ""
 
 
-def _sway_workspaces():
+def _ipc_list(message_type):
     sock_path = os.environ.get("SWAYSOCK")
     if not sock_path:
-        return [{"name": "1"}]
+        return []
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(0.3)
-        s.connect(sock_path)
-        s.sendall(b"i3-ipc" + struct.pack("<II", 0, 1))  # GET_WORKSPACES = 1
-        hdr = s.recv(14)
-        if len(hdr) < 14:
-            s.close()
-            return [{"name": "1"}]
-        _magic, length, _mtype = struct.unpack("<6sII", hdr)
-        chunks = []
-        rem = length
-        while rem > 0:
-            part = s.recv(rem)
-            if not part:
-                break
-            chunks.append(part)
-            rem -= len(part)
-        s.close()
-        data = json.loads(b"".join(chunks).decode("utf-8"))
-        return data or [{"name": "1"}]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.15)
+            sock.connect(sock_path)
+            sock.sendall(b"i3-ipc" + struct.pack("<II", 0, message_type))
+            with sock.makefile("rb") as response:
+                magic, length, kind = struct.unpack("<6sII", response.read(14))
+                if magic != b"i3-ipc" or kind != message_type:
+                    return []
+                data = json.loads(response.read(length))
+                return data if isinstance(data, list) else []
     except (OSError, ValueError, struct.error):
-        return [{"name": "1"}]
+        return []
+
+
+def active_output(name=None):
+    outputs = [out for out in _ipc_list(3) if out.get("active") and out.get("rect")]
+    requested = name or os.environ.get("WAYBAR_OUTPUT_NAME")
+    if requested:
+        for out in outputs:
+            if out.get("name") == requested:
+                return out
+    return next((out for out in outputs if out.get("focused")), outputs[0] if outputs else None)
 
 
 def _media_text():
@@ -103,15 +99,15 @@ def _media_text():
     return "▁▁▁▁▁▁▁▁"
 
 
-def _left_positions():
-    """Return center-X map for left-cluster buttons (10px bar margin)."""
-    # window#waybar margin-left: 10 + 1px border
-    x = 11.0
+def _left_positions(extent):
+    x = (extent["x"] if extent else 10.0) + 1.0
+    # Dmon monogram (18 px), horizontal padding (20 px), margin and module gap.
+    x += 18.0 + 20.0 + 2.0 + 4.0
     # #workspaces: padding-left 6, each button min-width 22, padding 0 7, margin-right 3
     x += 6.0
-    for ws in _sway_workspaces():
-        bw = max(22.0, _text_width(str(ws.get("name", "1"))) + 14.0)
-        x += bw + 3.0
+    for ws in _ipc_list(1) or [{"name": "1"}]:
+        bw = max(22.0, _text_width(str(ws.get("name", "1"))))
+        x += bw + 14.0 + 3.0
     x += 4.0  # bar spacing
 
     # #custom-media: padding 0 11, border 1 -> +24, margin-right 6
@@ -121,7 +117,7 @@ def _left_positions():
 
     # #ai-usage: margin-left 6, padding 0 3, border 1 -> starts inside at +10
     x += 6.0 + 1.0 + 3.0
-    # 3 fixed buttons (claude, codex, antigravity): min-width 26 + margin 3 1 (+2) = 28 each
+    # Each AI button is 26 px wide with a 1 px horizontal margin on each side.
     return {
         "media": media_cx,
         "ai-claude": x + 14.0,
@@ -238,10 +234,7 @@ def _probe_gpu():
     cached = _read_str(os.path.join(RUN, "graphite-bar-gpu.txt"))
     if cached:
         return cached
-    st = _read_str("/sys/bus/pci/devices/0000:01:00.0/power/runtime_status")
-    if st != "active":
-        return "\U000F08AE sleep"
-    return "\U000F08AE 0% 45°"
+    return "\U000F08AE n/a"
 
 
 def _probe_battery():
@@ -254,58 +247,50 @@ def _probe_battery():
     return f"\U000F0079 {cap}%"
 
 
-def _right_positions(screen_w):
-    """Return center-X map for right-cluster buttons measured from right edge."""
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        f_pa = ex.submit(_probe_pulseaudio)
-        f_net = ex.submit(_probe_network)
-        f_hs = ex.submit(_probe_hotspot)
-        f_bt = ex.submit(_probe_bluetooth)
-        pa_txt = f_pa.result()
-        net_txt = f_net.result()
-        hs_txt = f_hs.result()
-        bt_txt = f_bt.result()
-
+def _right_positions(screen_w, extent, button_key):
     clock_txt = time.strftime("\U000F0954 %a %d %b  %H:%M")
 
-    # Right edge inside margin-right 10 and 1px window border
-    rx = float(screen_w) - 11.0
+    rx = (extent["x"] + extent["width"] if extent else screen_w - 10.0) - 1.0
 
-    # custom/power: margin-right 6, border 2, padding 0 11
-    power_w = _text_width("\U000F0425") + 24.0
-    power_cx = rx - 6.0 - power_w / 2.0
-    rx -= (6.0 + power_w + 4.0)
+    # Right-side groups have 2 px padding and a 1 px border on each side.
+    group_edge = 3.0
+    control_inset = 18.0  # 8 px padding and 1 px margin on either side
+    group_gap = 4.0
 
-    # clock: margin-right 4, border 2, padding 0 12, font-weight 600 (SemiBold)
-    clock_w = _text_width(clock_txt, "SemiBold") + 26.0
-    clock_cx = rx - 4.0 - clock_w / 2.0
-    rx -= (4.0 + clock_w + 4.0)
+    rx -= 4.0 + group_edge  # right margin and inner edge of the session group
+    power_w = max(16.0, _text_width("\U000F0425")) + control_inset
+    power_cx = rx - power_w / 2.0
+    rx -= power_w
 
-    # group/system: margin-right 4, border 2, padding 0 2
-    ppd_w = max(18.0, _text_width("\U000F0F85")) + 22.0
-    sys_w = (
-        6.0
-        + (_text_width("\U000F0EE0 15%") + 18.0)
-        + (_text_width(_probe_memory()) + 18.0)
-        + (_text_width(_probe_gpu()) + 18.0)
-        + ppd_w
-        + (_text_width(_probe_battery()) + 18.0)
-    )
-    rx -= (4.0 + sys_w + 4.0)
-
-    # group/connectivity: margin-right 4, border 2, padding 0 2 (left/right 3px)
-    rx -= (4.0 + 3.0)
-    items = [
-        ("bluetooth", bt_txt),
-        ("hotspot", hs_txt),
-        ("wifi", net_txt),
-        ("volume", pa_txt),
-    ]
+    clock_w = _text_width(clock_txt, "Bold") + control_inset
+    clock_cx = rx - clock_w / 2.0
     out = {"power": power_cx, "calendar": clock_cx}
-    for key, txt in items:
-        mw = _text_width(txt) + 18.0
-        out[key] = rx - mw / 2.0
-        rx -= mw
+    if button_key in out:
+        return out
+
+    rx -= clock_w + group_edge + group_gap
+
+    sys_w = (
+        _text_width("\U000F0EE0 15%")
+        + _text_width(_probe_memory())
+        + _text_width(_probe_gpu())
+        + 16.0
+        + _text_width(_probe_battery())
+        + 5 * control_inset
+        + 2 * group_edge
+    )
+    rx -= sys_w + group_gap + group_edge
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        items = (("bluetooth", _probe_bluetooth), ("hotspot", _probe_hotspot),
+                 ("wifi", _probe_network), ("volume", _probe_pulseaudio))
+        futures = [(key, executor.submit(probe)) for key, probe in items]
+        for key, future in futures:
+            mw = _text_width(future.result()) + control_inset
+            out[key] = rx - mw / 2.0
+            rx -= mw
+            if key == button_key:
+                break
     return out
 
 
@@ -323,14 +308,14 @@ def resolve_button_key(script_path=None, anchor_key=None):
         "hotspot_popup": "hotspot",
         "media_popup": "media",
         "power_popup": "power",
-        "netspeed_popup": "netspeed",
+        "netspeed_popup": "wifi",
     }
     return mapping.get(name)
 
 
-def button_center_x(button_key, screen_w=1920):
+def button_center_x(button_key, screen_w=1920, *, extent=None):
     if not button_key:
         return None
     if button_key == "media" or button_key.startswith("ai-"):
-        return _left_positions().get(button_key)
-    return _right_positions(screen_w).get(button_key)
+        return _left_positions(extent).get(button_key)
+    return _right_positions(screen_w, extent, button_key).get(button_key)

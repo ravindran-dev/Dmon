@@ -31,9 +31,9 @@ window, .toast-root {
   background-color: transparent;
 }
 .toast-card {
-  background-color: alpha(@bg1, 0.95);
-  border: 1.5px solid alpha(@fg3, 0.85);
-  border-radius: 12px;
+  background-color: @bg1;
+  border: 1px solid @border;
+  border-radius: 14px;
   padding: 12px 14px;
 }
 .toast-title {
@@ -43,7 +43,7 @@ window, .toast-root {
   font-weight: 700;
 }
 .toast-sub {
-  color: @fg3;
+  color: @fg2;
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 11px;
 }
@@ -52,9 +52,9 @@ window, .toast-root {
 }
 .toast-btn {
   background-image: none;
-  background-color: alpha(@overlay, 0.08);
+  background-color: @surface;
   color: @fg;
-  border: 1px solid alpha(@overlay, 0.14);
+  border: 1px solid @border;
   border-radius: 9px;
   padding: 5px 14px;
   font-family: "JetBrainsMono Nerd Font", monospace;
@@ -65,14 +65,15 @@ window, .toast-root {
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 .toast-btn:hover {
-  background-color: alpha(@overlay, 0.17);
-  border-color: alpha(@fg, 0.35);
+  background-color: @elevated;
+  border-color: @faint;
   color: @fg;
 }
 .toast-btn-primary {
-  background-color: alpha(@overlay, 0.12);
-  border-color: alpha(@fg, 0.26);
+  background-color: alpha(@accent, 0.10);
+  border-color: alpha(@accent, 0.24);
 }
+.toast-btn-primary image { color: @accent; }
 .toast-btn-danger {
   background-color: alpha(@error, 0.10);
   border-color: alpha(@error, 0.28);
@@ -110,7 +111,7 @@ def _estimate_mako_card_height(item):
         return str(v.get("data", "") if isinstance(v, dict) else (v or ""))
     summary = _val("summary").strip()
     body = _val("body").strip()
-    # mako/config: width=380, padding=14,16, border=2, icon=40, max height=140, font=10pt
+    # Estimate the wrapped text in the normal-width Dmon Notify card.
     chars_per_line = 35
     sum_lines = max(1, (len(summary) + chars_per_line - 1) // chars_per_line) if summary else 0
     body_lines = 0
@@ -141,6 +142,16 @@ def _mako_top_offset():
 
 
 class ScreenshotToast(Gtk.Window):
+    @staticmethod
+    def _button_content(name, caption):
+        row = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.BUTTON)
+        image.set_pixel_size(14)
+        text = Gtk.Label(label=caption)
+        row.pack_start(image, False, False, 0)
+        row.pack_start(text, False, False, 0)
+        return row, image, text
+
     def _sync_mako_offset(self):
         if not self.get_visible():
             return False
@@ -167,7 +178,7 @@ class ScreenshotToast(Gtk.Window):
             self.set_visual(visual)
 
         GtkLayerShell.init_for_window(self)
-        GtkLayerShell.set_namespace(self, "notifications")
+        GtkLayerShell.set_namespace(self, "dmon-capture-toast")
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
@@ -202,7 +213,9 @@ class ScreenshotToast(Gtk.Window):
         self.title_lbl.get_style_context().add_class("toast-title")
         hdr.pack_start(self.title_lbl, True, True, 0)
 
-        close_btn = Gtk.Button(label="×")
+        close_btn = Gtk.Button()
+        close_btn.set_image(Gtk.Image.new_from_icon_name("window-close-symbolic", Gtk.IconSize.BUTTON))
+        close_btn.get_accessible().set_name("Dismiss screenshot notification")
         close_btn.get_style_context().add_class("toast-close")
         close_btn.connect("clicked", lambda *_: Gtk.main_quit())
         hdr.pack_end(close_btn, False, False, 0)
@@ -215,12 +228,18 @@ class ScreenshotToast(Gtk.Window):
         right.pack_start(self.sub_lbl, False, False, 0)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.copy_btn = Gtk.Button(label="\U000F018F  Copy")
+        self.copy_btn = Gtk.Button()
+        copy_content, self.copy_icon, self.copy_caption = self._button_content("edit-copy-symbolic", "Copy")
+        self.copy_btn.add(copy_content)
+        self.copy_btn.get_accessible().set_name("Copy screenshot")
         self.copy_btn.get_style_context().add_class("toast-btn")
         self.copy_btn.get_style_context().add_class("toast-btn-primary")
         self.copy_btn.connect("clicked", self._on_copy)
 
-        self.del_btn = Gtk.Button(label="\U000F01B4  Delete")
+        self.del_btn = Gtk.Button()
+        delete_content, _, _ = self._button_content("user-trash-symbolic", "Delete")
+        self.del_btn.add(delete_content)
+        self.del_btn.get_accessible().set_name("Delete screenshot")
         self.del_btn.get_style_context().add_class("toast-btn")
         self.del_btn.get_style_context().add_class("toast-btn-danger")
         self.del_btn.connect("clicked", self._on_delete)
@@ -251,7 +270,8 @@ class ScreenshotToast(Gtk.Window):
         if self.path.is_file():
             with open(self.path, "rb") as f:
                 subprocess.run(["wl-copy"], stdin=f, check=False)
-            self.copy_btn.set_label("\U000F012C  Copied")
+            self.copy_icon.set_from_icon_name("object-select-symbolic", Gtk.IconSize.BUTTON)
+            self.copy_caption.set_text("Copied")
             self.copy_btn.set_sensitive(False)
             self._arm_timer(1200)
 

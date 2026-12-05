@@ -9,15 +9,8 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 import config
 import animations
 
-BAR_HEIGHT = 34 + 8 + 6  # waybar height + its margin-top + a small macOS-like gap
-# Same fixed-anchor reasoning as wifi-popup/ui.py: Wayland blocks querying
-# click/cursor position, so this targets a fixed spot instead of tracking
-# the actual clicked button. Measured against the pulseaudio module's pill
-# specifically (it sits well left of the Network+Bluetooth cluster that
-# GAP=300 in the other two popups was calibrated for - confirmed via pixel
-# crops of the live bar: pulseaudio's pill right edge sits around x=1275
-# on this 1920px output, vs. network's around x=1470+).
-GAP = 460
+BAR_HEIGHT = 48  # fallback when the compositor does not report the bar extent
+GAP = 10         # fallback edge inset when the module anchor is unavailable
 
 
 def _label(text, css_class=None, xalign=0.0, hexpand=False):

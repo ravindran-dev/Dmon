@@ -11,7 +11,8 @@
 #                                                 the old image as a GRUB rescue entry
 #   sudo boot/install-boot-splash.sh --uninstall  undo exactly what install changed
 #   sudo boot/install-boot-splash.sh --dry-run    show the plan, change nothing
-#   sudo boot/install-boot-splash.sh --preview    run the splash for 12 s (from a TEXT console)
+#   sudo boot/install-boot-splash.sh --preview[=boot|shutdown|reboot]
+#                                                preview from a text console without rebooting
 #   add --yes to skip the confirmation prompt
 #
 # What install changes, each file backed up to /var/lib/dmon/boot/<timestamp>/:
@@ -38,11 +39,12 @@ STATE="$STATE_DIR/state"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 WANT_ARGS=(quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0)
 
-mode=install static=0 dry=0 yes=0 force=0 fast=0
+mode=install preview_mode=boot static=0 dry=0 yes=0 force=0 fast=0
 for a in "$@"; do
   case $a in
     --uninstall) mode=uninstall ;;
     --preview)   mode=preview ;;
+    --preview=boot|--preview=shutdown|--preview=reboot) mode=preview; preview_mode="${a#*=}" ;;
     --static)    static=1 ;;
     --fast)      fast=1 ;;
     --dry-run|-n) dry=1 ;;
@@ -126,25 +128,49 @@ current_theme() { plymouth-set-default-theme 2>/dev/null || sed -n 's/^Theme=//p
 
 # ------------------------------------------------------------------ preview
 if [[ $mode == preview ]]; then
+  if ((dry)); then
+    note "would preview Plymouth in $preview_mode mode from a text console"
+    exit 0
+  fi
   if [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-}${SWAYSOCK:-} && $force -eq 0 ]]; then
     die "run the preview from a text console (Ctrl+Alt+F3, log in, then sudo $0 --preview):
   plymouthd takes over the display and can conflict with a running compositor. (--force overrides)"
   fi
   command -v plymouthd >/dev/null || die "plymouth is not installed - install the splash first"
+  console="$(tty)" || die "switch to a text console first (Ctrl+Alt+F3)"
+  [[ $console =~ ^/dev/tty[0-9]+$ ]] || die "preview requires a text console (Ctrl+Alt+F3)"
+  if plymouth --ping 2>/dev/null; then
+    die "Plymouth is already active. Wait for it to finish before previewing."
+  fi
   # plymouth only draws a graphical theme when the kernel cmdline has
   # "splash"; the running kernel may not (e.g. before the first reboot), so
   # hand it a cmdline that does. Without this the preview is a black screen.
   kcl="$(cat /proc/cmdline)"
   [[ " $kcl " == *" splash "* ]] || kcl="$kcl quiet splash"
-  plymouth --ping 2>/dev/null && plymouth quit 2>/dev/null || true
-  plymouthd --no-daemon --debug --mode=boot --tty="$(tty 2>/dev/null || echo /dev/tty1)" \
-            --kernel-command-line="$kcl" >/tmp/dmon-plymouth-preview.log 2>&1 &
-  for _ in 1 2 3 4 5 6 7 8 9 10; do plymouth --ping 2>/dev/null && break; sleep 0.3; done
+  preview_log="$(mktemp /run/dmon-plymouth-preview.XXXXXXXX)"
+  plymouthd --no-daemon --debug --mode="$preview_mode" --tty="$console" \
+            --kernel-command-line="$kcl" >"$preview_log" 2>&1 &
+  preview_pid=$!
+  stop_preview() {
+    if kill -0 "$preview_pid" 2>/dev/null; then
+      timeout 2 plymouth quit 2>/dev/null || kill "$preview_pid" 2>/dev/null || true
+    fi
+    wait "$preview_pid" 2>/dev/null || true
+  }
+  trap stop_preview EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  for _ in {1..10}; do
+    kill -0 "$preview_pid" 2>/dev/null || die "preview daemon exited (log: $preview_log)"
+    plymouth --ping 2>/dev/null && break
+    sleep 0.3
+  done
+  plymouth --ping 2>/dev/null || die "preview daemon did not become ready (log: $preview_log)"
   plymouth show-splash
   sleep 12
-  plymouth quit
-  wait || true
-  say "preview finished (debug log: /tmp/dmon-plymouth-preview.log)"
+  stop_preview
+  trap - EXIT
+  say "$preview_mode preview finished (debug log: $preview_log)"
   exit 0
 fi
 

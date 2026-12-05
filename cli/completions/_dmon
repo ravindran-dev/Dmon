@@ -17,6 +17,7 @@ _dmon() {
     'restore:list or restore backups'
     'logs:show session or lock log'
     'lock:lock the session now'
+    'gpu:check or change NVIDIA runtime power'
     'fetch:system summary with the Dmon logo'
     'completion:print shell completion script'
   )
@@ -25,6 +26,7 @@ _dmon() {
     theme) if (( CURRENT == 3 )); then _values action list current set preview; else _dmon_themes; fi ;;
     motion) _values level full reduced off ;;
     config) if (( CURRENT == 3 )); then _values action show path get set reset; else _values key appearance.theme appearance.motion; fi ;;
+    gpu) _values action status sleep wake ;;
     wallpaper) _values action list set pick ;;
     boot) _arguments '1:action:(status install uninstall preview)' '--static' '--fast' '--dry-run' '--run' '--json' ;;
     logs) _values log session lock ;;

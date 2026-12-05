@@ -11,6 +11,7 @@ import fcntl
 import json
 import math
 import os
+from pathlib import Path
 import re
 import signal
 import subprocess
@@ -38,7 +39,6 @@ RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 PID_PATH = f"{RUN}/ai-usage-popup.pid"
 PROVIDER_PATH = f"{RUN}/ai-usage-popup.provider"
 LOCK_PATH = f"{RUN}/ai-usage-popup.lock"
-OTHER_PIDS = [f"{RUN}/{n}-popup.pid" for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot")]
 CSS_PATH = os.path.join(HERE, "styles.css")
 
 BAR_HEIGHT = 34 + 8 + 6
@@ -487,6 +487,13 @@ class UsagePopup(Gtk.Window):
         )
 
     def show_animated(self):
+        config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        scripts = config_dir / "sway/waybar/scripts"
+        if os.environ.get("SWAYSOCK") and (scripts / "popup_motion.py").is_file():
+            sys.path.insert(0, str(scripts))
+            from popup_motion import show_at_button
+            show_at_button(self, self._root, BAR_HEIGHT, 10, anchor_key=self.filter_provider)
+            return
         animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP, anchor_key=self.filter_provider)
 
     # ---- layout ---------------------------------------------------------------
@@ -802,32 +809,17 @@ class UsagePopup(Gtk.Window):
         return False
 
 
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (OSError, ValueError):
-        return None
-
-
 def main():
     provider = next((a for a in sys.argv[1:] if a in PROVIDERS), None)
-    existing = _pid_of(PID_PATH)
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
-    for p in OTHER_PIDS:
-        other = _pid_of(p)
-        if other:
-            os.kill(other, signal.SIGUSR1)
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
     with open(PROVIDER_PATH, "w") as f:
         f.write(provider or "all")
 
@@ -841,7 +833,7 @@ def main():
 
     popup = UsagePopup(quit_app, provider=provider)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1, lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1])
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
     Gtk.main()
 
 

@@ -11,17 +11,10 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 import config
 import animations
 import network
+import warm
 
-BAR_HEIGHT = 34 + 8 + 6  # waybar height + its margin-top + a small macOS-like gap
-# Deliberately a fixed anchor, not "under whichever button was clicked":
-# Wayland's security model blocks clients from ever querying click/cursor
-# position (confirmed - GDK's global pointer query returns 0,0 by design,
-# and waybar's on-click exec gets no coordinate env vars either), so a
-# popup can't dynamically follow a button's position. This value instead
-# targets a fixed, consistent spot near the Network+Bluetooth cluster in
-# the bar (measured directly, not guessed) - same anchor every time
-# regardless of what else in the bar changes width.
-GAP = 300
+BAR_HEIGHT = 48  # fallback when the compositor does not report the bar extent
+GAP = 10         # fallback edge inset when the module anchor is unavailable
 
 
 def _row(children, css_class="wifi-row"):
@@ -364,15 +357,8 @@ class WifiPopup(Gtk.Window):
     def _open_netspeed_panel(self):
         import os
         import subprocess
-        pid_path = f"/run/user/{os.getuid()}/netspeed-popup.pid"
-        already_open = False
-        try:
-            pid = int(open(pid_path).read().strip())
-            os.kill(pid, 0)
-            already_open = True
-        except (OSError, ValueError):
-            pass
-        if not already_open:
+        pid_path = os.path.join(warm.RUN, "netspeed-popup.pid")
+        if not warm.active_pid(pid_path):
             panel = os.path.join(
                 os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                 "netspeed-popup", "netspeed_popup.py",

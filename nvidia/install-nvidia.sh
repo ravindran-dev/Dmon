@@ -9,7 +9,7 @@ CFG="$HOME/.config"; W="$CFG/sway/waybar"
 install -Dm755 "$HERE/swayfx-session"  "$HOME/.local/bin/swayfx-session"
 install -Dm755 "$HERE/nvidia-offload"  "$HOME/.local/bin/nvidia-offload"
 install -Dm644 "$HERE/nvidia.conf"     "$CFG/sway/nvidia.conf"
-install -Dm755 "$HERE/gpu-status.py"   "$W/scripts/gpu-status.py"
+install -Dm755 "$HERE/../waybar/scripts/gpu-status.py"   "$W/scripts/gpu-status.py"
 [[ -f $CFG/sway/gpu.env ]] || printf '# hybrid (battery, dGPU sleeps) | external (HDMI on dGPU works)\nGRAPHITE_GPU_MODE=hybrid\n' > "$CFG/sway/gpu.env"
 echo "  installed swayfx-session, nvidia-offload, nvidia.conf, gpu-status.py"
 
@@ -20,8 +20,8 @@ if [[ -f $W/config ]] && ! grep -q '"custom/gpu"' "$W/config"; then
   jq '(if ."group/system" then ."group/system".modules |= (index("cpu") as $i | if $i then .[:$i] + ["custom/gpu"] + .[$i:] else ["custom/gpu"] + . end)
        else ."modules-right" |= (index("cpu") as $i | if $i then .[:$i] + ["custom/gpu"] + .[$i:] else . + ["custom/gpu"] end) end)
       | ."custom/gpu" = {"exec": "$HOME/.config/sway/waybar/scripts/gpu-status.py", "return-type": "json",
-                         "interval": 5, "tooltip": true,
-                         "on-click": "kitty -o font_size=10.5 -o background_opacity=0.97 -o window_padding_width=10 --title nvidia-smi -e watch -n1 -t nvidia-smi"}' \
+                         "interval": 3, "tooltip": true,
+                         "on-click": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py --toggle"}' \
      "$W/config.pre-nvidia" > "$W/config"
   echo "  waybar: custom/gpu added before cpu"
 fi
@@ -60,6 +60,6 @@ cat <<MSG
   Root step (once, if not done) - add the hybrid-GPU session to the login menu:
     sudo install -Dm644 $SESSION_FILE /usr/share/wayland-sessions/swayfx-graphite.desktop
 
-  Then log out and pick "SwayFX (Graphite · hybrid GPU)".
+  Then log out and pick "Dmon Desktop (SwayFX · hybrid GPU)".
   Run apps on the RTX:  nvidia-offload <cmd>   ·   \$mod+g (launcher)   ·   \$mod+Shift+Return (terminal)
 MSG

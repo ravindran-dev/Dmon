@@ -24,14 +24,9 @@ RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 LOCK_PATH = f"{RUN}/notifications-popup.lock"
 PID_PATH = f"{RUN}/notifications-popup.pid"
 CLEARED_PATH = f"{RUN}/notifications-cleared.json"
-OTHER_PIDS = [
-    f"{RUN}/{n}-popup.pid"
-    for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper", "media", "ai-usage")
-]
 CSS_PATH = os.path.join(HERE, "styles.css")
 
 BAR_HEIGHT = 34 + 8 + 6
-GAP = 798
 
 
 def _mako(args):
@@ -137,7 +132,6 @@ def _focused_window():
     return walk(tree)
 
 
-
 def _focus_notification_window(app_name, desktop_entry="", summary="", nid=None, is_history=False):
     """Focus the Sway window corresponding to a notification (or invoke mako action)."""
     app_l = (app_name or "").strip().lower()
@@ -199,15 +193,6 @@ def _focus_notification_window(app_name, desktop_entry="", summary="", nid=None,
         subprocess.run(["swaymsg", cmd], capture_output=True, text=True, timeout=1.5)
         return True
     return False
-
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
-
 
 def main():
     import warm
@@ -626,9 +611,7 @@ def main():
 
         def show_animated(self):
             GtkLayerShell.set_exclusive_zone(self, -1)
-            animations._ensure_transparent(self, self._root)
-            self.show_all()
-            animations.fade_slide_in(self, self._root, BAR_HEIGHT, slide_px=10, duration_ms=140)
+            animations.show_centered(self, self._root, BAR_HEIGHT, below_bar=True)
 
         def _on_outside_click(self, _w, event):
             target = Gtk.get_event_widget(event)
@@ -657,21 +640,15 @@ def main():
             return False
 
     def run_popup():
-        existing = _pid_of(PID_PATH)
+        existing = warm.active_pid(PID_PATH)
         if existing:
             os.kill(existing, signal.SIGUSR1)
             return
-        for p in OTHER_PIDS:
-            other = _pid_of(p)
-            if other:
-                os.kill(other, signal.SIGUSR1)
         lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return
-        with open(PID_PATH, "w") as f:
-            f.write(str(os.getpid()))
 
         def quit_app():
             try:
@@ -684,7 +661,7 @@ def main():
         GLib.unix_signal_add(
             GLib.PRIORITY_HIGH, signal.SIGUSR1, lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1]
         )
-        popup.show_animated()
+        warm.present(popup, PID_PATH)
         Gtk.main()
 
     import warnings

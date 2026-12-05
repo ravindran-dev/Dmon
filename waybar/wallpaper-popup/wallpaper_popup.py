@@ -31,10 +31,9 @@ import animations  # noqa: E402
 sys.path.insert(0, os.path.expanduser("~/.config/sway/wallpaper"))
 import wallpaper as wp  # noqa: E402
 
-RUN = f"/run/user/{os.getuid()}"
+RUN = warm.RUN
 LOCK_PATH = f"{RUN}/wallpaper-popup.lock"
 PID_PATH = f"{RUN}/wallpaper-popup.pid"
-OTHER_PIDS = [f"{RUN}/{n}-popup.pid" for n in ("wifi", "bluetooth", "volume", "calendar", "hotspot")]
 CSS_PATH = os.path.join(HERE, "styles.css")
 
 TILE_W, TILE_H = 220, 124
@@ -168,10 +167,7 @@ class WallpaperPopup(Gtk.Window):
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     def show_animated(self):
-        self.set_opacity(0.0)
-        self.show_all()
-        # slide 8 -> 16px: margins must stay >= 0 (negative ones make GTK warn)
-        animations.fade_slide_in(self, self._root, 16, 8, 110)
+        animations.show_centered(self, self._root, 0)
         cur = next((t for t in self._tiles if t.current), self._tiles[0] if self._tiles else None)
         if cur:
             self._grid.select_child(cur)
@@ -315,31 +311,16 @@ class WallpaperPopup(Gtk.Window):
         return False
 
 
-def _pid_of(path):
-    try:
-        pid = int(open(path).read().strip())
-        os.kill(pid, 0)
-        return pid
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        return None
-
-
 def main():
-    existing = _pid_of(PID_PATH)
+    existing = warm.active_pid(PID_PATH)
     if existing:
         os.kill(existing, signal.SIGUSR1)
         return
-    for p in OTHER_PIDS:
-        other = _pid_of(p)
-        if other:
-            os.kill(other, signal.SIGUSR1)
     lock_fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return
-    with open(PID_PATH, "w") as f:
-        f.write(str(os.getpid()))
 
     def quit_app():
         try:
@@ -351,7 +332,7 @@ def main():
     popup = WallpaperPopup(quit_app)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGUSR1,
                          lambda: (popup.close_popup(), GLib.SOURCE_REMOVE)[1])
-    popup.show_animated()
+    warm.present(popup, PID_PATH)
     Gtk.main()
 
 
