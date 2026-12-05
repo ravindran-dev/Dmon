@@ -32,3 +32,26 @@ run `sudo ~/.local/share/dmon/boot/install-boot-splash.sh --preview`. An
 offline approximation that needs no root is
 `boot/plymouth/preview.py OUTDIR --gif` (renders the same timeline with cairo;
 it does not run Plymouth's interpreter).
+
+## Unified Kernel Images (UKI)
+
+If mkinitcpio builds a UKI (`default_uki=` in `/etc/mkinitcpio.d/*.preset`,
+booted by GRUB or systemd-boot through systemd-stub), the kernel command line
+is baked into the image from `/etc/kernel/cmdline`; the loader's cmdline
+(`/etc/default/grub`) is ignored. The installer detects this and:
+
+- adds `quiet splash loglevel=3 rd.udev.log_level=3 systemd.show_status=auto
+  vt.global_cursor_default=0` to `/etc/kernel/cmdline`,
+- removes the `--splash <bmp>` stub logo from the preset (otherwise the Arch
+  logo flashes before Dmon Awakening),
+- rebuilds the UKI with `mkinitcpio -P`.
+
+Check after reboot: `cat /proc/cmdline` must contain `quiet splash`.
+
+## Hand-off to the login screen
+
+`/etc/systemd/system/plymouth-quit.service.d/dmon-retain-splash.conf` makes
+plymouth quit with `--retain-splash`: the last Dmon frame stays on screen
+until SDDM's greeter draws, instead of a black or text console in between.
+All of this is recorded in `/var/lib/dmon/boot/state`; `--uninstall` reverts
+it (cmdline words, stub logo, drop-in) and a re-run keeps earlier records.

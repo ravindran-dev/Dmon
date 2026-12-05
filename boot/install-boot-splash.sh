@@ -14,7 +14,12 @@
 #   * initramfs: adds the plymouth hook (mkinitcpio) or rebuilds (dracut,
 #     update-initramfs), so the splash starts early
 #   * kernel cmdline: adds "quiet splash" (+ quieter udev/systemd status) for
-#     GRUB (/etc/default/grub) or systemd-boot (loader entries)
+#     GRUB (/etc/default/grub), systemd-boot (loader entries) and Unified
+#     Kernel Images (/etc/kernel/cmdline - a UKI ignores the loader's cmdline)
+#   * UKI: drops the "--splash <bmp>" stub logo from the mkinitcpio preset so
+#     nothing but Dmon Awakening is drawn between the boot menu and login
+#   * plymouth-quit keeps the last splash frame (--retain-splash) until the
+#     display manager paints: no text console flash before SDDM
 # Everything it adds is recorded in /var/lib/dmon/boot/state so --uninstall
 # removes only that, and restores the previous Plymouth theme.
 set -euo pipefail
@@ -60,6 +65,21 @@ command -v mkinitcpio >/dev/null && initramfs=mkinitcpio
 loader=none
 [[ -f /etc/default/grub ]] && loader=grub
 if [[ $loader == none ]] && command -v bootctl >/dev/null && bootctl is-installed >/dev/null 2>&1; then loader=systemd-boot; fi
+
+# Unified Kernel Images: mkinitcpio presets with *_uki=, or kernel-install
+# layout=uki. Their cmdline is baked in from /etc/kernel/cmdline.
+uki=0
+compgen -G "/etc/mkinitcpio.d/*.preset" >/dev/null && grep -qE '^[[:space:]]*[a-z]+_uki=' /etc/mkinitcpio.d/*.preset && uki=1
+grep -qsE '^[[:space:]]*layout=uki' /etc/kernel/install.conf && uki=1
+KCMD=/etc/kernel/cmdline
+QUIT_DROPIN=/etc/systemd/system/plymouth-quit.service.d/dmon-retain-splash.conf
+
+# current UKI cmdline: /etc/kernel/cmdline, else the running kernel's (minus
+# loader-only words) - what mkinitcpio would bake in by default
+uki_cmdline() {
+  if [[ -f $KCMD ]]; then tr '\n' ' ' < "$KCMD" | xargs
+  else tr ' ' '\n' < /proc/cmdline | grep -vE '^(BOOT_IMAGE|initrd)=' | xargs; fi
+}
 
 grub_cfg() {
   for c in /boot/grub/grub.cfg /boot/grub2/grub.cfg; do [[ -f $c ]] && { echo "$c"; return; }; done
@@ -117,10 +137,24 @@ if [[ $mode == uninstall ]]; then
   note "plymouth theme -> ${prev_theme:-(none: remove plymouthd.conf Theme)}"
   [[ ${added_hook:-0} == 1 ]] && note "remove 'plymouth' from mkinitcpio HOOKS"
   [[ -n ${added_args:-} ]] && note "remove kernel args: $added_args"
+  [[ -n ${added_kargs:-} ]] && note "remove UKI args ($KCMD): $added_kargs"
+  [[ -n ${removed_splash:-} ]] && note "restore the UKI stub logo (${removed_splash#*=})"
+  [[ ${added_dropin:-0} == 1 ]] && note "remove $QUIT_DROPIN"
   note "remove $THEME_DIR, rebuild initramfs${loader:+ and $loader config}"
   note "the plymouth package stays installed (remove it with your package manager if wanted)"
   if ((!yes && !dry)); then read -rp "Proceed? [y/N] " r; [[ $r == [yY]* ]] || exit 1; fi
-  backup /etc/mkinitcpio.conf /etc/default/grub /etc/plymouth/plymouthd.conf
+  backup /etc/mkinitcpio.conf /etc/default/grub /etc/plymouth/plymouthd.conf "$KCMD" /etc/mkinitcpio.d/*.preset
+  if [[ -n ${added_kargs:-} && -f $KCMD ]]; then
+    line=" $(uki_cmdline) "
+    for w in $added_kargs; do line=${line// $w / }; done
+    ((dry)) && note "would write $KCMD: $(echo $line | xargs)" || echo "$line" | xargs > "$KCMD"
+  fi
+  if [[ -n ${removed_splash:-} ]]; then
+    for pf in /etc/mkinitcpio.d/*.preset; do
+      do_ sed -i -E "s|^(${removed_splash%%=*})=\"(.*)\"$|\1=\"--splash ${removed_splash#*=} \2\"|; s|=\"--splash (.*) \"$|=\"--splash \1\"|" "$pf"
+    done
+  fi
+  [[ ${added_dropin:-0} == 1 ]] && do_ rm -f "$QUIT_DROPIN"
   if [[ -n ${prev_theme:-} && -d /usr/share/plymouth/themes/$prev_theme ]]; then
     do_ plymouth-set-default-theme "$prev_theme"
   elif [[ -f /etc/plymouth/plymouthd.conf ]]; then
@@ -158,6 +192,9 @@ note "theme -> $THEME_DIR $( ((static)) && echo '(reduced motion)')"
 note "default plymouth theme: ${prev:-none} -> dmon"
 [[ $initramfs == mkinitcpio ]] && ! grep -qE '^HOOKS=.*\bplymouth\b' /etc/mkinitcpio.conf && note "add 'plymouth' to mkinitcpio HOOKS (after kms)"
 note "kernel cmdline ($loader): ensure ${WANT_ARGS[*]}"
+((uki)) && note "UKI cmdline ($KCMD): ensure ${WANT_ARGS[*]}"
+((uki)) && grep -qsE '^[[:space:]]*[a-z]+_options=.*--splash' /etc/mkinitcpio.d/*.preset && note "UKI: remove the stub boot logo (--splash) so only Dmon is shown"
+note "plymouth-quit: keep the last splash frame until the login screen draws"
 note "rebuild initramfs ($initramfs) and boot config; backups -> $STATE_DIR/$STAMP/"
 if ((!yes && !dry)); then read -rp "Proceed? [y/N] " r; [[ $r == [yY]* ]] || exit 1; fi
 
@@ -171,7 +208,18 @@ if ! command -v plymouthd >/dev/null; then
 fi
 
 do_ install -d "$STATE_DIR"
-backup /etc/mkinitcpio.conf /etc/default/grub /etc/plymouth/plymouthd.conf
+backup /etc/mkinitcpio.conf /etc/default/grub /etc/plymouth/plymouthd.conf "$KCMD"
+compgen -G "/etc/mkinitcpio.d/*.preset" >/dev/null && backup /etc/mkinitcpio.d/*.preset
+
+# a re-run keeps what an earlier run added, so --uninstall still undoes it
+old_hook=0 old_args="" old_kargs="" old_splash="" old_dropin=0
+if [[ -f $STATE ]]; then
+  old_hook=$(sed -n 's/^added_hook=//p' "$STATE"); old_hook=${old_hook:-0}
+  old_args=$(sed -n 's/^added_args="\(.*\)"/\1/p' "$STATE")
+  old_kargs=$(sed -n 's/^added_kargs="\(.*\)"/\1/p' "$STATE")
+  old_splash=$(sed -n 's/^removed_splash=//p' "$STATE")
+  old_dropin=$(sed -n 's/^added_dropin=//p' "$STATE"); old_dropin=${old_dropin:-0}
+fi
 
 do_ rm -rf "$THEME_DIR"
 do_ install -d "$THEME_DIR"
@@ -219,6 +267,44 @@ case $loader in
   *) note "unknown boot loader: add '${WANT_ARGS[*]}' to your kernel cmdline yourself" ;;
 esac
 
+# ---- Unified Kernel Image: cmdline + stub logo
+kadded=()
+removed_splash=$old_splash
+if ((uki)); then
+  line=$(uki_cmdline)
+  for w in "${WANT_ARGS[@]}"; do
+    key=${w%%=*}
+    [[ " $line " == *" $key="* || " $line " == *" $w "* ]] && continue
+    line="$line $w"; kadded+=("$w")
+  done
+  line=$(echo "$line" | xargs)
+  if ((dry)); then note "would write $KCMD: $line"; else echo "$line" > "$KCMD"; fi
+  say "UKI cmdline: $line"
+  for pf in /etc/mkinitcpio.d/*.preset; do
+    while read -r var bmp; do
+      [[ -n $var ]] || continue
+      do_ sed -i -E "/^${var}=/ s|--splash[= ]+[^ \"]+ ?||; /^${var}=/ s|=\" +|=\"|; /^${var}=/ s| +\"$|\"|" "$pf"
+      [[ -z $removed_splash ]] && removed_splash="$var=$bmp"
+      say "UKI stub logo removed ($var in $(basename "$pf"))"
+    done < <(sed -nE 's/^[[:space:]]*([a-z]+_options)=.*--splash[= ]+([^ "]+).*/\1 \2/p' "$pf")
+  done
+fi
+
+# ---- hand-off to the display manager without a console flash
+added_dropin=$old_dropin
+if [[ ! -f $QUIT_DROPIN ]]; then
+  if ((dry)); then note "would write $QUIT_DROPIN"
+  else
+    install -d "$(dirname "$QUIT_DROPIN")"
+    printf '%s\n' "# Dmon Awakening: keep the last splash frame until the display manager" \
+      "# draws (no text console between boot and login). Remove to revert." \
+      "[Service]" "ExecStart=" "ExecStart=-/usr/bin/plymouth quit --retain-splash" > "$QUIT_DROPIN"
+    systemctl daemon-reload 2>/dev/null || true
+  fi
+  added_dropin=1
+  say "plymouth-quit keeps the splash until login"
+fi
+
 do_ plymouth-set-default-theme dmon
 if ((!dry)); then
   install -d /etc/plymouth
@@ -233,8 +319,12 @@ if ((!dry)); then
   {
     echo "# Dmon Awakening install record ($STAMP) - used by --uninstall"
     echo "prev_theme=${prev:-}"
+    ((old_hook == 1)) && added_hook=1
     echo "added_hook=$added_hook"
-    echo "added_args=\"${added[*]}\""
+    echo "added_args=\"$(echo $old_args ${added[*]} | xargs -n1 2>/dev/null | awk '!s[$0]++' | xargs)\""
+    echo "added_kargs=\"$(echo $old_kargs ${kadded[*]} | xargs -n1 2>/dev/null | awk '!s[$0]++' | xargs)\""
+    echo "removed_splash=$removed_splash"
+    echo "added_dropin=$added_dropin"
     echo "loader=$loader"
     echo "initramfs=$initramfs"
   } > "$STATE"
