@@ -113,6 +113,7 @@
     "tooltip-format-wifi": "{essid} · {signalStrength}%\n{ifname} · {ipaddr}\n{frequency} GHz",
     "tooltip-format-ethernet": "{ifname} · {ipaddr}",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh wifi",
+    "on-click-middle": "$HOME/.config/sway/waybar/scripts/popup.sh netspeed --test",
     "on-click-right": "nm-connection-editor"
   },
 

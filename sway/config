@@ -216,6 +216,9 @@ bindsym $mod+v exec sh -c '/home/ravi/.config/sway/clipboard-popup.sh'
 bindsym $mod+t exec kitty --title fastfetch-popup -o font_size=11.5 -o window_padding_width=12 -e sh -c 'fastfetch; exec zsh'
 for_window [app_id="kitty" title="fastfetch-popup"] floating enable, resize set 900 490, move position center
 
+### SPEEDOMETER POPUP
+bindsym $mod+Shift+t exec $HOME/.config/sway/waybar/scripts/popup.sh netspeed --test
+
 
 ### FLOATING
 bindsym $mod+Shift+space floating toggle

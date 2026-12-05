@@ -138,6 +138,12 @@ class WifiPopup(Gtk.Window):
         self._footer = Gtk.ListBox()
         self._footer.set_selection_mode(Gtk.SelectionMode.NONE)
         self._footer.connect("row-activated", self._on_row_activated)
+        speed_row = _row(
+            [_label("Network Speed Test…", hexpand=True), _label("›", css_class="secondary")],
+            css_class="wifi-settings-row",
+        )
+        speed_row._action = ("netspeed",)
+        self._footer.add(speed_row)
         settings_row = _row([_label("Wi-Fi Settings…")], css_class="wifi-settings-row")
         settings_row._action = ("settings",)
         self._footer.add(settings_row)
@@ -355,6 +361,25 @@ class WifiPopup(Gtk.Window):
             self.refresh()
         GLib.idle_add(_apply)
 
+    def _open_netspeed_panel(self):
+        import os
+        import subprocess
+        pid_path = f"/run/user/{os.getuid()}/netspeed-popup.pid"
+        already_open = False
+        try:
+            pid = int(open(pid_path).read().strip())
+            os.kill(pid, 0)
+            already_open = True
+        except (OSError, ValueError):
+            pass
+        if not already_open:
+            panel = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "netspeed-popup", "netspeed_popup.py",
+            )
+            subprocess.Popen(["python3", panel, "--test"], start_new_session=True)
+        self.close_popup()
+
     def _open_hotspot_panel(self, *args):
         import os
         import subprocess
@@ -390,6 +415,8 @@ class WifiPopup(Gtk.Window):
                 GLib.SpawnFlags.SEARCH_PATH, None,
             )
             self.close_popup()
+        elif kind == "netspeed":
+            self._open_netspeed_panel()
 
     def _on_hotspot_password_fetched(self, password):
         self._hotspot_password_pending = False

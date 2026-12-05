@@ -13,6 +13,12 @@ ICON = "\U000F08AE"  # 󰢮 nf-md-expansion_card
 
 
 def out(text, cls, tooltip):
+    try:
+        run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        with open(os.path.join(run, "graphite-bar-gpu.txt"), "w", encoding="utf-8") as cf:
+            cf.write(f"{ICON} {text}")
+    except OSError:
+        pass
     icon = f"<span color='#cfcfd2'>{ICON}</span>"
     print(json.dumps({"text": f"{icon} {text}", "class": cls, "tooltip": tooltip}))
 

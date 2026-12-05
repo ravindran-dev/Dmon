@@ -78,9 +78,8 @@ def main():
             self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self._root.get_style_context().add_class("wifi-popup-panel")
             self._root.get_style_context().add_class("media-panel")
-            self._root.set_halign(Gtk.Align.START)
+            self._root.set_halign(Gtk.Align.END)
             self._root.set_valign(Gtk.Align.START)
-            self._root.set_margin_start(155)
             self.add(self._root)
 
             self._island = DynamicIslandPlayer(compact=False, on_focus=self.close_popup)
@@ -100,9 +99,7 @@ def main():
                 pass
 
         def show_animated(self):
-            animations._ensure_transparent(self, self._root)
-            self.show_all()
-            animations.fade_slide_in(self, self._root, BAR_HEIGHT)
+            animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP)
 
         def _on_outside_click(self, _w, event):
             target = Gtk.get_event_widget(event)

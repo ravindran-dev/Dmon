@@ -389,13 +389,7 @@ class HotspotPopup(Gtk.Window):
             Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
     def show_animated(self):
-        if self.fixed:
-            GtkLayerShell.set_exclusive_zone(self, -1)
-            self._root.set_margin_end(GAP)
-            self.show_all()
-            animations.fade_slide_in(self, self._root, BAR_HEIGHT, 8, 150)
-        else:
-            animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP)
+        animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP)
 
     # ---- layout ---------------------------------------------------------
     def _build(self):

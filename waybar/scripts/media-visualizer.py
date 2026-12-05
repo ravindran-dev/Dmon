@@ -36,8 +36,22 @@ STATIC_WAVE = BARS[1] * 8
 
 state = {"status": None, "title": None, "artist": None}
 SAVER_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
+BAR_CACHE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-bar-media.txt")
+_LAST_CACHE_KEY = None
 cava_proc = None
 cava_task = None
+
+
+def _publish_media_cache(text):
+    global _LAST_CACHE_KEY
+    key = (state["status"], state["title"], state["artist"], len(text))
+    if key != _LAST_CACHE_KEY:
+        _LAST_CACHE_KEY = key
+        try:
+            with open(BAR_CACHE, "w", encoding="utf-8") as cf:
+                cf.write(text)
+        except OSError:
+            pass
 
 
 def render(wave=""):
@@ -47,6 +61,7 @@ def render(wave=""):
 
     if status != "Playing":
         if not status:
+            _publish_media_cache(STATIC_WAVE)
             print(json.dumps({"text": STATIC_WAVE, "class": "idle", "tooltip": "Nothing playing"}),
                   flush=True)
             return
@@ -54,7 +69,9 @@ def render(wave=""):
         if len(label) > MAX_LABEL:
             label = label[:MAX_LABEL - 1] + "…"
         tooltip = title + (f"\nby {artist}" if artist else "") + f"\n{status}"
-        print(json.dumps({"text": f"{STATIC_WAVE}  {label}", "class": "paused", "tooltip": tooltip}),
+        txt = f"{STATIC_WAVE}  {label}"
+        _publish_media_cache(txt)
+        print(json.dumps({"text": txt, "class": "paused", "tooltip": tooltip}),
               flush=True)
         return
 
@@ -63,6 +80,7 @@ def render(wave=""):
         label = label[:MAX_LABEL - 1] + "…"
 
     text = f"{wave}  {label}" if wave else label
+    _publish_media_cache(text)
     cls = "playing"
     tooltip = title + (f"\nby {artist}" if artist else "") + f"\n{status}"
     print(json.dumps({"text": text, "class": cls, "tooltip": tooltip}), flush=True)

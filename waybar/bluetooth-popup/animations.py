@@ -1,11 +1,17 @@
 """
-Manual fade+slide-in (GTK3 has no implicit show transitions). Driven by the
-widget's frame clock, so it is paced by the display, with quintic ease-out.
+Manual fade+slide-in and Waybar-button anchoring (GTK3 has no implicit show
+transitions). Driven by the widget's frame clock, so it is paced by the
+display, with quintic ease-out.
 """
+import os
+import sys
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib
+
+_SCRIPTS_DIR = os.path.expanduser("~/.config/sway/waybar/scripts")
 
 
 def _ease_out(t):
@@ -42,10 +48,7 @@ def _ensure_transparent(window, panel=None):
 
 def fade_slide_in(window, panel, target_top_margin, slide_px=14, duration_ms=180):
     """Animate window opacity 0->1 and the panel widget's own top margin
-    (target - slide_px)->target over duration_ms. Animates the panel's
-    widget margin rather than a layer-shell surface margin because the
-    window itself is now a static, full-screen click-catching surface (see
-    ui.py) - only the visible panel inside it should appear to slide."""
+    (target - slide_px)->target over duration_ms."""
     start_time = GLib.get_monotonic_time()
     duration_us = duration_ms * 1000
     start_margin = target_top_margin - slide_px
@@ -79,120 +82,88 @@ def fade_slide_in(window, panel, target_top_margin, slide_px=14, duration_ms=180
     GLib.timeout_add(duration_ms + 120, _ensure_done)
 
 
-def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=14, duration_ms=190, edge=10, anchor_key=None):
-    """Show a full-screen popup with its panel centred under the clicked button.
+def _screen_width(window):
+    from gi.repository import Gdk
 
-    Waybar passes no click coordinates, but the popup's surface covers the
-    output and maps under the cursor, so the first enter/motion event carries
-    the click's x. That event takes ~100-140 ms, so when this popup has opened
-    before, it appears IMMEDIATELY at its remembered position (a button barely
-    moves between clicks) and only re-centres if the real pointer lands more
-    than 40 px away (bar layout changed). First-ever open: wait for the pointer
-    (up to 800 ms, panel invisible meanwhile), else a fixed right gap.
+    w = window.get_allocated_width()
+    if w > 1:
+        return w
+    disp = Gdk.Display.get_default()
+    mon = disp.get_monitor(0) if disp else None
+    return mon.get_geometry().width if mon else 1920
+
+
+def _button_x(screen_w, anchor_key=None):
+    try:
+        if _SCRIPTS_DIR not in sys.path:
+            sys.path.insert(0, _SCRIPTS_DIR)
+        import bar_anchor
+        btn_key = bar_anchor.resolve_button_key(anchor_key=anchor_key)
+        return bar_anchor.button_center_x(btn_key, screen_w)
+    except Exception:
+        return None
+
+
+def show_at_pointer(window, panel, bar_height, fallback_gap, slide_px=14, duration_ms=190, edge=10, anchor_key=None):
+    """Show a full-screen popup with its panel centred under the Waybar button.
+
+    Uses the Waybar button's actual layout position (not the pointer/cursor
+    coordinates) so clicking anywhere on a button or moving the mouse never
+    shifts the popup.
     """
-    from gi.repository import Gdk, Gtk, GtkLayerShell
+    from gi.repository import GtkLayerShell
 
     # Ignore waybar's exclusive zone: otherwise sway starts this full-screen
     # surface *below* the bar and bar_height gets counted twice (~48px gap).
     GtkLayerShell.set_exclusive_zone(window, -1)
-    state = {"placed": False, "pointer": False, "ids": []}
-    panel.set_margin_end(fallback_gap)
-    window.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
 
-    def screen_width():
-        w = window.get_allocated_width()
-        if w > 1:
-            return w
-        mon = Gdk.Display.get_default().get_monitor(0)
-        return mon.get_geometry().width if mon else 1920
+    sw = _screen_width(window)
+    x = _button_x(sw, anchor_key=anchor_key)
 
-    def set_x(x):
-        sw = screen_width()
-        # real allocation, NOT preferred natural width (long labels report
-        # ~760px natural while the panel is allocated its fixed ~300px)
+    _ensure_transparent(window, panel)
+    if x is not None:
         pw = panel.get_allocated_width()
         if pw <= 1:
             pw = panel.get_preferred_width()[0]
         right = max(edge, min(sw - (x + pw / 2), sw - pw - edge))
         panel.set_margin_end(int(right))
         window._anchor_x = x
+    else:
+        panel.set_margin_end(fallback_gap)
+        window._anchor_x = None
 
-    def place(x, how):
-        if state["placed"]:
-            return False
-        state["placed"] = True
-        if x is not None:
-            set_x(x)
-        fade_slide_in(window, panel, bar_height, slide_px, duration_ms)
-        _timing(f"placed ({how})")
-        return False
-
-    def on_event(_w, event):
-        if state["pointer"]:
-            return False
-        state["pointer"] = True
-        for hid in state["ids"]:
-            window.disconnect(hid)
-        target = Gtk.get_event_widget(event) or window
-        x, _y = target.translate_coordinates(window, event.x, event.y)
-        if x is None:
-            return False
-        _cache_anchor(x, anchor_key)
-        if not state["placed"]:
-            place(x, "pointer")
-        elif abs(x - (getattr(window, "_anchor_x", None) or x)) > 4:
-            set_x(x)            # dynamically align to the clicked button position
-        return False
-
-    state["ids"] = [window.connect("enter-notify-event", on_event),
-                    window.connect("motion-notify-event", on_event)]
-    _ensure_transparent(window, panel)
     window.show_all()
-    cached = _cached_anchor(anchor_key)
-    if cached is not None:
-        GLib.idle_add(lambda: place(cached, "remembered"))
-    GLib.timeout_add(800, lambda: place(None, "fallback"))
+
+    # Re-clamp once allocated width is known in case preferred_width differed
+    if x is not None:
+        def _sync_after_alloc():
+            sw_real = _screen_width(window)
+            pw_real = panel.get_allocated_width()
+            if pw_real > 1:
+                right = max(edge, min(sw_real - (x + pw_real / 2), sw_real - pw_real - edge))
+                panel.set_margin_end(int(right))
+            return False
+        GLib.idle_add(_sync_after_alloc)
+
+    fade_slide_in(window, panel, bar_height, slide_px, duration_ms)
+    _timing("placed (button)")
+
+
+show_at_button = show_at_pointer
 
 
 def recenter(window, panel, edge=10):
-    """Re-centre a pointer-anchored panel after its content changed width
-    (the first placement happens before async data has filled it in)."""
+    """Re-centre a button-anchored panel after its content changed width."""
     x = getattr(window, "_anchor_x", None)
     if x is None:
         return
-    screen_w = window.get_allocated_width()
+    screen_w = _screen_width(window)
     pw = panel.get_preferred_width()[0]
     panel.set_margin_end(int(max(edge, min(screen_w - (x + pw / 2), screen_w - pw - edge))))
 
 
-
-def _anchor_file(anchor_key=None):
-    import os
-    import sys
-    name = os.path.splitext(os.path.basename(sys.argv[0] or "popup"))[0]
-    suffix = f"-{anchor_key}" if anchor_key else ""
-    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"graphite-anchor-{name}{suffix}")
-
-
-def _cache_anchor(x, anchor_key=None):
-    try:
-        with open(_anchor_file(anchor_key), "w") as f:
-            f.write(str(int(x)))
-    except OSError:
-        pass
-
-
-def _cached_anchor(anchor_key=None):
-    try:
-        with open(_anchor_file(anchor_key)) as f:
-            return int(f.read().strip())
-    except (OSError, ValueError):
-        return None
-
-
 def _timing(what):
     """GRAPHITE_POPUP_TIMING=<file>: append '<epoch> <what>' (latency checks)."""
-    import os
     import time
     path = os.environ.get("GRAPHITE_POPUP_TIMING")
     if path:
