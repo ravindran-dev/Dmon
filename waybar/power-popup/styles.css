@@ -15,7 +15,7 @@ box.wifi-popup-panel {
 }
 
 .wifi-popup * {
-  font-family: "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
+  font-family: "Geist", "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 13px;
   color: @fg;
 }

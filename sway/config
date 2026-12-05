@@ -31,7 +31,7 @@ titlebar_padding 8 4
 gaps inner 5
 gaps outer 0
 smart_gaps off
-font pango:JetBrainsMono Nerd Font 10
+font pango:Geist Medium 10
 
 # Window colours: generated per theme by `dmon theme set` (focused = accent
 # border, unfocused = quiet surface, urgent = warning). Non-fatal if missing.

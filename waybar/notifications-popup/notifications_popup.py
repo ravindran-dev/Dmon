@@ -307,7 +307,10 @@ def main():
             # ---- Notification Center -----------------------------------------
             head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
             head.get_style_context().add_class("wifi-header")
-            head.pack_start(_label("󰂚  Notifications", "title"), True, True, 0)
+            title = _label("Notifications", "title")
+            # glyph + gap in the Nerd Font: the UI font's space is too narrow
+            title.set_markup("<span font_family='JetBrainsMono Nerd Font'>󰂚  </span>Notifications")
+            head.pack_start(title, True, True, 0)
             self._dnd_btn = _icon_btn("󰂛", "Toggle Do Not Disturb", self._toggle_dnd, "notif-icon-btn")
             self._clear_btn = _icon_btn("󰎟", "Clear active notifications", self._clear_all, "notif-icon-btn")
             close_btn = _icon_btn("󰅖", "Close (Esc)", self.close_popup, "notif-icon-btn")

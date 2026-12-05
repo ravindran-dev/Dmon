@@ -32,7 +32,7 @@ REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wof
            python-gobject gtk-layer-shell libnm networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify imagemagick
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
-OPT_PKGS=(fastfetch inter-font plymouth)
+OPT_PKGS=(fastfetch plymouth)
 
 # ---------------------------------------------------------------- uninstall
 if [[ ${1:-} == --uninstall ]]; then
@@ -86,7 +86,7 @@ else
 fi
 optmiss=()
 for p in "${OPT_PKGS[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || optmiss+=("$p"); done
-((${#optmiss[@]})) && note "optional: ${optmiss[*]}  (fastfetch: dmon fetch, inter-font: UI font, plymouth: boot splash)"
+((${#optmiss[@]})) && note "optional: ${optmiss[*]}  (fastfetch: dmon fetch, plymouth: boot splash)"
 if [[ $compositor != swayfx ]]; then
   pkg="$(ls -t "$HOME"/.cache/swayfx-build/swayfx/swayfx-[0-9]*.pkg.tar.zst 2>/dev/null | head -1 || true)"
   note "compositor is vanilla sway - swayfx effects (blur/corners/shadows) stay off until you install swayfx:"
@@ -178,6 +178,11 @@ fi
 # theme by `dmon` further down (branding/templates/).
 head_ "Dmon Lock, Dmon Launch (wofi)"
 put "$REPO/lock/hyprlock.conf"   "$CFG/sway/graphite/hyprlock.conf"
+# UI typeface (Geist, OFL) - per-user, no root needed
+for f in "$REPO"/assets/fonts/geist/*.otf "$REPO"/assets/fonts/geist/OFL.txt; do
+  put "$f" "$HOME/.local/share/fonts/Geist/$(basename "$f")"
+done
+command -v fc-cache >/dev/null && fc-cache -f "$HOME/.local/share/fonts/Geist" >/dev/null 2>&1 || true
 put "$REPO/lock/lockinfo.sh"     "$CFG/sway/graphite/lockinfo.sh" 755
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/clipboard-config" "$CFG/wofi/clipboard-config"

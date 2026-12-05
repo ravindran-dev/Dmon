@@ -38,9 +38,14 @@ Contrast (WCAG 2.1, checked by `tests/test_dmon.py`): `fg` and `fg2` ≥ 4.5:1 o
 4.48:1 on `bg1` (4.5:1 on `bg0`). Use `fg3` for secondary metadata only.
 
 ## Typography
-- UI and panel: JetBrains Mono Nerd Font today (icons need the Nerd glyphs).
-  Inter/Geist is the intended UI face; `dmon doctor` suggests `inter-font`.
-  Switching the panel to Inter is on the roadmap.
+- UI (panel, popups, launcher, notifications, lock, window titles): **Geist**
+  (OFL, bundled in `assets/fonts/geist`, installed per-user). Stack:
+  `"Geist", "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif`.
+  Panel numbers use tabular figures (`tnum`) so values never shift.
+- Icons: JetBrains Mono Nerd Font. In waybar/GTK markup the glyph **and its
+  trailing space** sit inside `<span font_family='JetBrainsMono Nerd Font'
+  fgalpha='78%'>`: the UI font's narrow space lets the wide glyph collide
+  with the value otherwise. No hardcoded icon colours: alpha follows the theme.
 - Terminal: JetBrains Mono. Sizes: panel 13 px, popups 12-13 px, clock 124 px.
 
 ## Spacing, radius, elevation

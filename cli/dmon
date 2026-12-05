@@ -507,8 +507,8 @@ def cmd_doctor(a) -> int:
     check("command: hyprlock (Dmon Lock)", have("hyprlock"), "sudo pacman -S hyprlock", "warn")
     fonts = run(["fc-list", ":", "family"]).stdout if have("fc-list") else ""
     check("font: JetBrainsMono Nerd Font", "JetBrainsMono Nerd Font" in fonts, "sudo pacman -S ttf-jetbrains-mono-nerd")
-    check("font: Inter (UI font, optional)", re.search(r"^Inter\b", fonts, re.M) is not None,
-          "sudo pacman -S inter-font", "warn")
+    check("font: Geist (UI font)", re.search(r"^Geist\b", fonts, re.M) is not None,
+          "re-run ./install-dmon.sh (installs Geist to ~/.local/share/fonts)", "warn")
     check("theme rendered", (THEME_OUT / "colors.css").exists() and (THEME_OUT / "tokens.json").exists(),
           "dmon reload")
     swc = XDG_CONFIG / "sway" / "config"

@@ -98,7 +98,7 @@
     "exec": "python3 $HOME/.config/sway/waybar/hotspot-popup/status.py",
     "return-type": "json",
     "interval": 10,
-    "format": "<span color='#cfcfd2'>󰀂</span> {}",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰀂 </span>{}",
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh hotspot",
     "on-click-right": "python3 $HOME/.config/sway/waybar/hotspot-popup/hotspot_popup.py --toggle"
@@ -109,8 +109,8 @@
   },
 
   "pulseaudio": {
-    "format": "<span color='#cfcfd2'>{icon}</span> {volume}%",
-    "format-muted": "<span color='#cfcfd2'>󰝟</span> mute",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon} </span>{volume}%",
+    "format-muted": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰝟 </span>mute",
     "format-icons": {"default": ["󰕿", "󰖀", "󰕾"]},
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh volume",
     "on-click-right": "pavucontrol"
@@ -118,9 +118,9 @@
 
   "network": {
     "format-icons": ["󰤟", "󰤢", "󰤥", "󰤨"],
-    "format-wifi": "<span color='#cfcfd2'>{icon}</span> {essid}",
-    "format-ethernet": "<span color='#cfcfd2'>󰈀</span> wired",
-    "format-disconnected": "<span color='#cfcfd2'>󰤮</span> offline",
+    "format-wifi": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon} </span>{essid}",
+    "format-ethernet": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰈀 </span>wired",
+    "format-disconnected": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰤮 </span>offline",
     "tooltip-format-wifi": "{essid} · {signalStrength}%\n{ifname} · {ipaddr}\n{frequency} GHz",
     "tooltip-format-ethernet": "{ifname} · {ipaddr}",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh wifi",
@@ -129,10 +129,10 @@
   },
 
   "bluetooth": {
-    "format": "<span color='#cfcfd2'>󰂯</span> {status}",
-    "format-connected": "<span color='#cfcfd2'>󰂱</span> {device_alias}",
-    "format-disabled": "<span color='#cfcfd2'>󰂲</span> off",
-    "format-off": "<span color='#cfcfd2'>󰂲</span> off",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂯 </span>{status}",
+    "format-connected": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂱 </span>{device_alias}",
+    "format-disabled": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂲 </span>off",
+    "format-off": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂲 </span>off",
     "tooltip-format": "{controller_alias}\t{controller_address}",
     "tooltip-format-connected": "{controller_alias}\t{controller_address}\n\nConnected: {device_enumerate}",
     "tooltip-format-enumerate-connected": "{device_alias}\t{device_address}",
@@ -141,13 +141,13 @@
   },
 
   "cpu": {
-    "format": "<span color='#cfcfd2'>󰻠</span> {usage}%",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰻠 </span>{usage}%",
     "tooltip-format": "CPU {usage}% · click for btop",
     "on-click": "kitty -o font_size=10.5 -o background_opacity=0.97 -o window_padding_width=10 --title btop -e btop"
   },
 
   "memory": {
-    "format": "<span color='#cfcfd2'>󰍛</span> {percentage}%",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰍛 </span>{percentage}%",
     "tooltip-format": "Memory {used:0.1f}G / {total:0.1f}G · click for btop",
     "on-click": "kitty -o font_size=10.5 -o background_opacity=0.97 -o window_padding_width=10 --title btop -e btop"
   },
@@ -160,7 +160,7 @@
   },
 
   "power-profiles-daemon": {
-    "format": "<span color='#cfcfd2'>{icon}</span>",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon}</span>",
     "tooltip-format": "Power profile: {profile}\npower-saver = 60 Hz · no blur · max battery\nClick to cycle",
     "tooltip": true,
     "format-icons": {
@@ -179,16 +179,16 @@
       "warning": 30,
       "critical": 15
     },
-    "format": "<span color='#cfcfd2'>{icon}</span> {capacity}%",
-    "format-charging": "<span color='#cfcfd2'>󱐋 {icon}</span> {capacity}%",
-    "format-plugged": "<span color='#cfcfd2'>󰚥</span> {capacity}%",
-    "format-full": "<span color='#cfcfd2'>󰁹</span> {capacity}%",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon} </span>{capacity}%",
+    "format-charging": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󱐋 {icon} </span>{capacity}%",
+    "format-plugged": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰚥 </span>{capacity}%",
+    "format-full": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰁹 </span>{capacity}%",
     "format-icons": ["󰂎", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
     "tooltip-format": "{timeTo} · {capacity}%"
   },
 
   "clock": {
-    "format": "<span color='#cfcfd2'>󰥔</span> {:%a %d %b  %H:%M}",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰥔 </span>{:%a %d %b  %H:%M}",
     "tooltip-format": "<tt>{calendar}</tt>",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh calendar",
     "calendar": {
@@ -196,7 +196,7 @@
       "weeks-pos": "left",
       "on-scroll": 1,
       "format": {
-        "months": "<span color='#cfcfd2'><b>{}</b></span>",
+        "months": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'><b>{}</b></span>",
         "weekdays": "<span color='#55555a'><b>{}</b></span>",
         "weeks": "<span color='#3e3e42'>{:%V}</span>",
         "days": "<span color='#a8a8ad'>{}</span>",
@@ -209,7 +209,7 @@
     }
   },
   "custom/power": {
-    "format": "<span color='#cfcfd2'>󰐥</span>",
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰐥</span>",
     "tooltip": true,
     "tooltip-format": "Power menu · Lock, Logout, Sleep, Reboot, Shutdown",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh power",

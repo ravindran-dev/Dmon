@@ -29,8 +29,10 @@ def out(text, cls, tooltip):
             cf.write(f"{ICON} {text}")
     except OSError:
         pass
-    icon = f"<span color='{_tok("fg2")}'>{ICON}</span>"
-    print(json.dumps({"text": f"{icon} {text}", "class": cls, "tooltip": tooltip}))
+    # icon + its trailing space in the Nerd Font: a proportional UI font's
+    # narrow space would let the wide glyph collide with the value
+    icon = f"<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{ICON} </span>"
+    print(json.dumps({"text": f"{icon}{text}", "class": cls, "tooltip": tooltip}))
 
 
 try:

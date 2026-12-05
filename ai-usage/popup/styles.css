@@ -4,7 +4,7 @@
 window.au-window { background: transparent; }
 
 .au-window * {
-  font-family: "Inter", "SF Pro Text", "Cantarell", "Noto Sans", sans-serif;
+  font-family: "Geist", "Inter", "Noto Sans", sans-serif;
   font-size: 13px;
   color: @fg;
   outline: none;

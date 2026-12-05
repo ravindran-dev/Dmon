@@ -7,7 +7,7 @@ window {
   border-radius: 14px;
   background: alpha(@bg1, 0.95);
   color: @fg2;
-  font-family: "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
+  font-family: "Geist", "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 11px;
   box-shadow: inset 0 1px alpha(@overlay, 0.05);
 }

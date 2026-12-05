@@ -10,7 +10,7 @@
 * {
   border: none;
   border-radius: 0;
-  font-family: "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
+  font-family: "Geist", "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 13px;
   font-weight: 500;
   font-feature-settings: "tnum";   /* steady-width numbers: values never jitter */
@@ -118,11 +118,17 @@ window#waybar {
   text-shadow: none;
 }
 
+/* active: a short straight lime bar centred under the number. An inset
+ * shadow follows the 8 px radius and bends into a "smile". */
 #workspaces button.focused,
 #workspaces button.active {
-  background: alpha(@overlay, 0.10);
+  background-color: alpha(@overlay, 0.10);
+  background-image: linear-gradient(@accent, @accent);
+  background-size: 12px 2px;
+  background-position: 50% 88%;
+  background-repeat: no-repeat;
   color: @fg;
-  box-shadow: inset 0 -2px @accent;
+  box-shadow: none;
 }
 
 #workspaces button.urgent {

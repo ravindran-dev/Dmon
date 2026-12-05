@@ -38,7 +38,7 @@ window, .toast-root {
 }
 .toast-title {
   color: @fg;
-  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-family: "Geist", "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 12.5px;
   font-weight: 700;
 }
@@ -57,7 +57,7 @@ window, .toast-root {
   border: 1px solid alpha(@overlay, 0.14);
   border-radius: 9px;
   padding: 5px 14px;
-  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-family: "Geist", "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 11.5px;
   font-weight: 600;
   min-height: 26px;

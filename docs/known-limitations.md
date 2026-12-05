@@ -18,7 +18,6 @@ kitty/foot/btop/fastfetch, wallpapers, rebranded installer and docs, tests.
 - **Control centre, onboarding (Welcome to Dmon), cursor theme, full icon
   set, workspace overview, keyboard-shortcut overlay redesign:** not built.
   The existing popups and `Super+h` shortcut list remain.
-- **Fonts:** UI is still JetBrains Mono Nerd Font; Inter is optional.
 - **Internal identifiers keep the GRAPHITE name** for compatibility with
   root-installed pieces: `graphite-powerd`, `graphite-hotspot-helper`,
   polkit id `org.graphite.hotspot`, `$XDG_RUNTIME_DIR/graphite-*` files,
