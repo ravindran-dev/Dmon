@@ -288,7 +288,9 @@ def main():
             self._root.pack_start(sep, False, False, 0)
 
             # ---- Dynamic Island Media Controls -------------------------------
-            self._media_island = DynamicIslandPlayer(compact=True, on_focus=self.close_popup)
+            self._media_island = DynamicIslandPlayer(
+                compact=True, on_focus=self.close_popup,
+                on_visibility=lambda v: getattr(self, "_island_sep", None) and self._island_sep.set_visible(v))
             self._media_island.set_margin_start(12)
             self._media_island.set_margin_end(12)
             self._media_island.set_margin_top(6)
@@ -297,6 +299,9 @@ def main():
 
             sep2 = Gtk.Separator()
             sep2.get_style_context().add_class("notif-sep")
+            sep2.set_no_show_all(True)          # follows the island (hidden while idle)
+            sep2.set_visible(self._media_island.get_visible())
+            self._island_sep = sep2
             self._root.pack_start(sep2, False, False, 0)
 
             # ---- Notification Center -----------------------------------------
@@ -399,8 +404,12 @@ def main():
             if not active and not history:
                 self._list.pack_start(_label("No notifications", "notif-empty", xalign=0.5), False, False, 0)
             else:
+                if active:
+                    self._list.pack_start(_label("NEW", "notif-section", xalign=0), False, False, 0)
                 for item in active:
                     self._list.pack_start(self._make_card(item, is_history=False), False, False, 0)
+                if history:
+                    self._list.pack_start(_label("EARLIER", "notif-section", xalign=0), False, False, 0)
                 for item in history[:15]:
                     self._list.pack_start(self._make_card(item, is_history=True), False, False, 0)
             self._list.show_all()
@@ -427,8 +436,6 @@ def main():
             open_head.set_tooltip_text(f"Go to {app} window")
             hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             hbox.pack_start(_label(app, "notif-app"), True, True, 0)
-            if is_history:
-                hbox.pack_start(_label("history", "notif-badge"), False, False, 0)
             open_head.add(hbox)
             open_head.connect("clicked", lambda *_a, a=app, d=desk, s=summary, i=nid, h=is_history: self._open_notif(a, d, s, i, h))
             top.pack_start(open_head, True, True, 0)

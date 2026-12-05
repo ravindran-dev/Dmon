@@ -18,14 +18,14 @@ box.wifi-popup-panel {
   /* Graphite hairline + top sheen - same glass edge as waybar/mako/wofi. */
   /* crisp grey rim, no glow (bar popups stay flat; drawn in CSS because the
    * popup surface is full-screen and compositor effects can't target it) */
-  border: 1px solid alpha(@fg3, 0.85);
+  border: 1px solid @border;
   box-shadow:
     inset 0 1px alpha(@overlay, 0.08),
     0 10px 28px alpha(@shadow, 0.45);
 }
 
 .wifi-popup * {
-  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-family: "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 13px;
   color: @fg;
 }

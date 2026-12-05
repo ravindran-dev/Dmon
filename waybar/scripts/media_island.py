@@ -181,7 +181,7 @@ class _WaveArt(Gtk.DrawingArea):
 class DynamicIslandPlayer(Gtk.Box):
     """Dynamic Island-style media player card for notifications & media popups."""
 
-    def __init__(self, compact=True, on_focus=None):
+    def __init__(self, compact=True, on_focus=None, on_visibility=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.on_focus = on_focus
         self._state = None
@@ -255,10 +255,18 @@ class DynamicIslandPlayer(Gtk.Box):
         self._prog_box.pack_start(self._len_lbl, False, False, 0)
         self.pack_start(self._prog_box, False, False, 0)
 
+        self._on_visibility = on_visibility
         self._last_art = None
         self._querying = False
         self._gone = False
         self.connect("destroy", lambda *_: setattr(self, "_gone", True))
+        # compact (notification centre): collapse entirely while idle, so the
+        # parent's show_all() must not force it visible
+        self._compact = compact
+        if compact:
+            self.set_no_show_all(True)
+            for c in self.get_children():
+                c.show_all()
         self._show(query_player())
 
     @staticmethod
@@ -356,6 +364,10 @@ class DynamicIslandPlayer(Gtk.Box):
     def _show(self, st):
         self._state = st
         dctx = self._dot.get_style_context()
+        if self._compact:
+            self.set_visible(bool(st))
+            if self._on_visibility:
+                self._on_visibility(bool(st))
         if not st:
             dctx.remove_class("is-playing")
             dctx.remove_class("is-paused")

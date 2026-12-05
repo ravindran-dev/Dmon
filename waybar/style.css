@@ -10,8 +10,10 @@
 * {
   border: none;
   border-radius: 0;
-  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-family: "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 13px;
+  font-weight: 500;
+  font-feature-settings: "tnum";   /* steady-width numbers: values never jitter */
   min-height: 0;
 }
 
@@ -161,10 +163,15 @@ window#waybar {
   color: @fg2;
 }
 
+/* nothing playing: collapse the module instead of drawing a flat waveform */
 #custom-media.idle {
-  color: @fg3;
+  color: transparent;
   background: transparent;
   border-color: transparent;
+  font-size: 1px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
 }
 
 /* ---- state by luminance, not hue ---------------------------------- */
@@ -204,7 +211,7 @@ window#waybar {
 
 #clock {
   color: @fg;
-  font-weight: 600;
+  font-weight: 700;
   margin-right: 6px;
 }
 

@@ -1,5 +1,5 @@
 @import url("dmon-colors.css");
-/* GRAPHITE center popup: current window info + notification center. */
+/* Dmon Notify centre: current window + media island + notification history. */
 window.wifi-popup {
   background: transparent;
 }
@@ -7,14 +7,14 @@ window.wifi-popup {
 box.wifi-popup-panel {
   background-color: @bg1;
   border-radius: 14px;
-  border: 1px solid alpha(@fg3, 0.85);
+  border: 1px solid @border;
   box-shadow:
     inset 0 1px alpha(@overlay, 0.08),
     0 10px 28px alpha(@shadow, 0.45);
 }
 
 .wifi-popup * {
-  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-family: "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
   font-size: 13px;
   color: @fg;
 }
@@ -43,9 +43,10 @@ box.wifi-popup-panel {
   border: 1px solid alpha(@overlay, 0.06);
 }
 label.win-kicker {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
-  color: @fg2;
+  letter-spacing: 0.08em;
+  color: @fg3;
 }
 label.win-app {
   font-size: 14px;
@@ -54,11 +55,11 @@ label.win-app {
 }
 label.win-title {
   font-size: 12.5px;
-  color: @fg;
+  color: @fg2;
 }
 label.win-meta {
   font-size: 11px;
-  color: @fg2;
+  color: @fg3;
 }
 
 .wifi-header {
@@ -109,24 +110,34 @@ button.notif-icon-btn.active label {
 }
 
 .notif-card {
-  background-color: alpha(@overlay, 0.035);
-  border: 1px solid alpha(@overlay, 0.06);
+  background-color: @surface;
+  border: 1px solid @border;
+  border-left: 3px solid @accent;      /* unread: accent edge */
   border-radius: 10px;
-  padding: 9px 11px;
-  margin: 3px 0;
+  padding: 10px 12px 10px 10px;
+  margin: 4px 0;
 }
 .notif-card.critical {
-  background-color: alpha(@overlay, 0.075);
-  border-color: alpha(@fg, 0.35);
+  border-color: alpha(@error, 0.55);
+  border-left-color: @error;
 }
 .notif-card.history {
-  opacity: 1.0;
+  background-color: alpha(@overlay, 0.025);
+  border-color: alpha(@overlay, 0.05);
+  border-left-color: transparent;      /* read: quiet */
+}
+label.notif-section {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: @fg3;
+  padding: 8px 2px 2px 2px;
 }
 
 label.notif-app {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: @fg;
+  font-size: 11px;
+  font-weight: 600;
+  color: @fg3;
 }
 label.notif-summary {
   font-size: 13px;
@@ -135,7 +146,7 @@ label.notif-summary {
 }
 label.notif-body {
   font-size: 12px;
-  color: @fg;
+  color: @fg2;
 }
 label.notif-badge {
   font-size: 10px;
