@@ -64,7 +64,7 @@ late after the boot menu.
 | Change | Why |
 |---|---|
 | `MODULES=(i915)`, `kms` hook removed | NVIDIA module + GSP firmware and nouveau firmware made the boot image ~300 MB; test builds without them are ~40 MB (whole UKI). NVIDIA loads from the root disk shortly after. |
-| UKI `--splash dmon-stub.bmp` | systemd-stub draws the Dmon point as soon as the image is loaded; the animation continues from it. |
+| UKI `--splash dmon-stub.bmp` | systemd-stub holds the complete Dmon mark and wordmark in the hand-off gaps before Plymouth starts and while SDDM takes over. |
 | `plymouth.use-simpledrm` | plymouth starts on the firmware framebuffer instead of waiting for a native driver. |
 | `/boot/EFI/dmon-rescue/` + `/etc/grub.d/41_dmon_rescue` | GRUB entry "Arch Linux (before Dmon fast boot)" boots the previous image. |
 
@@ -74,6 +74,11 @@ and the theme, and puts the old image back if anything is missing.
 Limits: nothing can animate while GRUB itself is reading the image (shorter
 with the smaller image). The last frame is held still while SDDM's compositor
 takes over the display. NVIDIA-only display outputs show no splash.
+
+To refresh an already installed fast-boot image after updating the mark, run
+`sudo bash boot/update-boot-stub.sh`. It backs up the current UKI and installed
+stub image, replaces only the embedded splash artwork, and rebuilds with
+`mkinitcpio -P`; it does not edit the bootloader or kernel command line.
 
 ## Shutdown and restart
 

@@ -6,7 +6,7 @@
 #   sudo boot/install-boot-splash.sh --fast       also make the splash appear early (UKI +
 #                                                 Intel display): slim boot image without the
 #                                                 NVIDIA/nouveau drivers (they load a moment
-#                                                 later), Dmon point drawn by the boot image,
+#                                                 later), full Dmon logo drawn by the boot image,
 #                                                 plymouth on the firmware framebuffer. Keeps
 #                                                 the old image as a GRUB rescue entry
 #   sudo boot/install-boot-splash.sh --uninstall  undo exactly what install changed
@@ -256,7 +256,7 @@ if ((fast)); then
   intel_gpu || die "--fast needs an Intel display GPU (i915)"
   [[ -f $(uki_path) || $dry -eq 1 ]] || die "boot image not found: $(uki_path)"
   note "FAST: mkinitcpio MODULES -> (i915), drop the 'kms' hook (NVIDIA loads after the disk is mounted)"
-  note "FAST: boot image draws the Dmon point; plymouth.use-simpledrm starts the animation at once"
+  note "FAST: boot image holds the full Dmon logo before and after the animation"
   note "FAST: current boot image kept as GRUB entry 'Arch Linux (before Dmon fast boot)'"
   WANT_ARGS+=(plymouth.use-simpledrm)
 fi
@@ -417,7 +417,7 @@ if ((fast)); then
   for pf in /etc/mkinitcpio.d/*.preset; do
     grep -q "$STUB_BMP" "$pf" || do_ sed -i -E "/^default_options=/ s|=\"|=\"--splash $STUB_BMP |; /^default_options=/ s| +\"$|\"|" "$pf"
   done
-  say "slim early boot: i915 only, Dmon point in the boot image"
+  say "slim early boot: i915 only, full Dmon lockup in the boot image"
 fi
 
 do_ plymouth-set-default-theme dmon

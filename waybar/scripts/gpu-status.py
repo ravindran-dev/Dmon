@@ -34,8 +34,6 @@ def nvidia_gpu():
 def set_policy(gpu, action):
     if gpu is None:
         raise ValueError("NVIDIA GPU with a loaded driver was not detected.")
-    if read(gpu / "power/control") == action:
-        return
     if not HELPER.is_file():
         raise ValueError("Install Dmon GPU control with nvidia/install-gpu-control.sh.")
     try:
@@ -134,7 +132,7 @@ def cli(action):
             set_policy(gpu, "auto")
             if read(gpu / "power/runtime_status") != "suspended":
                 release_idle_image_runtime(gpu)
-            state = wait_for_runtime(gpu, "suspended", 12)
+            state = wait_for_runtime(gpu, "suspended", 30)
         elif action == "wake":
             set_policy(gpu, "on")
             state = wait_for_runtime(gpu, "active", 5)

@@ -35,20 +35,25 @@ sudo bash nvidia/install-gpu-control.sh
 ```
 
 The installer backs up affected system files under `/var/lib/dmon/`. It gives
-active local sessions access to a helper which changes only the runtime power
-policy on a PCI display function bound to the NVIDIA driver. On systems that
-already run `graphite-powerd`, the installer also enables HDA controller idle
-sleep across power profiles so HDMI audio can release the GPU. This applies to
-all devices using `snd_hda_intel` and can add a brief delay when sound resumes.
+active local sessions access to a helper that controls the NVIDIA display
+function and its HDMI audio companion. Selecting sleep enables HDA idle power
+saving until the GPU is woken, then restores the previous audio settings
+(retaining power-saver settings when that profile is active). HDA idle power
+saving applies to devices using `snd_hda_intel` and can add a brief delay when
+sound resumes. The installer removes Dmon's earlier global balanced-profile
+audio override if it exists. If CoolerControl is running, Dmon pauses it while
+the GPU sleeps so firmware fan control takes over, then restarts it on wake.
 
 Click the GPU icon to switch between these modes. The separate power-profile
 control still manages the system profile.
 
 Run `dmon gpu sleep` to enable automatic sleep and wait for the NVIDIA driver to
-report that the card is suspended. The command releases the LocalMind image
-service if it has the GPU open and its queue is empty. LocalMind starts that
-service on the next image request. `dmon gpu status` reads the kernel state
-without waking the GPU. `dmon gpu wake` selects Always awake.
+report that the card is suspended. If a device or workload still holds the GPU,
+the command reports its actual state and active audio blocker. It releases the
+LocalMind image service if it has the GPU open and its queue is empty. LocalMind
+starts that service on the next image request. `dmon gpu status` reads the
+kernel state without waking the GPU. `dmon gpu wake` selects Always awake and
+restarts any CoolerControl service Dmon paused.
 
 - **Always awake** wakes the GPU through Linux runtime power management and
   holds it awake. The bar shows utilization and temperature from `nvidia-smi`

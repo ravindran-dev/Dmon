@@ -55,6 +55,7 @@ def holders(saver):
 
 PCI = Path("/sys/bus/pci/devices")
 HDA = Path("/sys/module/snd_hda_intel/parameters")
+GPU_CONTROL = Path("/run/dmon-gpu-control")
 BALANCED_AUDIO_SLEEP = os.environ.get("DMON_GPU_IDLE_BALANCED") == "1"
 GPU_IDLE_AUDIO = os.environ.get("DMON_GPU_IDLE_AUDIO") == "1"
 
@@ -81,12 +82,29 @@ def recheck_gpu_audio():
             print(f"{dev.name}: {e.strerror}", flush=True)
 
 
+def dmon_gpu_sleep_requested():
+    """Keep HDMI audio sleep enabled while Dmon has explicitly idled a GPU."""
+    for dev in PCI.glob("*"):
+        try:
+            if (dev / "vendor").read_text().strip() != "0x10de" or \
+                    not (dev / "class").read_text().startswith("0x03") or \
+                    (dev / "power/control").read_text().strip() != "auto":
+                continue
+            address = dev.name.replace(":", "_").replace(".", "_")
+            if (GPU_CONTROL / f"hda-{address}.state").is_file():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def apply(profile):
     saver = profile == "power-saver"
     for path, values in SETTINGS.items():
         write_setting(Path(path), values[0 if saver else 1])
 
-    audio_sleep = saver or GPU_IDLE_AUDIO or (profile == "balanced" and BALANCED_AUDIO_SLEEP)
+    audio_sleep = (saver or GPU_IDLE_AUDIO or dmon_gpu_sleep_requested()
+                   or (profile == "balanced" and BALANCED_AUDIO_SLEEP))
     write_setting(HDA / "power_save", "1" if audio_sleep else "0")
     write_setting(HDA / "power_save_controller", "Y" if audio_sleep else "N")
     holders(saver)

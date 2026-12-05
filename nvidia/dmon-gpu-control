@@ -1,9 +1,11 @@
 #!/usr/bin/python3 -I
-"""Set only the runtime power policy of a bound NVIDIA display function."""
+"""Control NVIDIA runtime power and its idle audio/fan-control blockers."""
 import fcntl
 import os
 import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 PCI = Path("/sys/bus/pci/devices")
@@ -23,9 +25,81 @@ def set_policy(address, action):
     if current not in ("on", "auto"):
         raise ValueError("The GPU does not expose a supported runtime power policy.")
     target = ("auto" if current == "on" else "on") if action == "toggle" else action
+    cooler = "coolercontrold.service"
+    cooler_saved = LOCK_DIR / ("cooler-" + address.replace(":", "_").replace(".", "_") + ".state")
+
+    def cooler_active():
+        try:
+            return subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", cooler],
+                                  timeout=3, check=False).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    if target == "auto" and not cooler_saved.exists() and cooler_active():
+        cooler_saved.write_text("stopped-by-dmon\n")
+        cooler_saved.chmod(0o600)
+        stopped = subprocess.run(["/usr/bin/systemctl", "stop", cooler], timeout=12, check=False)
+        if stopped.returncode != 0:
+            cooler_saved.unlink(missing_ok=True)
+            raise OSError("Could not stop CoolerControl; the GPU was left awake.")
+
+    # NVIDIA's HDMI audio function shares the GPU's power domain. If the HDA
+    # driver is configured with power_save=0, setting only the display
+    # function to auto leaves both devices awake. Enable HDA idle power saving
+    # only for the explicit GPU-sleep state, and restore the previous module
+    # settings when the user wakes the GPU.
+    prefix = address.rsplit(".", 1)[0]
+    audio = None
+    for candidate in PCI.glob(prefix + ".*"):
+        try:
+            is_nvidia_audio = ((candidate / "vendor").read_text().strip() == "0x10de"
+                               and (candidate / "class").read_text().startswith("0x0403"))
+        except OSError:
+            continue
+        if is_nvidia_audio:
+            audio = candidate
+            break
+    saved = LOCK_DIR / ("hda-" + address.replace(":", "_").replace(".", "_") + ".state")
+    if audio is not None and (audio / "driver").resolve().name == "snd_hda_intel":
+        parameters = Path("/sys/module/snd_hda_intel/parameters")
+        power_save = parameters / "power_save"
+        controller = parameters / "power_save_controller"
+        if target == "auto":
+            if not saved.exists():
+                saved.write_text(power_save.read_text().strip() + "\n" +
+                                 controller.read_text().strip() + "\n")
+                saved.chmod(0o600)
+            power_save.write_text("1")
+            controller.write_text("Y")
+            (audio / "power/control").write_text("on")
+            time.sleep(1)
+            (audio / "power/control").write_text("auto")
+        elif saved.exists():
+            previous = saved.read_text().splitlines()
+            if len(previous) == 2 and previous[0] in ("0", "1") and previous[1] in ("N", "Y"):
+                try:
+                    profile = subprocess.run(["/usr/bin/powerprofilesctl", "get"], capture_output=True,
+                                             text=True, timeout=2, check=False)
+                    power_saver = profile.returncode == 0 and profile.stdout.strip() == "power-saver"
+                except (OSError, subprocess.SubprocessError):
+                    power_saver = False
+                if power_saver:
+                    power_save.write_text("1")
+                    controller.write_text("Y")
+                else:
+                    power_save.write_text(previous[0])
+                    controller.write_text(previous[1])
+            saved.unlink()
+            (audio / "power/control").write_text("on")
+
     control.write_text(target)
     if control.read_text().strip() != target:
         raise OSError("The driver did not retain the requested power policy.")
+    if target == "on" and cooler_saved.exists():
+        started = subprocess.run(["/usr/bin/systemctl", "start", cooler], timeout=12, check=False)
+        if started.returncode != 0:
+            raise OSError("The GPU is awake, but CoolerControl could not be restarted.")
+        cooler_saved.unlink(missing_ok=True)
     return target
 
 
