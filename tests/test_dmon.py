@@ -125,10 +125,18 @@ class Rendering(unittest.TestCase):
     def test_no_hardcoded_hex_left_in_stylesheets(self):
         allowed = {"d98a5f", "c4673c", "f0a27a", "f2bb9c"}   # Claude provider brand colours (ai-usage)
         for sheet in REPO.rglob("*.css"):
-            if "dmon-colors.css" not in sheet.read_text() or "templates" in sheet.parts:
+            if "colors.css" not in sheet.read_text() or "templates" in sheet.parts:
                 continue
             for h in re.findall(r"#([0-9a-fA-F]{6})\b", sheet.read_text()):
                 self.assertIn(h.lower(), allowed, f"{sheet}: #{h}")
+
+    def test_wofi_stylesheets_import_theme_absolutely(self):
+        # wofi loads CSS with gtk_css_provider_load_from_data: a relative
+        # @import resolves against the CWD and silently drops every colour.
+        for p in ("wofi/style.css", "applications/wofi/style.css", "waybar/network-popup.css"):
+            text = (REPO / p).read_text()
+            self.assertIn('@import url("file:///', text, p)
+            self.assertNotIn('@import url("dmon-colors.css")', text, p)
 
     def test_sway_theme_puts_accent_on_focused_window(self):
         e = Env()

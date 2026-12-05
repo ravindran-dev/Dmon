@@ -1,4 +1,6 @@
-@import url("dmon-colors.css");
+/* wofi loads CSS as data (no base path), so the theme import must be absolute;
+ * install-dmon.sh rewrites /home/ravi for other users. */
+@import url("file:///home/ravi/.config/dmon/theme/colors.css");
 window {
   margin: 0;
   border: 1px solid alpha(@overlay, 0.07);
