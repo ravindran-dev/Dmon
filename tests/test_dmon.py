@@ -144,12 +144,6 @@ class Rendering(unittest.TestCase):
         # every icon span carries its own gap: "<glyph> </span>", never "</span> "
         self.assertNotRegex(cfg, r"Nerd Font' fgalpha='78%'>[^<]*[^ ]</span> ")
 
-    def test_ui_font_is_geist_and_bundled(self):
-        self.assertTrue(list((REPO / "assets/fonts/geist").glob("Geist-*.otf")))
-        self.assertTrue((REPO / "assets/fonts/geist/OFL.txt").exists())
-        css = (REPO / "waybar/style.css").read_text()
-        self.assertIn('font-family: "Geist"', css)
-
     def test_sway_theme_puts_accent_on_focused_window(self):
         e = Env()
         e.run("theme", "set", "void", "--no-reload")

@@ -5,7 +5,7 @@
  * layer_effects "wofi"). 4 px grid, radius 14 / 10 / 8, accent only on the
  * focused search field and the selected row. */
 * {
-  font-family: "Geist", "Inter", "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
+  font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 13px;
   border: none;
   border-radius: 0;

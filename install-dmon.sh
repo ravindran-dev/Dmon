@@ -178,11 +178,6 @@ fi
 # theme by `dmon` further down (branding/templates/).
 head_ "Dmon Lock, Dmon Launch (wofi)"
 put "$REPO/lock/hyprlock.conf"   "$CFG/sway/graphite/hyprlock.conf"
-# UI typeface (Geist, OFL) - per-user, no root needed
-for f in "$REPO"/assets/fonts/geist/*.otf "$REPO"/assets/fonts/geist/OFL.txt; do
-  put "$f" "$HOME/.local/share/fonts/Geist/$(basename "$f")"
-done
-command -v fc-cache >/dev/null && fc-cache -f "$HOME/.local/share/fonts/Geist" >/dev/null 2>&1 || true
 put "$REPO/lock/lockinfo.sh"     "$CFG/sway/graphite/lockinfo.sh" 755
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/clipboard-config" "$CFG/wofi/clipboard-config"
