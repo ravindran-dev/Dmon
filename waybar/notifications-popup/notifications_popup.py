@@ -547,7 +547,9 @@ def main():
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             inner.pack_start(open_btn, False, False, 0)
             # real freedesktop actions (only live notifications can be invoked)
-            actions = _field(item, "actions", default={}) or {}
+            actions = item.get("actions") or {}     # plain {key: label}; _field would unwrap it
+            if isinstance(actions, dict) and "data" in actions:
+                actions = actions["data"] or {}
             if unread and nid is not None and isinstance(actions, dict):
                 acts = [(k, v) for k, v in actions.items() if k != "default" and v]
                 if acts:
