@@ -5,7 +5,7 @@
 #   sudo boot/install-boot-splash.sh --static     install the reduced-motion variant
 #   sudo boot/install-boot-splash.sh --uninstall  undo exactly what install changed
 #   sudo boot/install-boot-splash.sh --dry-run    show the plan, change nothing
-#   sudo boot/install-boot-splash.sh --preview    run the splash for 8 s (from a TEXT console)
+#   sudo boot/install-boot-splash.sh --preview    run the splash for 12 s (from a TEXT console)
 #   add --yes to skip the confirmation prompt
 #
 # What install changes, each file backed up to /var/lib/dmon/boot/<timestamp>/:
@@ -118,10 +118,17 @@ if [[ $mode == preview ]]; then
   plymouthd takes over the display and can conflict with a running compositor. (--force overrides)"
   fi
   command -v plymouthd >/dev/null || die "plymouth is not installed - install the splash first"
-  plymouthd --no-daemon --debug >/tmp/dmon-plymouth-preview.log 2>&1 &
-  sleep 1
+  # plymouth only draws a graphical theme when the kernel cmdline has
+  # "splash"; the running kernel may not (e.g. before the first reboot), so
+  # hand it a cmdline that does. Without this the preview is a black screen.
+  kcl="$(cat /proc/cmdline)"
+  [[ " $kcl " == *" splash "* ]] || kcl="$kcl quiet splash"
+  plymouth --ping 2>/dev/null && plymouth quit 2>/dev/null || true
+  plymouthd --no-daemon --debug --mode=boot --tty="$(tty 2>/dev/null || echo /dev/tty1)" \
+            --kernel-command-line="$kcl" >/tmp/dmon-plymouth-preview.log 2>&1 &
+  for _ in 1 2 3 4 5 6 7 8 9 10; do plymouth --ping 2>/dev/null && break; sleep 0.3; done
   plymouth show-splash
-  for i in 1 2 3 4 5 6 7 8; do plymouth update --status="preview $i"; sleep 1; done
+  sleep 12
   plymouth quit
   wait || true
   say "preview finished (debug log: /tmp/dmon-plymouth-preview.log)"
