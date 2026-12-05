@@ -239,6 +239,14 @@ class BootSplash(unittest.TestCase):
         code = re.sub(r"#.*", "", script)
         self.assertNotRegex(code, r"%\s*\"|percent")
 
+    def test_fast_boot_plan_keeps_a_rescue_image(self):
+        sh = (REPO / "boot/install-boot-splash.sh").read_text()
+        # the working image is copied and its GRUB entry written before the rebuild
+        self.assertLess(sh.index('do_ install -Dm644 "$src" "$rescue_uki"'), sh.rindex("rebuild_initramfs\nif ((fast"))
+        self.assertIn("restored the previous image", sh)
+        self.assertTrue((REPO / "boot/plymouth/dmon/dmon-stub.bmp").read_bytes().startswith(b"BM"))
+        self.assertIn("\nstub = 0;", (REPO / "boot/plymouth/dmon/dmon.script").read_text())
+
     def test_installer_dry_run_changes_nothing(self):
         r = subprocess.run(["bash", str(REPO / "boot/install-boot-splash.sh"), "--dry-run"],
                            capture_output=True, text=True)

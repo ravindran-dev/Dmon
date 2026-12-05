@@ -148,6 +148,15 @@ def main() -> int:
     for x, y, _ in logo.tile_rects():
         cx, cy = x + logo.TILE / 2, y + logo.TILE / 2
         tile_off.append(((GRID_C[0] - cx) * k, (GRID_C[1] - cy) * k))
+    # UKI stub splash (dmon boot install --fast): the initialization point, drawn
+    # by systemd-stub on black. The stub centres the bitmap; the extra 112 px of
+    # height puts the point exactly where Plymouth draws it (56 px above centre).
+    if not shutil.which("magick"):
+        print("build.py: ImageMagick is required", file=sys.stderr)
+        return 1
+    subprocess.run(["magick", "-size", f"{CANVAS_1X}x{CANVAS_1X + 112}", "xc:black", str(OUT / "point.png"),
+                    "-geometry", "+0+0", "-composite", "-alpha", "off", "-type", "TrueColor",
+                    f"BMP3:{OUT / 'dmon-stub.bmp'}"], check=True)
     script = (HERE / "dmon.script.in").read_text()
     script = script.replace("@TILE_OFFSETS@", "\n".join(
         f"tile_dx[{i}] = {dx:.1f}; tile_dy[{i}] = {dy:.1f};" for i, (dx, dy) in enumerate(tile_off)))

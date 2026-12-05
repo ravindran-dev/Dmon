@@ -746,6 +746,8 @@ def cmd_boot(a) -> int:
     flags = {"install": [], "uninstall": ["--uninstall"], "preview": ["--preview"]}[a.action]
     if a.static:
         flags.append("--static")
+    if a.fast:
+        flags.append("--fast")
     if a.dry_run:
         flags.append("--dry-run")
     cmd = ["sudo", str(script), *flags]
@@ -818,6 +820,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("boot", cmd_boot, "Dmon Awakening boot splash: status, install, uninstall, preview", True)
     sp.add_argument("action", nargs="?", choices=["status", "install", "uninstall", "preview"])
     sp.add_argument("--static", action="store_true", help="reduced-motion splash (no intro animation)")
+    sp.add_argument("--fast", action="store_true",
+                    help="show the splash as early as possible (slim boot image; UKI + Intel display)")
     sp.add_argument("-n", "--dry-run", action="store_true")
     sp.add_argument("--run", action="store_true", help="execute the sudo command instead of printing it")
     sp = add("backup", cmd_backup, "archive Dmon-managed config to ~/.local/state/dmon/backups")

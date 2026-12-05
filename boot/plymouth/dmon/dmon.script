@@ -99,7 +99,9 @@ nbullets = 0;
 
 mode = Plymouth.GetMode();
 intro = (mode == "boot" || mode == "resume") && reduced == 0;
+stub = 0;                                  # 1: the boot image already shows the point
 t = 0;
+if (stub) t = 10;                          # continue from it, no second fade-in
 if (!intro) t = 1000;                      # jump straight to the finished state
 
 fun set_text(sprite, text, r, g, b, y) {

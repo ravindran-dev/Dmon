@@ -17,7 +17,7 @@ _dmon() {
       if [[ $COMP_CWORD -eq 2 ]]; then COMPREPLY=($(compgen -W "show path get set reset" -- "$cur"))
       else COMPREPLY=($(compgen -W "appearance.theme appearance.motion" -- "$cur")); fi ;;
     wallpaper) COMPREPLY=($(compgen -W "list set pick" -- "$cur")) ;;
-    boot) COMPREPLY=($(compgen -W "status install uninstall preview --static --dry-run --run --json" -- "$cur")) ;;
+    boot) COMPREPLY=($(compgen -W "status install uninstall preview --static --fast --dry-run --run --json" -- "$cur")) ;;
     logs) COMPREPLY=($(compgen -W "session lock --list --lines" -- "$cur")) ;;
     restore) COMPREPLY=($(compgen -f -- "$cur")) ;;
     completion) COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur")) ;;

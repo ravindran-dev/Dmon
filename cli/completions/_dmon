@@ -26,7 +26,7 @@ _dmon() {
     motion) _values level full reduced off ;;
     config) if (( CURRENT == 3 )); then _values action show path get set reset; else _values key appearance.theme appearance.motion; fi ;;
     wallpaper) _values action list set pick ;;
-    boot) _arguments '1:action:(status install uninstall preview)' '--static' '--dry-run' '--run' '--json' ;;
+    boot) _arguments '1:action:(status install uninstall preview)' '--static' '--fast' '--dry-run' '--run' '--json' ;;
     logs) _values log session lock ;;
     restore) _files ;;
     completion) _values shell bash zsh fish ;;

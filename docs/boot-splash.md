@@ -55,3 +55,28 @@ plymouth quit with `--retain-splash`: the last Dmon frame stays on screen
 until SDDM's greeter draws, instead of a black or text console in between.
 All of this is recorded in `/var/lib/dmon/boot/state`; `--uninstall` reverts
 it (cmdline words, stub logo, drop-in) and a re-run keeps earlier records.
+
+## Fast mode (`dmon boot install --fast`)
+
+For mkinitcpio UKI systems with an Intel display GPU, where the splash appears
+late after the boot menu.
+
+| Change | Why |
+|---|---|
+| `MODULES=(i915)`, `kms` hook removed | NVIDIA module + GSP firmware and nouveau firmware made the boot image ~300 MB; test builds without them are ~40 MB (whole UKI). NVIDIA loads from the root disk shortly after. |
+| UKI `--splash dmon-stub.bmp` | systemd-stub draws the Dmon point as soon as the image is loaded; the animation continues from it. |
+| `plymouth.use-simpledrm` | plymouth starts on the firmware framebuffer instead of waiting for a native driver. |
+| `/boot/EFI/dmon-rescue/` + `/etc/grub.d/41_dmon_rescue` | GRUB entry "Arch Linux (before Dmon fast boot)" boots the previous image. |
+
+After the rebuild the installer checks the new image for i915, uas, plymouthd
+and the theme, and puts the old image back if anything is missing.
+
+Limits: nothing can animate while GRUB itself is reading the image (shorter
+with the smaller image). The last frame is held still while SDDM's compositor
+takes over the display. NVIDIA-only display outputs show no splash.
+
+## Shutdown and restart
+
+The plymouth package's `plymouth-poweroff/reboot/halt` services show the theme:
+the finished logo, the running four-segment loader and "powering off" or
+"restarting". It needs `splash` on the running kernel's command line.

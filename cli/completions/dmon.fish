@@ -6,6 +6,6 @@ complete -c dmon -n "__fish_seen_subcommand_from theme" -a "list current set pre
 complete -c dmon -n "__fish_seen_subcommand_from motion" -a "full reduced off"
 complete -c dmon -n "__fish_seen_subcommand_from config" -a "show path get set reset appearance.theme appearance.motion"
 complete -c dmon -n "__fish_seen_subcommand_from wallpaper" -a "list set pick"
-complete -c dmon -n "__fish_seen_subcommand_from boot" -a "status install uninstall preview" -l static -l dry-run -l run
+complete -c dmon -n "__fish_seen_subcommand_from boot" -a "status install uninstall preview" -l static -l fast -l dry-run -l run
 complete -c dmon -n "__fish_seen_subcommand_from logs" -a "session lock"
 complete -c dmon -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
