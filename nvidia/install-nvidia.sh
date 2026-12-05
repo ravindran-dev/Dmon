@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GRAPHITE · NVIDIA hybrid-GPU support (separate from the theme on purpose).
 # Installs user-space pieces only; prints the one root step (session entry).
-# Undo: rm ~/.config/sway/nvidia.conf and rerun ../install-graphite.sh
+# Undo: rm ~/.config/sway/nvidia.conf and rerun ../install-dmon.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CFG="$HOME/.config"; W="$CFG/sway/waybar"
@@ -37,7 +37,7 @@ fi
 
 pid="$(pgrep -xo sway || true)"
 if [[ -n ${GRAPHITE_NO_RELOAD:-} ]]; then
-  :  # install-graphite.sh reloads once at the end
+  :  # install-dmon.sh reloads once at the end
 elif [[ -n ${SWAYSOCK:-} && "$(sway --version | awk '{print $3}')" != "$(swaymsg -t get_version | jq -r .human_readable)"* ]]; then
   echo "  running sway differs from the installed binary (swayfx installed?) - log out and back in instead of reloading"
 elif [[ -n ${SWAYSOCK:-} ]]; then

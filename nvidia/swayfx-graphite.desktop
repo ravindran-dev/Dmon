@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=SwayFX (Graphite · hybrid GPU)
-Comment=swayfx composited on the Intel iGPU, RTX via PRIME offload
+Name=Dmon Desktop (SwayFX · hybrid GPU)
+Comment=Dmon Desktop on swayfx, composited on the Intel iGPU, RTX via PRIME offload
 Exec=/home/ravi/.local/bin/swayfx-session
 Type=Application
 DesktopNames=sway;wlroots

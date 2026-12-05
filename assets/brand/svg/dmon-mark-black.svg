@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-404.94 -532.44 861.88 861.88" role="img" aria-label="Dmon">
+  <title>Dmon</title>
+  <path fill="#000000" d="M126 -238.8A270 270 0 1 0 270 0V-283L162 -229V0A162 162 0 1 1 126 -101.82Z"/>
+  <path fill="#000000" d="M162 -369Q162 -393 183.47 -403.73L316.63 -470.32Q322 -473 322 -467L322 -369Q322 -345 300.53 -334.27L165.58 -266.79Q162 -265 162 -269Z"/>
+  <rect x="-94" y="-94" width="76" height="76" rx="12" fill="none" stroke="#000000" stroke-width="20"/>
+  <rect x="20" y="-108" width="104" height="104" rx="18" fill="#000000"/>
+  <rect x="-94" y="34" width="76" height="76" rx="12" fill="none" stroke="#000000" stroke-width="20"/>
+  <rect x="34" y="34" width="76" height="76" rx="12" fill="none" stroke="#000000" stroke-width="20"/>
+</svg>

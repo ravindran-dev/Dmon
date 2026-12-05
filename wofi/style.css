@@ -1,3 +1,4 @@
+@import url("dmon-colors.css");
 /* GRAPHITE launcher - glass panel (swayfx layer_effects "wofi"),
  * monochrome selection, monospace everywhere. */
 * {
@@ -9,11 +10,11 @@
 
 window {
   margin: 0;
-  background: rgba(17, 17, 18, 0.95);
-  border: 2px solid rgba(138, 138, 144, 0.85);
+  background: alpha(@bg1, 0.95);
+  border: 2px solid alpha(@fg3, 0.85);
   border-radius: 14px;
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.08);
-  color: #a8a8ad;
+  box-shadow: inset 0 1px alpha(@overlay, 0.08);
+  color: @fg2;
 }
 
 #outer-box {
@@ -25,14 +26,14 @@ window {
   margin: 0 0 10px 0;
   padding: 9px 12px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  color: #cfcfd2;
-  caret-color: #cfcfd2;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: alpha(@overlay, 0.04);
+  color: @fg;
+  caret-color: @fg;
+  border: 1px solid alpha(@overlay, 0.06);
 }
 
 #input:focus {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: alpha(@overlay, 0.14);
   box-shadow: none;
 }
 
@@ -47,21 +48,21 @@ window {
   margin: 1px 0;
   border-radius: 8px;
   outline: none;
-  color: #8a8a90;
+  color: @fg3;
   background-color: transparent;
   transition: all 120ms ease;
 }
 
 #entry:hover {
-  background: rgba(255, 255, 255, 0.04);
-  color: #a8a8ad;
+  background: alpha(@overlay, 0.04);
+  color: @fg2;
 }
 
 #entry:selected {
-  background: rgba(255, 255, 255, 0.09);
-  color: #e4e4e6;
+  background: alpha(@overlay, 0.09);
+  color: @fg;
   outline: none;
-  box-shadow: none;
+  box-shadow: inset 3px 0 @accent;
 }
 
 /* theme leak guards: no focus ring / gradient on the selected row */
@@ -74,7 +75,7 @@ window {
 
 #entry:selected #text,
 #entry:selected image {
-  color: #e4e4e6;
+  color: @fg;
 }
 
 #text {

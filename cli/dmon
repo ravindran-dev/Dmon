@@ -1,0 +1,857 @@
+#!/usr/bin/env python3
+"""dmon - command-line control for Dmon Desktop (a desktop experience on Sway).
+
+Run `dmon --help` or `dmon <command> --help`. Never needs root: commands that
+change system files (boot splash) print or run the exact `sudo` command and
+say so first.
+
+Exit codes: 0 ok, 1 error, 2 usage, 3 `doctor` found problems.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tomllib
+from pathlib import Path
+
+VERSION = "0.1.0"
+HOME = Path.home()
+XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+XDG_DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+XDG_STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
+XDG_CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+
+CONF_DIR = XDG_CONFIG / "dmon"
+CONF_FILE = CONF_DIR / "config.toml"
+THEME_OUT = CONF_DIR / "theme"
+STATE_DIR = XDG_STATE / "dmon"
+BACKUP_DIR = STATE_DIR / "backups"
+
+
+def _data_dir() -> Path:
+    """Installed data (~/.local/share/dmon) or, when run from the repo, the repo."""
+    env = os.environ.get("DMON_DATA")
+    if env:
+        return Path(env)
+    here = Path(__file__).resolve().parent
+    if (here.parent / "branding" / "themes").is_dir():
+        return here.parent
+    return XDG_DATA / "dmon"
+
+
+DATA = _data_dir()
+THEMES = DATA / "branding" / "themes"
+TEMPLATES = DATA / "branding" / "templates"
+
+DEFAULTS = {
+    "appearance": {"theme": "void", "motion": "full"},
+    "panel": {"logo": True},
+}
+MOTION_MS = {"full": 220, "reduced": 0, "off": 0}
+
+# ------------------------------------------------------------------ output
+_TTY = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+
+
+def _c(code: str, s: str) -> str:
+    return f"\033[{code}m{s}\033[0m" if _TTY else s
+
+
+def ok(msg: str) -> None:
+    print(f"  {_c('38;2;184;245;61', '✓')} {msg}")
+
+
+def info(msg: str) -> None:
+    print(f"  {_c('2', '·')} {msg}")
+
+
+def warn(msg: str) -> None:
+    print(f"  {_c('38;2;245;196;81', '!')} {msg}", file=sys.stderr)
+
+
+def fail(msg: str, code: int = 1) -> "NoReturn":  # type: ignore[name-defined]
+    print(f"dmon: {msg}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def head(msg: str) -> None:
+    print(_c("1", msg))
+
+
+def emit_json(obj) -> None:
+    print(json.dumps(obj, indent=2, default=str))
+
+
+def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def have(cmd: str) -> bool:
+    return shutil.which(cmd) is not None
+
+
+# ------------------------------------------------------------------ config
+def load_config() -> dict:
+    cfg = json.loads(json.dumps(DEFAULTS))
+    if CONF_FILE.exists():
+        try:
+            user = tomllib.loads(CONF_FILE.read_text())
+        except tomllib.TOMLDecodeError as e:
+            fail(f"{CONF_FILE}: invalid TOML ({e}); fix it or run `dmon config reset`")
+        for sect, vals in user.items():
+            if isinstance(vals, dict):
+                cfg.setdefault(sect, {}).update(vals)
+    return cfg
+
+
+def _toml_value(v) -> str:
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    return json.dumps(str(v))
+
+
+def save_config(cfg: dict) -> None:
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    lines = ["# Dmon Desktop configuration. Edit freely, or use `dmon config set`.",
+             "# Schema: docs/configuration.md", ""]
+    for sect, vals in cfg.items():
+        lines.append(f"[{sect}]")
+        for k, v in vals.items():
+            lines.append(f"{k} = {_toml_value(v)}")
+        lines.append("")
+    tmp = CONF_FILE.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines))
+    tmp.replace(CONF_FILE)
+
+
+def validate_config(cfg: dict) -> list[str]:
+    errs = []
+    if cfg["appearance"].get("theme") not in theme_ids():
+        errs.append(f"appearance.theme = {cfg['appearance'].get('theme')!r} is not an installed theme")
+    if cfg["appearance"].get("motion") not in MOTION_MS:
+        errs.append(f"appearance.motion must be one of {', '.join(MOTION_MS)}")
+    if not isinstance(cfg["panel"].get("logo"), bool):
+        errs.append("panel.logo must be true or false")
+    return errs
+
+
+# ------------------------------------------------------------------ themes
+def theme_ids() -> list[str]:
+    return sorted(p.stem for p in THEMES.glob("*.json"))
+
+
+def load_theme(tid: str) -> dict:
+    p = THEMES / f"{tid}.json"
+    if not p.exists():
+        fail(f"unknown theme {tid!r}; available: {', '.join(theme_ids())}", 2)
+    t = json.loads(p.read_text())
+    t["colors"] = {k: v.upper() for k, v in t["colors"].items()}
+    return t
+
+
+def _rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _mix(a: str, b: str, t: float) -> str:
+    ra, rb = _rgb(a), _rgb(b)
+    return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(ra, rb))
+
+
+def ansi_palette(c: dict) -> list[str]:
+    base = [c["elevated"], c["error"], c["success"], c["warning"],
+            c["info"], c["magenta"], c["cyan"], c["fg2"]]
+    bright = [c["faint"]] + [_mix(x, c["fg"], 0.25) for x in base[1:7]] + [c["fg"]]
+    return base + bright
+
+
+def render(text: str, t: dict, extra: dict) -> str:
+    c = dict(t["colors"])
+    for i, col in enumerate(ansi_palette(t["colors"])):
+        c[f"ansi{i}"] = col
+
+    def sub(m: re.Match) -> str:
+        name, filt, arg = m.group(1), m.group(2), m.group(3)
+        if name in c:
+            v = c[name]
+            if filt == "bare":
+                return v.lstrip("#") + (arg or "")
+            if filt == "rgb":
+                return ", ".join(map(str, _rgb(v)))
+            return v
+        if name in extra:
+            return str(extra[name])
+        raise KeyError(f"template variable {name!r}")
+    return re.sub(r"\{\{(\w+)(?:\|(\w+)(?:,([0-9A-Fa-f]+))?)?\}\}", sub, text)
+
+
+def targets() -> list[tuple[str, Path, str | None]]:
+    """(template, output, requirement) - requirement: a command that must exist."""
+    sway = XDG_CONFIG / "sway"
+    return [
+        ("gtk-colors.css", THEME_OUT / "colors.css", None),
+        ("sway-theme.conf", sway / "dmon-theme.conf", "sway"),
+        ("swayfx-theme.conf", sway / "dmon-theme-fx.conf", "sway"),
+        ("mako.conf", XDG_CONFIG / "mako" / "config", "mako"),
+        ("kitty-theme.conf", XDG_CONFIG / "kitty" / "dmon-theme.conf", "kitty"),
+        ("foot-theme.ini", XDG_CONFIG / "foot" / "dmon-theme.ini", "foot"),
+        ("btop.theme", XDG_CONFIG / "btop" / "themes" / "dmon.theme", "btop"),
+        ("hyprlock-colors.conf", sway / "graphite" / "dmon-colors.conf", "hyprlock"),
+        ("swaylock.conf", XDG_CONFIG / "swaylock" / "config", "swaylock"),
+        ("fastfetch.jsonc", XDG_CONFIG / "fastfetch" / "dmon.jsonc", "fastfetch"),
+    ]
+
+
+def is_swayfx() -> bool:
+    r = run(["sway", "--version"]) if have("sway") else None
+    return bool(r and "swayfx" in r.stdout.lower())
+
+
+def render_theme(tid: str, dry: bool = False) -> list[Path]:
+    t = load_theme(tid)
+    extra = {
+        "theme_name": t["name"], "theme_id": t["id"], "glass": t.get("glass", 0.8),
+        "home": str(HOME), "data": str(DATA), "version": VERSION,
+        "lockscreen": str(XDG_CONFIG / "sway" / "graphite" / "lockscreen.png"),
+    }
+    written = []
+    for tmpl, out, req in targets():
+        if req and not have(req):
+            continue
+        if tmpl == "swayfx-theme.conf" and not is_swayfx():
+            if not dry and out.exists():
+                out.unlink()
+            continue
+        text = render((TEMPLATES / tmpl).read_text(), t, extra)
+        if dry:
+            info(f"would write {out}")
+            written.append(out)
+            continue
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if not out.exists() or out.read_text() != text:
+            tmp = out.with_name(out.name + ".dmon-tmp")
+            tmp.write_text(text)
+            tmp.replace(out)
+        written.append(out)
+    tokens = {"id": t["id"], "name": t["name"], "mode": t["mode"], "glass": t.get("glass", 0.8),
+              "colors": t["colors"], "ansi": ansi_palette(t["colors"])}
+    if dry:
+        info(f"would write {THEME_OUT / 'tokens.json'}")
+    else:
+        THEME_OUT.mkdir(parents=True, exist_ok=True)
+        (THEME_OUT / "tokens.json").write_text(json.dumps(tokens, indent=2) + "\n")
+        link_gtk_colors()
+    return written
+
+
+def gtk_style_dirs() -> list[Path]:
+    """Every directory holding a stylesheet that imports dmon-colors.css."""
+    dirs = []
+    for base in (XDG_CONFIG / "sway" / "waybar", XDG_CONFIG / "wofi", XDG_DATA / "ai-usage"):
+        if not base.is_dir():
+            continue
+        for css in base.rglob("*.css"):
+            try:
+                if "dmon-colors.css" in css.read_text(errors="ignore"):
+                    dirs.append(css.parent)
+            except OSError:
+                pass
+    return sorted(set(dirs))
+
+
+def link_gtk_colors() -> None:
+    src = THEME_OUT / "colors.css"
+    for d in gtk_style_dirs():
+        dst = d / "dmon-colors.css"
+        if dst.is_symlink() and os.readlink(dst) == str(src):
+            continue
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        dst.symlink_to(src)
+
+
+# ------------------------------------------------------------------ reload
+def sway_running() -> bool:
+    return bool(os.environ.get("SWAYSOCK")) and run(["swaymsg", "-t", "get_version"]).returncode == 0
+
+
+def reload_components(quiet: bool = False) -> dict:
+    res = {}
+    if sway_running():
+        cfg = XDG_CONFIG / "sway" / "config"
+        v = run(["sway", "--validate", "-c", str(cfg)])
+        if "ERROR" in (v.stdout + v.stderr):
+            res["sway"] = "config invalid - not reloaded"
+        else:
+            res["sway"] = "reloaded" if run(["swaymsg", "reload"]).returncode == 0 else "reload failed"
+    else:
+        res["sway"] = "not running"
+    res["waybar"] = "reloaded" if run(["pkill", "-USR2", "-x", "waybar"]).returncode == 0 else "not running"
+    if have("makoctl"):
+        res["mako"] = "reloaded" if run(["makoctl", "reload"]).returncode == 0 else "not running"
+    res["kitty"] = "reloaded" if run(["pkill", "-USR1", "-x", "kitty"]).returncode == 0 else "not running"
+    res["popups"] = restart_popups()
+    if not quiet:
+        for k, v in res.items():
+            (ok if v in ("reloaded", "restarted") else info)(f"{k}: {v}")
+    return res
+
+
+POPUPS = ["wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper",
+          "notifications", "media", "power", "netspeed"]
+
+
+def restart_popups() -> str:
+    """Warm popup servers pre-import GTK and the stylesheet; restart them so
+    they pick up new colours. Only restarts servers that were running."""
+    r = run(["pgrep", "-af", "_popup.py --serve"])
+    # only real popup servers: argv[0] is python, argv[1] a *_popup.py script
+    running = [ln for ln in r.stdout.splitlines()
+               if len(ln.split()) >= 3 and Path(ln.split()[1]).name.startswith("python")
+               and ln.split()[2].endswith("_popup.py")]
+    if not running:
+        return "not running"
+    for ln in running:
+        pid = ln.split()[0]
+        try:
+            os.kill(int(pid), 15)
+        except (ProcessLookupError, ValueError, PermissionError):
+            pass
+    w = XDG_CONFIG / "sway" / "waybar"
+    for p in POPUPS:
+        script = w / f"{p}-popup" / f"{p}_popup.py"
+        if script.exists():
+            subprocess.Popen(["python3", str(script), "--serve"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    au = HOME / ".local/bin/ai-usage-popup"
+    if au.exists():
+        subprocess.Popen([str(au), "--serve"], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    return "restarted"
+
+
+def apply_motion(level: str) -> str:
+    if not sway_running() or not is_swayfx():
+        return "saved (applies to swayfx only)"
+    ms = MOTION_MS[level]
+    r = run(["swaymsg", f"animation_duration_ms {ms}"])
+    return f"swayfx animation_duration_ms {ms}" if r.returncode == 0 else "swayfx refused animation_duration_ms"
+
+
+# ------------------------------------------------------------------ commands
+def cmd_theme(a) -> int:
+    cfg = load_config()
+    if a.action in (None, "current"):
+        t = load_theme(cfg["appearance"]["theme"])
+        if a.json:
+            emit_json({"id": t["id"], "name": t["name"], "mode": t["mode"]})
+        else:
+            print(f"{t['name']} ({t['id']}, {t['mode']})")
+        return 0
+    if a.action == "list":
+        rows = [load_theme(i) for i in theme_ids()]
+        if a.json:
+            emit_json([{"id": t["id"], "name": t["name"], "mode": t["mode"],
+                        "description": t.get("description", ""),
+                        "active": t["id"] == cfg["appearance"]["theme"]} for t in rows])
+            return 0
+        for t in rows:
+            mark = _c("38;2;184;245;61", "●") if t["id"] == cfg["appearance"]["theme"] else " "
+            sw = "".join(_swatch(t["colors"][k]) for k in ("bg0", "surface", "fg2", "fg", "accent"))
+            print(f" {mark} {t['id']:<7} {sw}  {t['name']:<12} {_c('2', t.get('description', ''))}")
+        return 0
+    if a.action == "preview":
+        t = load_theme(a.name or cfg["appearance"]["theme"])
+        print(_c("1", t["name"]))
+        for k, v in t["colors"].items():
+            print(f"  {_swatch(v)}{_swatch(v)} {k:<13} {v}")
+        print("  ansi " + "".join(_swatch(x) for x in ansi_palette(t["colors"])))
+        return 0
+    if a.action == "set":
+        if not a.name:
+            fail("usage: dmon theme set <id>", 2)
+        t = load_theme(a.name)
+        if a.dry_run:
+            head(f"dry run: theme → {t['name']}")
+            render_theme(t["id"], dry=True)
+            return 0
+        cfg["appearance"]["theme"] = t["id"]
+        save_config(cfg)
+        files = render_theme(t["id"])
+        head(f"theme → {t['name']}")
+        ok(f"rendered {len(files)} files + tokens.json")
+        if not a.no_reload:
+            reload_components()
+        return 0
+    fail(f"unknown theme action {a.action!r}", 2)
+
+
+def _swatch(h: str) -> str:
+    if not _TTY:
+        return ""
+    r, g, b = _rgb(h)
+    return f"\033[48;2;{r};{g};{b}m  \033[0m"
+
+
+def cmd_reload(a) -> int:
+    cfg = load_config()
+    errs = validate_config(cfg)
+    if errs:
+        for e in errs:
+            warn(e)
+        return 1
+    render_theme(cfg["appearance"]["theme"])
+    res = reload_components(quiet=a.json)
+    if a.json:
+        emit_json(res)
+    return 0
+
+
+def cmd_motion(a) -> int:
+    cfg = load_config()
+    if not a.level:
+        print(cfg["appearance"]["motion"])
+        return 0
+    cfg["appearance"]["motion"] = a.level
+    save_config(cfg)
+    ok(f"motion → {a.level}: {apply_motion(a.level)}")
+    return 0
+
+
+def _components() -> dict:
+    def alive(name: str, full: bool = False) -> bool:
+        return run(["pgrep", "-f" if full else "-x", name]).returncode == 0
+    return {
+        "panel (waybar)": alive("waybar"),
+        "notifications (mako)": alive("mako"),
+        "idle (swayidle)": alive("swayidle"),
+        "wallpaper (awww)": alive("awww-daemon") or alive("swww-daemon"),
+        "popup servers": alive("_popup.py --serve", True),
+        "power daemon (graphite-powerd)": alive("graphite-powerd", True),
+    }
+
+
+def _plymouth() -> dict:
+    conf = Path("/etc/plymouth/plymouthd.conf")
+    theme = None
+    if conf.exists():
+        m = re.search(r"^Theme=(\S+)", conf.read_text(errors="ignore"), re.M)
+        theme = m.group(1) if m else None
+    cmdline = Path("/proc/cmdline").read_text()
+    return {"installed": have("plymouth") or Path("/usr/bin/plymouthd").exists(),
+            "theme": theme, "dmon_theme_present": Path("/usr/share/plymouth/themes/dmon").is_dir(),
+            "splash_on_cmdline": " splash" in f" {cmdline}"}
+
+
+def cmd_status(a) -> int:
+    cfg = load_config()
+    comp = "none"
+    ver = None
+    if sway_running():
+        ver = json.loads(run(["swaymsg", "-t", "get_version"]).stdout).get("human_readable")
+        comp = "swayfx" if is_swayfx() else "sway"
+    host = {}
+    try:
+        for ln in Path("/etc/os-release").read_text().splitlines():
+            k, _, v = ln.partition("=")
+            host[k] = v.strip('"')
+    except OSError:
+        pass
+    st = {
+        "dmon": VERSION, "data": str(DATA), "config": str(CONF_FILE),
+        "theme": cfg["appearance"]["theme"], "motion": cfg["appearance"]["motion"],
+        "compositor": comp, "compositor_version": ver,
+        "session": os.environ.get("XDG_SESSION_TYPE", "unknown"),
+        "host_os": host.get("PRETTY_NAME", "unknown"), "kernel": os.uname().release,
+        "components": _components(), "boot_splash": _plymouth(),
+    }
+    if a.json:
+        emit_json(st)
+        return 0
+    head(f"Dmon Desktop {VERSION}")
+    print(f"  theme       {load_theme(st['theme'])['name']}   motion {st['motion']}")
+    print(f"  compositor  {comp} {ver or ''} on {st['session']}   (Dmon runs on Sway)")
+    print(f"  host        {st['host_os']}, kernel {st['kernel']}")
+    print("  components")
+    for k, v in st["components"].items():
+        print(f"    {_c('38;2;184;245;61', '●') if v else _c('2', '○')} {k}")
+    b = st["boot_splash"]
+    bs = (f"plymouth theme {b['theme']}" if b["installed"] else "plymouth not installed")
+    print(f"  boot        {bs}{'' if b['splash_on_cmdline'] else ', splash not on kernel cmdline'}")
+    return 0
+
+
+def cmd_doctor(a) -> int:
+    checks: list[dict] = []
+
+    def check(name: str, passed: bool, fix: str = "", level: str = "error") -> None:
+        checks.append({"check": name, "ok": bool(passed), "level": level, "fix": fix})
+
+    cfg = load_config()
+    for e in validate_config(cfg):
+        check("config valid", False, e)
+    check("config valid", not validate_config(cfg), "")
+    for cmd in ("sway", "waybar", "mako", "wofi", "swayidle", "grim", "slurp", "wl-copy", "jq", "python3"):
+        check(f"command: {cmd}", have(cmd), f"sudo pacman -S --needed {cmd if cmd != 'wl-copy' else 'wl-clipboard'}")
+    check("command: hyprlock (Dmon Lock)", have("hyprlock"), "sudo pacman -S hyprlock", "warn")
+    fonts = run(["fc-list", ":", "family"]).stdout if have("fc-list") else ""
+    check("font: JetBrainsMono Nerd Font", "JetBrainsMono Nerd Font" in fonts, "sudo pacman -S ttf-jetbrains-mono-nerd")
+    check("font: Inter (UI font, optional)", re.search(r"^Inter\b", fonts, re.M) is not None,
+          "sudo pacman -S inter-font", "warn")
+    check("theme rendered", (THEME_OUT / "colors.css").exists() and (THEME_OUT / "tokens.json").exists(),
+          "dmon reload")
+    swc = XDG_CONFIG / "sway" / "config"
+    sw = swc.read_text() if swc.exists() else ""
+    check("sway includes dmon-theme.conf", "dmon-theme.conf" in sw, "./install-dmon.sh")
+    missing = [str(d) for d in gtk_style_dirs() if not (d / "dmon-colors.css").exists()]
+    check("GTK stylesheets linked to theme", not missing, "dmon reload" + (f"  (missing in {missing[0]})" if missing else ""))
+    if have("sway"):
+        v = run(["sway", "--validate", "-c", str(swc)])
+        check("sway config validates", "ERROR" not in (v.stdout + v.stderr), "sway --validate to see errors")
+    check("dmon_theme library installed", (XDG_DATA / "dmon/lib/dmon_theme.py").exists(), "./install-dmon.sh")
+    p = _plymouth()
+    check("boot splash: plymouth installed", p["installed"], "dmon boot install", "warn")
+    if p["installed"]:
+        check("boot splash: Dmon Awakening active", p["theme"] == "dmon", "dmon boot install", "warn")
+        check("boot splash: 'splash' on kernel cmdline", p["splash_on_cmdline"],
+              "dmon boot install (regenerates grub.cfg)", "warn")
+    bad = [c for c in checks if not c["ok"] and c["level"] == "error"]
+    if a.json:
+        emit_json({"ok": not bad, "checks": checks})
+    else:
+        head("Dmon Doctor")
+        seen = set()
+        for c in checks:
+            if c["check"] in seen and c["ok"]:
+                continue
+            seen.add(c["check"])
+            if c["ok"]:
+                ok(c["check"])
+            elif c["level"] == "warn":
+                print(f"  {_c('38;2;245;196;81', '!')} {c['check']}  →  {c['fix']}")
+            else:
+                print(f"  {_c('38;2;248;113;113', '✗')} {c['check']}  →  {c['fix']}")
+        print()
+        print(f"  {len(bad)} problem(s), {sum(1 for c in checks if not c['ok'] and c['level'] == 'warn')} warning(s)")
+    return 3 if bad else 0
+
+
+def cmd_config(a) -> int:
+    cfg = load_config()
+    if a.action in (None, "show"):
+        if a.json:
+            emit_json(cfg)
+        else:
+            print(CONF_FILE.read_text() if CONF_FILE.exists() else "(defaults - no config file yet)\n" + json.dumps(cfg, indent=2))
+        return 0
+    if a.action == "path":
+        print(CONF_FILE)
+        return 0
+    if a.action == "get":
+        sect, _, key = (a.key or "").partition(".")
+        if sect not in cfg or key not in cfg[sect]:
+            fail(f"no such key {a.key!r}", 2)
+        print(_toml_value(cfg[sect][key]).strip('"'))
+        return 0
+    if a.action == "set":
+        sect, _, key = (a.key or "").partition(".")
+        if sect not in DEFAULTS or key not in DEFAULTS[sect]:
+            fail(f"unknown key {a.key!r}; known: " +
+                 ", ".join(f"{s}.{k}" for s in DEFAULTS for k in DEFAULTS[s]), 2)
+        val = a.value
+        if isinstance(DEFAULTS[sect][key], bool):
+            if val not in ("true", "false"):
+                fail(f"{a.key} takes true or false", 2)
+            val = val == "true"
+        new = json.loads(json.dumps(cfg))
+        new[sect][key] = val
+        errs = validate_config(new)
+        if errs:
+            fail("; ".join(errs), 2)
+        save_config(new)
+        ok(f"{a.key} = {_toml_value(val)}   (run `dmon reload` to apply)")
+        return 0
+    if a.action == "reset":
+        if not a.yes and not confirm(f"Reset {CONF_FILE} to defaults? A backup is kept."):
+            return 1
+        if CONF_FILE.exists():
+            shutil.copy2(CONF_FILE, CONF_FILE.with_suffix(f".toml.bak-{_stamp()}"))
+        save_config(json.loads(json.dumps(DEFAULTS)))
+        ok("config reset to defaults")
+        return 0
+    fail(f"unknown config action {a.action!r}", 2)
+
+
+def confirm(q: str) -> bool:
+    if not sys.stdin.isatty():
+        warn("not a terminal; pass --yes to confirm")
+        return False
+    return input(f"{q} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def _stamp() -> str:
+    return _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+BACKUP_PATHS = ["dmon", "sway", "mako", "wofi", "swaylock", "foot", "kitty/kitty.conf",
+                "kitty/dmon.conf", "kitty/dmon-theme.conf", "btop/btop.conf", "btop/themes/dmon.theme",
+                "fastfetch/dmon.jsonc"]
+
+
+def cmd_backup(a) -> int:
+    present = [p for p in BACKUP_PATHS if (XDG_CONFIG / p).exists()]
+    out = BACKUP_DIR / f"dmon-{_stamp()}.tar.gz"
+    n = 1
+    while out.exists():                      # never overwrite (restore takes a safety backup)
+        n += 1
+        out = BACKUP_DIR / f"dmon-{_stamp()}-{n}.tar.gz"
+    if a.dry_run:
+        head(f"dry run: would archive to {out}")
+        for p in present:
+            info(str(XDG_CONFIG / p))
+        return 0
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(out, "w:gz") as tar:
+        for p in present:
+            tar.add(XDG_CONFIG / p, arcname=p,
+                    filter=lambda ti: None if "__pycache__" in ti.name or ti.name.endswith(".log") else ti)
+    os.chmod(out, 0o600)
+    ok(f"backup written: {out} ({out.stat().st_size // 1024} KiB)")
+    return 0
+
+
+def cmd_restore(a) -> int:
+    if not a.archive:
+        backs = sorted(BACKUP_DIR.glob("dmon-*.tar.gz"))
+        if not backs:
+            print("no backups yet - create one with `dmon backup`")
+            return 0
+        head("backups (newest last)")
+        for b in backs:
+            print(f"  {b}")
+        return 0
+    arc = Path(a.archive).expanduser()
+    if not arc.exists():
+        fail(f"{arc}: no such file")
+    with tarfile.open(arc) as tar:
+        names = sorted({m.name.split("/")[0] for m in tar.getmembers()})
+        unknown = [n for n in names if n not in {p.split("/")[0] for p in BACKUP_PATHS}]
+        if unknown:
+            fail(f"{arc.name} contains paths dmon did not back up ({', '.join(unknown)}); refusing")
+        if a.dry_run:
+            head(f"dry run: would restore {', '.join(names)} into {XDG_CONFIG}")
+            return 0
+        if not a.yes and not confirm(f"Restore {', '.join(names)} from {arc.name}? Current files are backed up first."):
+            return 1
+        cmd_backup(argparse.Namespace(dry_run=False))
+        tar.extractall(XDG_CONFIG, filter="data")   # blocks absolute paths, .. and unsafe links
+    ok(f"restored from {arc}")
+    info("run `dmon reload` to apply")
+    return 0
+
+
+LOGS = {
+    "session": XDG_DATA / "sddm" / "wayland-session.log",   # sway + everything it spawns
+    "lock": RUNTIME / "graphite-lock.log",
+}
+
+
+def cmd_logs(a) -> int:
+    if a.list:
+        for k, p in LOGS.items():
+            print(f"  {k:<8} {p}{'' if p.exists() else '  (none yet)'}")
+        return 0
+    name = a.component or "session"
+    p = LOGS.get(name)
+    if not p:
+        fail(f"unknown log {name!r}; try `dmon logs --list`", 2)
+    if not p.exists():
+        print(f"(no log yet at {p})")
+        return 0
+    print("\n".join(p.read_text(errors="replace").splitlines()[-a.lines:]))
+    return 0
+
+
+def cmd_lock(a) -> int:
+    script = XDG_CONFIG / "sway" / "lock.sh"
+    if not script.exists():
+        fail(f"{script} missing - run ./install-dmon.sh")
+    os.execv(str(script), [str(script)])
+
+
+def cmd_fetch(a) -> int:
+    conf = XDG_CONFIG / "fastfetch" / "dmon.jsonc"
+    if not have("fastfetch"):
+        fail("fastfetch is not installed (sudo pacman -S fastfetch)")
+    if not conf.exists():
+        render_theme(load_config()["appearance"]["theme"])
+    os.execvp("fastfetch", ["fastfetch", "-c", str(conf)])
+
+
+def cmd_wallpaper(a) -> int:
+    picker = XDG_CONFIG / "sway" / "wallpaper" / "wallpaper.py"
+    coll = HOME / "Pictures" / "wallpapers" / "Dmon"
+    if a.action in (None, "list"):
+        walls = sorted(coll.glob("*.png")) + sorted(coll.glob("*.jpg"))
+        if a.json:
+            emit_json([str(w) for w in walls])
+        else:
+            head(f"Dmon wallpapers ({coll})")
+            for w in walls:
+                print(f"  {w.name}")
+        return 0
+    if a.action == "set":
+        if not a.path:
+            fail("usage: dmon wallpaper set <file|name>", 2)
+        p = Path(a.path).expanduser()
+        if not p.exists():
+            p = coll / a.path
+        if not p.exists():
+            fail(f"{a.path}: not found (see `dmon wallpaper list`)")
+        if not picker.exists():
+            fail(f"{picker} missing - run ./install-dmon.sh")
+        r = run(["python3", str(picker), "set", str(p.resolve()), "--color"])
+        if r.returncode != 0:
+            fail(r.stderr.strip() or "wallpaper backend failed")
+        ok(f"wallpaper → {p.name} (lock screen image regenerated)")
+        return 0
+    if a.action == "pick":
+        popup = XDG_CONFIG / "sway" / "waybar" / "scripts" / "popup.sh"
+        os.execv(str(popup), [str(popup), "wallpaper"])
+    fail(f"unknown wallpaper action {a.action!r}", 2)
+
+
+def cmd_boot(a) -> int:
+    script = DATA / "boot" / "install-boot-splash.sh"
+    if a.action in (None, "status"):
+        p = _plymouth()
+        if a.json:
+            emit_json(p)
+            return 0
+        head("Dmon Awakening (boot splash)")
+        print(f"  plymouth installed   {p['installed']}")
+        print(f"  active theme         {p['theme'] or '-'}")
+        print(f"  dmon theme present   {p['dmon_theme_present']}")
+        print(f"  splash on cmdline    {p['splash_on_cmdline']}")
+        return 0
+    flags = {"install": [], "uninstall": ["--uninstall"], "preview": ["--preview"]}[a.action]
+    if a.static:
+        flags.append("--static")
+    if a.dry_run:
+        flags.append("--dry-run")
+    cmd = ["sudo", str(script), *flags]
+    if a.action != "preview" and not a.dry_run:
+        print("This changes system boot files (Plymouth theme, mkinitcpio HOOKS, GRUB cmdline)")
+        print("and rebuilds the initramfs. Every file is backed up first. It needs root:")
+    print("  " + " ".join(cmd))
+    if not a.run:
+        print("Re-run with --run to execute it now (sudo will ask for your password).")
+        return 0
+    os.execvp("sudo", cmd)
+
+
+def cmd_completion(a) -> int:
+    f = DATA / "cli" / "completions" / {"bash": "dmon.bash", "zsh": "_dmon", "fish": "dmon.fish"}[a.shell]
+    print(f.read_text())
+    return 0
+
+
+def cmd_init(a) -> int:
+    head("Dmon init")
+    if not CONF_FILE.exists():
+        save_config(json.loads(json.dumps(DEFAULTS)))
+        ok(f"wrote {CONF_FILE}")
+    else:
+        info(f"kept existing {CONF_FILE}")
+    cfg = load_config()
+    files = render_theme(cfg["appearance"]["theme"])
+    ok(f"rendered {load_theme(cfg['appearance']['theme'])['name']} ({len(files)} files)")
+    for d in (STATE_DIR, XDG_CACHE / "dmon"):
+        d.mkdir(parents=True, exist_ok=True)
+    info("next: `dmon doctor` to check the rest of the desktop")
+    return 0
+
+
+# ------------------------------------------------------------------ parser
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="dmon", description="Dmon Desktop - own your space. A desktop experience powered by Sway.",
+        epilog="Docs: docs/cli.md   Config: ~/.config/dmon/config.toml")
+    p.add_argument("-V", "--version", action="version", version=f"dmon {VERSION}")
+    sub = p.add_subparsers(dest="cmd", metavar="<command>")
+
+    def add(name, fn, help_, json_=False):
+        sp = sub.add_parser(name, help=help_, description=help_)
+        sp.set_defaults(fn=fn)
+        if json_:
+            sp.add_argument("--json", action="store_true", help="machine-readable output")
+        return sp
+
+    add("init", cmd_init, "create config and render the active theme")
+    add("status", cmd_status, "show version, theme, compositor and running components", True)
+    add("doctor", cmd_doctor, "diagnose the installation (exit 3 on problems)", True)
+    add("reload", cmd_reload, "re-render the theme and reload sway, panel, notifications", True)
+    sp = add("theme", cmd_theme, "list, preview or switch themes", True)
+    sp.add_argument("action", nargs="?", choices=["list", "current", "set", "preview"])
+    sp.add_argument("name", nargs="?")
+    sp.add_argument("-n", "--dry-run", action="store_true", help="show what would change")
+    sp.add_argument("--no-reload", action="store_true", help="render files only")
+    sp = add("motion", cmd_motion, "get or set motion intensity (full, reduced, off)")
+    sp.add_argument("level", nargs="?", choices=list(MOTION_MS))
+    sp = add("config", cmd_config, "show, get, set or reset configuration", True)
+    sp.add_argument("action", nargs="?", choices=["show", "path", "get", "set", "reset"])
+    sp.add_argument("key", nargs="?")
+    sp.add_argument("value", nargs="?")
+    sp.add_argument("-y", "--yes", action="store_true")
+    sp = add("wallpaper", cmd_wallpaper, "list, set or pick wallpapers", True)
+    sp.add_argument("action", nargs="?", choices=["list", "set", "pick"])
+    sp.add_argument("path", nargs="?")
+    sp = add("boot", cmd_boot, "Dmon Awakening boot splash: status, install, uninstall, preview", True)
+    sp.add_argument("action", nargs="?", choices=["status", "install", "uninstall", "preview"])
+    sp.add_argument("--static", action="store_true", help="reduced-motion splash (no intro animation)")
+    sp.add_argument("-n", "--dry-run", action="store_true")
+    sp.add_argument("--run", action="store_true", help="execute the sudo command instead of printing it")
+    sp = add("backup", cmd_backup, "archive Dmon-managed config to ~/.local/state/dmon/backups")
+    sp.add_argument("-n", "--dry-run", action="store_true")
+    sp = add("restore", cmd_restore, "list backups, or restore one")
+    sp.add_argument("archive", nargs="?")
+    sp.add_argument("-n", "--dry-run", action="store_true")
+    sp.add_argument("-y", "--yes", action="store_true")
+    sp = add("logs", cmd_logs, "show the session log (sway and its children) or the lock log")
+    sp.add_argument("component", nargs="?")
+    sp.add_argument("-n", "--lines", type=int, default=60)
+    sp.add_argument("--list", action="store_true")
+    add("lock", cmd_lock, "lock the session now (Dmon Lock)")
+    add("fetch", cmd_fetch, "system summary with the Dmon logo (fastfetch)")
+    sp = add("completion", cmd_completion, "print shell completion script")
+    sp.add_argument("shell", choices=["bash", "zsh", "fish"])
+    return p
+
+
+def main(argv=None) -> int:
+    p = build_parser()
+    a = p.parse_args(argv)
+    if not getattr(a, "fn", None):
+        p.print_help()
+        return 0
+    if not THEMES.is_dir():
+        fail(f"Dmon data not found at {DATA} - run ./install-dmon.sh")
+    try:
+        return a.fn(a) or 0
+    except KeyboardInterrupt:
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

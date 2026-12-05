@@ -1,0 +1,247 @@
+# Dmon Awakening - Plymouth boot splash for Dmon Desktop.
+# GENERATED from boot/plymouth/dmon.script.in by boot/plymouth/build.py.
+#
+# Timeline at Plymouth's 50 Hz refresh (1 frame = 20 ms), boot only:
+#   0-0.30 s  initialization  lime point fades in and pulses once
+#   0.2-0.8   formation       lines grow through the tile-grid gaps, four
+#                             tiles slide out of the centre into place
+#   0.7-1.25  formation       the bowl and stem draw themselves around the grid
+#   1.15-1.4  activation      lime tab drops in, accent glow blooms, settles
+#   1.3-1.7   activation      a light sweep crosses the mark
+#   1.5-1.85  wordmark        "dmon" fades in, rising 10 px
+#   1.75 s -> loader          four segments, a light travelling across them
+#                             (1.4 s loop) for as long as boot really runs
+# Shutdown/reboot show the finished mark at once with a label. The loader is
+# indeterminate on purpose: Plymouth's boot "progress" is an estimate from
+# previous boots, not a measurement, so no percentage is ever shown.
+# Press Esc at any time for the verbose boot log (Plymouth built-in).
+
+reduced = 0;   # REDUCED_MOTION: set to 1 by `dmon boot install --static`
+
+Window.SetBackgroundTopColor(0.035, 0.043, 0.055);      # #090B0E
+Window.SetBackgroundBottomColor(0.035, 0.043, 0.055);
+
+W = Window.GetWidth();
+H = Window.GetHeight();
+X0 = Window.GetX();
+Y0 = Window.GetY();
+if (H >= 1800) { pre = "x2-"; k = 2; } else { pre = ""; k = 1; }
+
+fun img(name) { return Image(global.pre + name + ".png"); }
+fun clamp01(v) { if (v < 0) return 0; if (v > 1) return 1; return v; }
+fun ease(v) { v = clamp01(v); return v * v * (3 - 2 * v); }
+fun span(t, a, b) { return clamp01((t - a) / (b - a)); }
+
+# ---------------------------------------------------------------- layout
+static_img = img("static");
+C = static_img.GetWidth();                 # canvas edge (256 px at 1x)
+cx = X0 + W / 2;
+my = Y0 + H / 2 - 56 * k;                  # mark centre
+mx0 = cx - C / 2;
+my0 = my - C / 2;
+
+# ---------------------------------------------------------------- sprites
+point = Sprite(img("point"));  point.SetPosition(mx0, my0, 5);  point.SetOpacity(0);
+lines = Sprite();              lines.SetPosition(mx0, my0, 4);
+for (i = 0; i < 10; i++) line_img[i] = img("lines-" + i);
+
+tile_dx[0] = 16.2; tile_dy[0] = 16.2;
+tile_dx[1] = -16.2; tile_dy[1] = 16.2;
+tile_dx[2] = 16.2; tile_dy[2] = -16.2;
+tile_dx[3] = -16.2; tile_dy[3] = -16.2;
+for (i = 0; i < 4; i++) {
+  tile[i] = Sprite(img("tile-" + i));
+  tile[i].SetPosition(mx0, my0, 6);
+  tile[i].SetOpacity(0);
+}
+
+body = Sprite();               body.SetPosition(mx0, my0, 7);
+for (i = 0; i < 24; i++) reveal_img[i] = img("reveal-" + i);
+body_img = img("body");
+
+glow = Sprite(img("glow"));    glow.SetPosition(mx0, my0, 3);  glow.SetOpacity(0);
+tab  = Sprite(img("tab"));     tab.SetPosition(mx0, my0, 8);   tab.SetOpacity(0);
+sweep = Sprite();              sweep.SetPosition(mx0, my0, 9);
+for (i = 0; i < 12; i++) sweep_img[i] = img("sweep-" + i);
+
+wm_img = img("wordmark");
+wm = Sprite(wm_img);
+wm_x = cx - wm_img.GetWidth() / 2;
+wm_y = my + C * 0.37 + 26 * k;
+wm.SetPosition(wm_x, wm_y, 10);
+wm.SetOpacity(0);
+
+seg_off_img = img("seg-off");
+seg_on_img = img("seg-on");
+sw = seg_off_img.GetWidth();
+sg = 6 * k;
+lx = cx - (4 * sw + 3 * sg) / 2;
+ly = wm_y + wm_img.GetHeight() + 30 * k;
+for (i = 0; i < 4; i++) {
+  seg_off[i] = Sprite(seg_off_img);
+  seg_off[i].SetPosition(lx + i * (sw + sg), ly, 10);
+  seg_off[i].SetOpacity(0);
+  seg_on[i] = Sprite(seg_on_img);
+  seg_on[i].SetPosition(lx + i * (sw + sg), ly, 11);
+  seg_on[i].SetOpacity(0);
+}
+
+status = Sprite();             status.SetZ(10);                 # mode label / messages
+prompt = Sprite();             prompt.SetZ(20);
+entry_img = img("entry");
+entry = Sprite(entry_img);     entry.SetOpacity(0);
+ex = cx - entry_img.GetWidth() / 2;
+ey = ly + 34 * k;
+entry.SetPosition(ex, ey, 20);
+bullet_img = img("bullet");
+asking = 0;
+nbullets = 0;
+
+mode = Plymouth.GetMode();
+intro = (mode == "boot" || mode == "resume") && reduced == 0;
+t = 0;
+if (!intro) t = 1000;                      # jump straight to the finished state
+
+fun set_text(sprite, text, r, g, b, y) {
+  if (text == "") { sprite.SetOpacity(0); return; }
+  timg = Image.Text(text, r, g, b, 1, "Sans " + (10 * global.k));
+  sprite.SetImage(timg);
+  sprite.SetPosition(global.cx - timg.GetWidth() / 2, y, sprite.GetZ());
+  sprite.SetOpacity(1);
+}
+
+if (mode == "shutdown") label = "powering off";
+else if (mode == "reboot") label = "restarting";
+else if (mode == "updates" || mode == "system-upgrade") label = "installing updates";
+else if (mode == "firmware-upgrade") label = "updating firmware";
+else label = "";
+set_text(status, label, 0.643, 0.678, 0.722, ly + 26 * k);   # fg2 #A4ADB8
+
+# ---------------------------------------------------------------- animation
+fun loader(t) {
+  if (global.asking) return;
+  fade = ease(span(t, 86, 100));
+  if (global.reduced) {
+    # reduced motion: the four segments breathe together (2.4 s)
+    b = 0.35 + 0.35 * (0.5 + 0.5 * Math.Sin(t * 2 * Math.Pi / 120));
+    for (i = 0; i < 4; i++) { global.seg_off[i].SetOpacity(fade); global.seg_on[i].SetOpacity(b * fade); }
+    return;
+  }
+  P = 70;                                       # 1.4 s loop
+  head = (t % P) / P * 5 - 0.5;                 # sweeps -0.5 .. 4.5, then wraps
+  for (i = 0; i < 4; i++) {
+    d = Math.Abs(head - i);
+    v = clamp01(1 - d / 1.25);
+    global.seg_off[i].SetOpacity(fade);
+    global.seg_on[i].SetOpacity(v * v * fade);
+  }
+}
+
+fun refresh() {
+  global.t++;
+  t = global.t;
+  if (t < 200) {
+    # 1 initialization
+    p = ease(span(t, 0, 10));
+    pulse = 1 + 0.25 * Math.Sin(span(t, 8, 22) * Math.Pi);
+    out = 1 - ease(span(t, 30, 46));
+    global.point.SetOpacity(clamp01(p * pulse * out));
+    # 2 formation: lines, then tiles
+    li = Math.Int(span(t, 10, 28) * (10 - 1));
+    global.lines.SetImage(global.line_img[li]);
+    global.lines.SetOpacity(ease(span(t, 10, 14)) * (1 - ease(span(t, 32, 46))));
+    for (i = 0; i < 4; i++) {
+      e = ease(span(t, 18 + 3 * i, 40 + 3 * i));
+      global.tile[i].SetX(global.mx0 + global.tile_dx[i] * global.k * (1 - e));
+      global.tile[i].SetY(global.my0 + global.tile_dy[i] * global.k * (1 - e));
+      global.tile[i].SetOpacity(e);
+    }
+    # 2 formation: the "d" draws itself around the grid
+    if (t >= 36) {
+      ri = Math.Int(span(t, 36, 62) * (24 - 1));
+      if (t >= 62) global.body.SetImage(global.body_img);
+      else global.body.SetImage(global.reveal_img[ri]);
+    }
+    # 3 activation: tab, glow bloom, light sweep
+    e = ease(span(t, 58, 70));
+    global.tab.SetOpacity(e);
+    global.tab.SetY(global.my0 - 12 * global.k * (1 - e));
+    g = ease(span(t, 62, 74)) * 0.6 - ease(span(t, 74, 92)) * 0.38;
+    global.glow.SetOpacity(clamp01(g));
+    if (t >= 66 && t < 84) {
+      global.sweep.SetImage(global.sweep_img[Math.Int(span(t, 66, 83) * (12 - 1))]);
+      global.sweep.SetOpacity(1);
+    } else {
+      global.sweep.SetOpacity(0);
+    }
+    # 4 wordmark
+    e = ease(span(t, 74, 92));
+    global.wm.SetOpacity(e);
+    global.wm.SetY(global.wm_y + 10 * global.k * (1 - e));
+  } else if (t == 1001) {
+    # finished state (reduced motion / shutdown / reboot), set once
+    global.point.SetOpacity(0);
+    global.lines.SetOpacity(0);
+    for (i = 0; i < 4; i++) { global.tile[i].SetOpacity(1); global.tile[i].SetPosition(global.mx0, global.my0, 6); }
+    global.body.SetImage(global.body_img);
+    global.tab.SetOpacity(1);
+    global.tab.SetY(global.my0);
+    global.glow.SetOpacity(0.22);
+    global.wm.SetOpacity(1);
+    global.wm.SetY(global.wm_y);
+  }
+  if (t > 1000) loader(t - 1000 + 100); else loader(t);
+}
+Plymouth.SetRefreshFunction(refresh);
+
+# ---------------------------------------------------------------- password / questions
+fun show_entry(text, count) {
+  global.asking = 1;
+  for (i = 0; i < 4; i++) { global.seg_on[i].SetOpacity(0); global.seg_off[i].SetOpacity(0); }
+  global.status.SetOpacity(0);
+  if (text == "") text = "Enter passphrase";
+  set_text(global.prompt, text, 0.957, 0.965, 0.973, global.ey - 24 * global.k);   # fg
+  global.entry.SetOpacity(1);
+  if (count > 16) count = 16;
+  while (global.nbullets < count) {
+    n = global.nbullets;
+    global.bullets[n] = Sprite(global.bullet_img);
+    global.bullets[n].SetPosition(global.ex + (16 + n * 14) * global.k,
+                                  global.ey + (global.entry_img.GetHeight() - global.bullet_img.GetHeight()) / 2, 21);
+    global.nbullets = n + 1;
+  }
+  for (i = 0; i < global.nbullets; i++) {
+    if (i < count) global.bullets[i].SetOpacity(1); else global.bullets[i].SetOpacity(0);
+  }
+}
+fun on_password(prompt, bullets) { show_entry(prompt, bullets); }
+fun on_question(prompt, entry) { show_entry(prompt + "  " + entry, 0); }
+fun on_normal() {
+  global.asking = 0;
+  global.entry.SetOpacity(0);
+  global.prompt.SetOpacity(0);
+  for (i = 0; i < global.nbullets; i++) global.bullets[i].SetOpacity(0);
+  if (global.label != "") global.status.SetOpacity(1);
+}
+Plymouth.SetDisplayPasswordFunction(on_password);
+Plymouth.SetDisplayQuestionFunction(on_question);
+Plymouth.SetDisplayNormalFunction(on_normal);
+
+# ---------------------------------------------------------------- messages
+# Boot messages (fsck progress, failed units) appear under the loader in the
+# muted text colour; they are never hidden behind the animation.
+msg = Sprite();  msg.SetZ(10);
+fun show_message(text) { set_text(global.msg, text, 0.455, 0.494, 0.541, global.ly + 52 * global.k); }
+Plymouth.SetMessageFunction(show_message);
+Plymouth.SetDisplayMessageFunction(show_message);
+fun hide_message(text) { global.msg.SetOpacity(0); }
+Plymouth.SetHideMessageFunction(hide_message);
+
+# ---------------------------------------------------------------- completion
+# Plymouth exits right after this callback, so there is no time to animate;
+# hiding the loader leaves a clean logo as the last (retained) frame.
+fun on_quit() {
+  for (i = 0; i < 4; i++) { global.seg_on[i].SetOpacity(0); global.seg_off[i].SetOpacity(0); }
+  global.msg.SetOpacity(0);
+}
+Plymouth.SetQuitFunction(on_quit);

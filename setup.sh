@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 ################################################################################
-# GRAPHITE autosetup - a fresh Arch + sway install -> this swayfx desktop.
+# Dmon autosetup - a fresh Arch + sway install -> Dmon Desktop.
 #
 #   ./setup.sh               full setup (asks for your sudo password once)
 #   ./setup.sh --nvidia      also add the NVIDIA hybrid-GPU layer + login entry
@@ -8,14 +8,14 @@
 #   ./setup.sh --no-dotfiles skip cloning ~/dotfiles (hotspot rofi, OpenWhispr)
 #
 # Steps
-#   1. packages (official repos)       6. desktop config  (install-graphite.sh)
+#   1. packages (official repos)       6. desktop config  (install-dmon.sh)
 #   2. swayfx from the AUR             7. AI usage monitor (user service)
 #   3. system + user services          8. root: hotspot helpers, power daemon
 #   4. ~/dotfiles companion repo       9. default apps, GPU env, optional NVIDIA
 #   5. wallpaper folder
 #
 # Safe to re-run: packages use --needed, configs are backed up to
-# ~/.config/graphite-backup-<time>/ before being replaced, and the Hyprland
+# ~/.config/dmon-backup-<time>/ before being replaced, and the Hyprland
 # setup (~/.config/hypr, ~/.config/waybar) is never touched.
 ################################################################################
 set -euo pipefail
@@ -43,7 +43,7 @@ warn()  { printf '%s  ! %s%s\n' "$c_warn" "$*" "$c_off"; }
 run()   { if ((DRY)); then printf '%s  $ %s%s\n' "$c_dim" "$*" "$c_off"; else "$@"; fi; }
 
 # ------------------------------------------------------------------ preflight
-printf '%sGRAPHITE · swayfx developer desktop - autosetup%s\n' "$c_hi" "$c_off"
+printf '%sDmon Desktop · own your space - autosetup%s\n' "$c_hi" "$c_off"
 [[ -f /etc/arch-release ]] || { echo "This setup is for Arch Linux (pacman)."; exit 1; }
 [[ $EUID -ne 0 ]] || { echo "Run as your normal user, not root - it asks for sudo when needed."; exit 1; }
 if ((!DRY)); then
@@ -119,12 +119,12 @@ run mkdir -p "$HOME/Pictures/wallpapers"
 if compgen -G "$HOME/Pictures/wallpapers/*.[jJpP][pPnN]*" >/dev/null; then
   say "found $(ls "$HOME/Pictures/wallpapers" | wc -l) in ~/Pictures/wallpapers (Super+W to pick)"
 else
-  note "~/Pictures/wallpapers is empty - a plain graphite gradient is used until you add images"
+  note "~/Pictures/wallpapers is empty - a plain Dmon gradient is used until you add images"
 fi
 
 # ------------------------------------------------------------------ 6. desktop
 head_ "desktop config (sway, bar, popups, lock screen, notifications, themes)"
-run bash "$REPO/install-graphite.sh"
+run bash "$REPO/install-dmon.sh"
 
 # ------------------------------------------------------------------ 7. ai usage
 head_ "AI usage monitor (Claude Code + Codex limits in the bar)"

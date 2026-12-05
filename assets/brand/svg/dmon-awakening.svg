@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-419.8 -547.3 891.6 891.6" role="img" aria-label="Dmon">
+  <title>Dmon</title>
+  <defs><style>
+  .pt{transform-box:fill-box;transform-origin:center;animation:pt 1.9s ease-in-out both}
+  .tile{transform-box:fill-box;transform-origin:center;animation:tile .55s cubic-bezier(.4,0,.2,1) both}
+  .t0{animation-delay:.35s;--dx:60px;--dy:60px}.t1{animation-delay:.42s;--dx:-60px;--dy:60px}
+  .t2{animation-delay:.49s;--dx:60px;--dy:-60px}.t3{animation-delay:.56s;--dx:-60px;--dy:-60px}
+  .body{animation:body .7s cubic-bezier(.4,0,.2,1) .7s both}
+  .tab{animation:tab .45s cubic-bezier(.4,0,.2,1) 1.25s both}
+  .sweep{animation:sweep .7s ease-in-out 1.5s both}
+  @keyframes pt{0%{opacity:0;transform:scale(.3)}12%{opacity:1;transform:scale(1)}22%{transform:scale(1.6)}32%{opacity:1;transform:scale(1)}48%{opacity:0}100%{opacity:0}}
+  @keyframes tile{from{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.4)}to{opacity:1;transform:none}}
+  @keyframes body{from{opacity:0;stroke-dashoffset:2400}to{opacity:1;stroke-dashoffset:0}}
+  @keyframes tab{from{opacity:0;transform:translateY(-40px)}to{opacity:1;transform:none}}
+  @keyframes sweep{from{transform:translateX(-900px)}to{transform:translateX(900px)}}
+  @media (prefers-reduced-motion:reduce){.pt,.sweep{display:none}.tile,.body,.tab{animation:none}}
+</style><clipPath id="bodyclip"><path d="M126 -238.8A270 270 0 1 0 270 0V-283L162 -229V0A162 162 0 1 1 126 -101.82Z"/></clipPath><linearGradient id="sw" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#B8F53D"/><stop offset="1" stop-color="#B8F53D" stop-opacity="0"/></radialGradient></defs>
+  <circle class="pt" cx="0" cy="0" r="46" fill="url(#glow)"/>
+  <rect class="tile t0" x="-108.0" y="-108.0" width="104" height="104" rx="18" fill="#4A5463"/><rect class="tile t1" x="20.0" y="-108.0" width="104" height="104" rx="18" fill="#B8F53D"/><rect class="tile t2" x="-108.0" y="20.0" width="104" height="104" rx="18" fill="#4A5463"/><rect class="tile t3" x="20.0" y="20.0" width="104" height="104" rx="18" fill="#4A5463"/>
+  <path class="body" d="M126 -238.8A270 270 0 1 0 270 0V-283L162 -229V0A162 162 0 1 1 126 -101.82Z" fill="#F4F6F8" stroke="#F4F6F8" stroke-width="2" stroke-dasharray="2400"/>
+  <path class="tab" d="M162 -369Q162 -393 183.47 -403.73L316.63 -470.32Q322 -473 322 -467L322 -369Q322 -345 300.53 -334.27L165.58 -266.79Q162 -265 162 -269Z" fill="#B8F53D"/>
+  <g clip-path="url(#bodyclip)"><rect class="sweep" x="-420" y="-600" width="220" height="1200" fill="url(#sw)" transform="rotate(18)"/></g>
+</svg>

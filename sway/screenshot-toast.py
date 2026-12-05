@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""GRAPHITE interactive screenshot toast with real Copy / Delete buttons.
+"""Dmon Capture: interactive screenshot toast with real Copy / Delete buttons.
 
-Uses GTK3 + GtkLayerShell (overlay layer, top-right) to match mako's
-Graphite card while providing actual clickable Copy and Delete buttons.
+Uses GTK3 + GtkLayerShell (overlay layer, top-right) to match the
+Dmon Notify card while providing actual clickable Copy and Delete buttons.
 """
 import json
 import os
@@ -19,24 +19,31 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkLayerShell  # noqa: E402
 
-CSS = b"""
+sys.path.insert(0, os.path.expanduser("~/.local/share/dmon/lib"))
+try:
+    from dmon_theme import gtk_import as _gtk_import
+except ImportError:
+    def _gtk_import():
+        return ""
+
+CSS = """
 window, .toast-root {
   background-color: transparent;
 }
 .toast-card {
-  background-color: rgba(17, 17, 18, 0.95);
-  border: 1.5px solid rgba(138, 138, 144, 0.85);
+  background-color: alpha(@bg1, 0.95);
+  border: 1.5px solid alpha(@fg3, 0.85);
   border-radius: 12px;
   padding: 12px 14px;
 }
 .toast-title {
-  color: #e4e4e6;
+  color: @fg;
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 12.5px;
   font-weight: 700;
 }
 .toast-sub {
-  color: #8a8a90;
+  color: @fg3;
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 11px;
 }
@@ -45,9 +52,9 @@ window, .toast-root {
 }
 .toast-btn {
   background-image: none;
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #e4e4e6;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: alpha(@overlay, 0.08);
+  color: @fg;
+  border: 1px solid alpha(@overlay, 0.14);
   border-radius: 9px;
   padding: 5px 14px;
   font-family: "JetBrainsMono Nerd Font", monospace;
@@ -58,28 +65,28 @@ window, .toast-root {
   transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 .toast-btn:hover {
-  background-color: rgba(255, 255, 255, 0.17);
-  border-color: rgba(207, 207, 210, 0.35);
-  color: #ffffff;
+  background-color: alpha(@overlay, 0.17);
+  border-color: alpha(@fg, 0.35);
+  color: @fg;
 }
 .toast-btn-primary {
-  background-color: rgba(255, 255, 255, 0.12);
-  border-color: rgba(207, 207, 210, 0.26);
+  background-color: alpha(@overlay, 0.12);
+  border-color: alpha(@fg, 0.26);
 }
 .toast-btn-danger {
-  background-color: rgba(224, 92, 92, 0.10);
-  border-color: rgba(224, 92, 92, 0.28);
-  color: #f0b6b6;
+  background-color: alpha(@error, 0.10);
+  border-color: alpha(@error, 0.28);
+  color: @error;
 }
 .toast-btn-danger:hover {
-  background-color: rgba(224, 92, 92, 0.26);
-  border-color: rgba(224, 92, 92, 0.62);
-  color: #ffe2e2;
+  background-color: alpha(@error, 0.26);
+  border-color: alpha(@error, 0.62);
+  color: @fg;
 }
 .toast-close {
   background-image: none;
   background-color: transparent;
-  color: #7d7d83;
+  color: @fg3;
   border: none;
   border-radius: 6px;
   padding: 0 6px;
@@ -89,8 +96,8 @@ window, .toast-root {
   box-shadow: none;
 }
 .toast-close:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #e4e4e6;
+  background-color: alpha(@overlay, 0.08);
+  color: @fg;
 }
 """
 
@@ -171,7 +178,7 @@ class ScreenshotToast(Gtk.Window):
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
 
         prov = Gtk.CssProvider()
-        prov.load_from_data(CSS)
+        prov.load_from_data((_gtk_import() + CSS).encode())
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )

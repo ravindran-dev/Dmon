@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Dmon Awakening
+Description=Dmon Desktop boot splash: the Dmon mark assembles from four tiles, then a four-segment loader runs until boot completes.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/dmon
+ScriptFile=/usr/share/plymouth/themes/dmon/dmon.script

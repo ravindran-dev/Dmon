@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-501.53 -629.03 1055.06 1055.06" role="img" aria-label="Dmon">
+  <title>Dmon</title>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#151a20"/><stop offset="1" stop-color="#090B0E"/></linearGradient></defs>
+  <rect x="-501.53" y="-629.03" width="1055.06" height="1055.06" rx="237.39" fill="url(#g)"/>
+  <rect x="-498.53" y="-626.03" width="1049.06" height="1049.06" rx="234.39" fill="none" stroke="#FFFFFF" stroke-opacity=".08" stroke-width="6"/>
+  <path fill="#F4F6F8" d="M126 -238.8A270 270 0 1 0 270 0V-283L162 -229V0A162 162 0 1 1 126 -101.82Z"/>
+  <path fill="#B8F53D" d="M162 -369Q162 -393 183.47 -403.73L316.63 -470.32Q322 -473 322 -467L322 -369Q322 -345 300.53 -334.27L165.58 -266.79Q162 -265 162 -269Z"/>
+  <rect x="-108" y="-108" width="104" height="104" rx="18" fill="#4A5463"/>
+  <rect x="20" y="-108" width="104" height="104" rx="18" fill="#B8F53D"/>
+  <rect x="-108" y="20" width="104" height="104" rx="18" fill="#4A5463"/>
+  <rect x="20" y="20" width="104" height="104" rx="18" fill="#4A5463"/>
+</svg>

@@ -1,3 +1,4 @@
+@import url("dmon-colors.css");
 /* GRAPHITE power popup - Control-Center style GTK3 layer-shell panel. */
 
 window.wifi-popup {
@@ -5,18 +6,18 @@ window.wifi-popup {
 }
 
 box.wifi-popup-panel {
-  background-color: #111112;
+  background-color: @bg1;
   border-radius: 14px;
-  border: 1px solid rgba(138, 138, 144, 0.85);
+  border: 1px solid alpha(@fg3, 0.85);
   box-shadow:
-    inset 0 1px rgba(255, 255, 255, 0.08),
-    0 10px 28px rgba(0, 0, 0, 0.45);
+    inset 0 1px alpha(@overlay, 0.08),
+    0 10px 28px alpha(@shadow, 0.45);
 }
 
 .wifi-popup * {
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 13px;
-  color: #cfcfd2;
+  color: @fg;
 }
 
 box.power-panel {
@@ -31,16 +32,16 @@ box.power-panel {
 .power-header label.title {
   font-size: 13.5px;
   font-weight: 700;
-  color: #ffffff;
+  color: @fg;
 }
 
 .power-header label.subtitle {
   font-size: 11px;
-  color: #7d7d83;
+  color: @fg3;
 }
 
 .wifi-separator {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: alpha(@overlay, 0.08);
   min-height: 1px;
   margin: 0 12px 10px 12px;
 }
@@ -56,8 +57,8 @@ button.power-action {
   box-shadow: none;
   text-shadow: none;
   outline: none;
-  background-color: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: alpha(@overlay, 0.04);
+  border: 1px solid alpha(@overlay, 0.06);
   border-radius: 10px;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
@@ -75,58 +76,58 @@ button.power-tile:hover,
 button.power-action:hover,
 button.power-tile.kb-active,
 button.power-action.kb-active {
-  background-color: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.16);
+  background-color: alpha(@overlay, 0.09);
+  border-color: alpha(@overlay, 0.16);
 }
 
 button.power-tile:active,
 button.power-action:active {
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: alpha(@overlay, 0.14);
 }
 
 button.power-action.danger:hover,
 button.power-action.danger.kb-active {
-  background-color: rgba(224, 96, 79, 0.14);
-  border-color: rgba(224, 96, 79, 0.35);
+  background-color: alpha(@error, 0.14);
+  border-color: alpha(@error, 0.35);
 }
 
 button.power-action.danger:active {
-  background-color: rgba(224, 96, 79, 0.22);
+  background-color: alpha(@error, 0.22);
 }
 
 .tile-icon {
   font-size: 19px;
-  color: #e4e4e6;
+  color: @fg;
 }
 
 .tile-label {
   font-size: 12px;
   font-weight: 600;
-  color: #e4e4e6;
+  color: @fg;
 }
 
 .tile-key {
   font-size: 10px;
-  color: #7d7d83;
+  color: @fg3;
 }
 
 .action-icon {
   font-size: 15px;
-  color: #e0604f;
+  color: @error;
 }
 
 .action-label {
   font-size: 12.5px;
   font-weight: 600;
-  color: #e4e4e6;
+  color: @fg;
 }
 
 .action-key {
   font-size: 10px;
   font-weight: 600;
-  color: #7d7d83;
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: @fg3;
+  background-color: alpha(@overlay, 0.05);
+  border: 1px solid alpha(@overlay, 0.08);
   border-radius: 5px;
   padding: 1px 6px;
 }

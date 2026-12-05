@@ -1,3 +1,7 @@
+# Dmon Desktop - Sway configuration (Dmon Shell window management).
+# Dmon is a desktop experience powered by Sway; this file is plain sway config.
+# Colours come from the active Dmon theme (`dmon theme set <id>`).
+
 ### MOD KEY
 set $mod Mod4
 
@@ -17,11 +21,10 @@ set $ws5 "5"
 set $down j
 set $up k
 
-### LOOK - GRAPHITE (developer edition)
-# One monochrome palette across sway, waybar, popups, mako, wofi, rofi,
-# swaylock and kitty - see THEME.md. No hue anywhere: hierarchy comes from
-# luminance only, and "liquidity" from swayfx's desaturated blur + soft
-# shadows + rounded corners (swayfx.conf), not from colour.
+### LOOK - Dmon Design System
+# One token set drives sway, waybar, popups, mako, wofi, hyprlock, swaylock,
+# kitty, foot and btop (branding/themes/*.json -> `dmon theme set`). The
+# focused window carries the signature accent; everything else recedes.
 default_border pixel 2
 default_floating_border pixel 2
 titlebar_padding 8 4
@@ -30,17 +33,9 @@ gaps outer 0
 smart_gaps off
 font pango:JetBrainsMono Nerd Font 10
 
-# Glossy grey frame (Hyprland-style). swayfx has no gradient borders, so the
-# gloss is built from a crisp light-grey 2px edge + a soft light halo
-# (shadow_color in swayfx.conf) on the focused window; unfocused windows get
-# a quiet dark edge and a normal dark drop shadow.
-# class                 border  bg      text    indicator child_border
-client.focused          #8a8a90 #1a1a1c #e4e4e6 #a8a8ad   #8a8a90
-client.focused_inactive #2e2e31 #141416 #7d7d83 #2e2e31   #2e2e31
-client.unfocused        #222225 #111112 #5a5a5f #222225   #222225
-client.urgent           #cfcfd2 #2a2a2d #e4e4e6 #cfcfd2   #cfcfd2
-client.placeholder      #0a0a0b #0a0a0b #5a5a5f #0a0a0b   #0a0a0b
-client.background       #0a0a0b
+# Window colours: generated per theme by `dmon theme set` (focused = accent
+# border, unfocused = quiet surface, urgent = warning). Non-fatal if missing.
+include /home/ravi/.config/sway/dmon-theme.conf
 
 ### WALLPAPER
 # The wallpaper is awww's alone (Super+W picker, animated transitions, saved
@@ -116,7 +111,8 @@ exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper not
 ### TERMINAL
 bindsym $mod+Return exec $term
 
-### APP LAUNCHER
+### APP LAUNCHER (Dmon Launch)
+bindsym $mod+space exec $menu
 bindsym $mod+d exec $menu
 
 ### CLOSE WINDOW

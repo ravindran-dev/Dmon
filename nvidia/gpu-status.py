@@ -7,6 +7,16 @@ when the GPU is already awake, so polling never keeps it out of RTD3 sleep.
 import json
 import os
 import subprocess
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.expanduser("~/.local/share/dmon/lib"))
+try:
+    from dmon_theme import hex_ as _tok, rgb as _rgb
+except ImportError:  # Dmon Core not installed: keep the Void defaults
+    _V = {"fg": "#F4F6F8", "fg2": "#A4ADB8", "fg3": "#747E8A", "accent": "#B8F53D", "bg1": "#101419", "surface": "#181D24", "faint": "#46505C"}
+    def _tok(n): return _V.get(n, "#F4F6F8")
+    def _rgb(n):
+        h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+
 
 PCI = "/sys/bus/pci/devices/0000:01:00.0/power/runtime_status"
 ICON = "\U000F08AE"  # 󰢮 nf-md-expansion_card
@@ -19,7 +29,7 @@ def out(text, cls, tooltip):
             cf.write(f"{ICON} {text}")
     except OSError:
         pass
-    icon = f"<span color='#cfcfd2'>{ICON}</span>"
+    icon = f"<span color='{_tok("fg2")}'>{ICON}</span>"
     print(json.dumps({"text": f"{icon} {text}", "class": cls, "tooltip": tooltip}))
 
 

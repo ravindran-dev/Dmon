@@ -13,6 +13,16 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.expanduser("~/.local/share/dmon/lib"))
+try:
+    from dmon_theme import hex_ as _tok, rgb as _rgb
+except ImportError:  # Dmon Core not installed: keep the Void defaults
+    _V = {"fg": "#F4F6F8", "fg2": "#A4ADB8", "fg3": "#747E8A", "accent": "#B8F53D", "bg1": "#101419", "surface": "#181D24", "faint": "#46505C"}
+    def _tok(n): return _V.get(n, "#F4F6F8")
+    def _rgb(n):
+        h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+
 
 FOCUS_SCRIPT = os.path.expanduser("~/.config/sway/waybar/scripts/media-focus-window.sh")
 
@@ -150,7 +160,7 @@ class _WaveArt(Gtk.DrawingArea):
             cr.paint()
             return False
 
-        cr.set_source_rgba(0.11, 0.11, 0.13, 1.0)
+        cr.set_source_rgba(*_rgb("surface"), 1.0)
         cr.paint()
         bars = 5
         bw = 3.5
@@ -162,7 +172,7 @@ class _WaveArt(Gtk.DrawingArea):
             bh = max(6.0, 24.0 * amp)
             bx = x0 + i * (bw + gap)
             by = (h - bh) / 2.0
-            cr.set_source_rgba(0.88, 0.88, 0.92, 0.95 if self.playing else 0.45)
+            cr.set_source_rgba(*_rgb("accent"), 0.95 if self.playing else 0.45)
             cr.rectangle(bx, by, bw, bh)
             cr.fill()
         return False

@@ -26,6 +26,16 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.expanduser("~/.local/share/dmon/lib"))
+try:
+    from dmon_theme import hex_ as _tok, rgb as _rgb
+except ImportError:  # Dmon Core not installed: keep the Void defaults
+    _V = {"fg": "#F4F6F8", "fg2": "#A4ADB8", "fg3": "#747E8A", "accent": "#B8F53D", "bg1": "#101419", "surface": "#181D24", "faint": "#46505C"}
+    def _tok(n): return _V.get(n, "#F4F6F8")
+    def _rgb(n):
+        h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+
 
 TIMEOUT_MS = 1300
 FADE_MS = 140
@@ -36,14 +46,14 @@ MARGIN_BOTTOM = 72
 ICONS = [(0, "\U000F057F"), (34, "\U000F0580"), (67, "\U000F057E")]   # 󰕿 󰖀 󰕾
 ICON_MUTED = "\U000F075F"                                              # 󰝟
 
-# graphite palette (THEME.md)
-BG = (0.078, 0.078, 0.086)        # #141416
+# Dmon tokens (~/.config/dmon/theme/tokens.json)
+BG = _rgb("bg1")
 RIM = (1, 1, 1, 0.09)
 TRACK = (1, 1, 1, 0.10)
-FILL = (0.812, 0.812, 0.824)      # #cfcfd2
-FILL_MUTED = (0.333, 0.333, 0.353)
-TEXT = (0.894, 0.894, 0.902)      # #e4e4e6
-TEXT_MUTED = (0.490, 0.490, 0.514)
+FILL = _rgb("accent")
+FILL_MUTED = _rgb("faint")
+TEXT = _rgb("fg")
+TEXT_MUTED = _rgb("fg3")
 
 
 def ease_out(t):

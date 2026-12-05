@@ -1,6 +1,16 @@
 """Design tokens for the Wi-Fi popup. Single source of truth for ui.py and
 the CSS is generated from these so colors never drift between the two."""
 import os
+import sys as _sys, os as _os
+_sys.path.insert(0, _os.path.expanduser("~/.local/share/dmon/lib"))
+try:
+    from dmon_theme import hex_ as _tok, rgb as _rgb
+except ImportError:  # Dmon Core not installed: keep the Void defaults
+    _V = {"fg": "#F4F6F8", "fg2": "#A4ADB8", "fg3": "#747E8A", "accent": "#B8F53D", "bg1": "#101419", "surface": "#181D24", "faint": "#46505C"}
+    def _tok(n): return _V.get(n, "#F4F6F8")
+    def _rgb(n):
+        h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+
 
 POPUP_MIN_WIDTH = 320
 POPUP_MAX_HEIGHT = 560
@@ -16,14 +26,14 @@ HOVER = "rgba(255, 255, 255, 0.05)"
 # on) - the alpha here just has to be low enough for that to have something
 # to blur. If swayfx isn't active, this alpha alone still reads fine as a
 # plain translucent panel.
-BG = "#111112"
-BG_SOLID_FALLBACK = "#111112"
+BG = _tok("bg1")
+BG_SOLID_FALLBACK = _tok("bg1")
 
-TEXT = "#cfcfd2"
-TEXT_SECONDARY = "#7d7d83"
+TEXT = _tok("fg")
+TEXT_SECONDARY = _tok("fg3")
 
 # Graphite theme: the accent is simply the brightest grey - no hue.
-ACCENT = "#cfcfd2"
+ACCENT = _tok("accent")
 ACCENT_DIM = "rgba(207, 207, 210, 0.25)"
 
 # Wi-Fi glyphs: reused verbatim from network-popup.sh's already-confirmed

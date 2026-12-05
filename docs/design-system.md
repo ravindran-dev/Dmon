@@ -1,0 +1,82 @@
+# Dmon Design System
+
+## Tokens
+Every colour on every Dmon surface comes from one theme file in
+`branding/themes/<id>.json`. `dmon theme set <id>` renders
+`branding/templates/*` into each component (see [architecture](architecture.md)).
+
+| Token | Role | Void |
+|---|---|---|
+| `bg0` | primary background, terminal background | `#090B0E` |
+| `bg1` | secondary background, glass panels (`alpha(@bg1, glass)`) | `#101419` |
+| `surface` | cards, inputs | `#181D24` |
+| `elevated` | raised surfaces, unfocused borders | `#222831` |
+| `border` | hairlines, rings | `#2A323C` |
+| `faint` | disabled, tracks, inactive meters | `#46505C` |
+| `fg` / `fg2` / `fg3` | primary / secondary / muted text | `#F4F6F8` `#A4ADB8` `#747E8A` |
+| `accent` / `accent_hover` / `on_accent` | signature accent, hover, text on accent | `#B8F53D` `#CCFF65` `#0B1003` |
+| `success` `warning` `error` `info` | status | `#48D597` `#F5C451` `#F87171` `#79AAFF` |
+| `magenta` `cyan` | terminal palette only | |
+| `overlay` / `shadow` | white (dark themes) or black (Frost) for hairlines; shadows | |
+
+GTK surfaces use the names directly (`@accent`, `alpha(@overlay, 0.06)`);
+Python components call `dmon_theme.rgb("accent")`.
+
+**Accent rule:** the accent marks *state*: focused window, active workspace,
+checked switches, sliders, the selected launcher row, progress. Never
+decoration, never body text.
+
+## Themes
+Void (default) · Frost (light; lime deepened to `#4F7A00` for contrast on
+white) · AMOLED (true black) · Aurora (night blue, aurora green) · Carbon
+(neutral graphite, lime) · Ember (warm, orange) · Mono (monochrome; the former
+GRAPHITE look).
+
+Contrast (WCAG 2.1, checked by `tests/test_dmon.py`): `fg` and `fg2` ≥ 4.5:1 on
+`bg1` in every theme; `on_accent` on `accent` ≥ 4.5:1; accent as a UI colour
+≥ 3:1. Known exception: the brand-specified Void muted text `#747E8A` is
+4.48:1 on `bg1` (4.5:1 on `bg0`). Use `fg3` for secondary metadata only.
+
+## Typography
+- UI and panel: JetBrains Mono Nerd Font today (icons need the Nerd glyphs).
+  Inter/Geist is the intended UI face; `dmon doctor` suggests `inter-font`.
+  Switching the panel to Inter is on the roadmap.
+- Terminal: JetBrains Mono. Sizes: panel 13 px, popups 12-13 px, clock 124 px.
+
+## Spacing, radius, elevation
+4 px grid (paddings 4/8/12/16). Radius: bar and launcher 14, capsules and
+popup cards 10-12, notifications 12, windows 8 (swayfx). Elevation comes from a
+1 px `overlay` hairline plus a soft shadow; blur only on swayfx and
+desaturated (`blur_saturation 0`).
+
+## Motion: Dmon Flow
+| Interaction | Duration |
+|---|---|
+| hover / press | 80-120 ms |
+| small transitions (capsules, rows) | 120-200 ms |
+| popovers | 150-220 ms |
+| window open/close/move (swayfx) | 220 ms |
+| boot intro | ~1.85 s; loader loop 1.4 s |
+
+`dmon motion full|reduced|off` sets `appearance.motion` and applies swayfx
+`animation_duration_ms` live (0 for reduced/off). The boot splash has its own
+static variant (`dmon boot install --static`) because Plymouth cannot read
+user settings.
+
+## Logo
+Source of truth: `branding/logo.py` (geometry traced from the reference art
+and redrawn as clean vectors). `scripts/build-brand.py` builds everything in
+`assets/brand/`:
+
+- `svg/dmon-mark*.svg`: dark, light, white, black, accent, small (16-32 px:
+  heavier stroke, single accent tile)
+- `svg/dmon-symbolic.svg`: one colour (`currentColor`), for icon themes and the tray
+- `svg/dmon-lockup-{horizontal,vertical}[-light].svg`, `dmon-lockup-vertical-tagline.svg`, `dmon-wordmark*.svg`
+- `svg/dmon-app-icon.svg`, `favicon.svg`, `favicon.ico`, `svg/dmon-awakening.svg` (animated, honours reduced motion)
+- `png/{app-icon,mark,mark-light}/…-{16…1024}.png`, `png/tray/`, `png/mono/`, `png/lockup/`
+- `ascii/dmon.txt`, `ascii/dmon-fastfetch.txt`: generated from the vector, not hand-drawn
+
+Do: keep clear space of one tile around the mark; use the light variant on
+light backgrounds; use the small mark below 48 px. Don't: recolour the tab
+outside the theme accent, add glow/neon outlines, rotate or skew, or put the
+mark on every notification.

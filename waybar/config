@@ -6,9 +6,20 @@
   "margin-top": 8,
   "margin-left": 10,
   "margin-right": 10,
-  "modules-left": ["sway/workspaces", "custom/media", "group/ai-usage"],
+  "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage"],
   "modules-center": ["custom/window"],
   "modules-right": ["tray", "group/connectivity", "group/system", "clock", "custom/power"],
+
+  // Dmon Panel system button: the monogram opens Dmon Launch (left click)
+  // and the power menu (right click). Rendered from the SVG master, so it
+  // stays crisp at any output scale.
+  "image#dmon": {
+    "path": "/home/ravi/.local/share/dmon/assets/brand/svg/dmon-mark-small.svg",
+    "size": 18,
+    "on-click": "wofi --show drun",
+    "on-click-right": "$HOME/.config/sway/waybar/scripts/popup.sh power",
+    "tooltip": false
+  },
 
   "group/ai-usage": {
     "orientation": "horizontal",

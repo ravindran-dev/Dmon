@@ -1,0 +1,29 @@
+{
+  "id": "carbon",
+  "name": "Dmon Carbon",
+  "mode": "dark",
+  "description": "Neutral graphite greys, lime accent.",
+  "glass": 0.78,
+  "colors": {
+    "bg0": "#0A0A0B",
+    "bg1": "#111112",
+    "surface": "#1A1A1C",
+    "elevated": "#222225",
+    "border": "#2E2E31",
+    "faint": "#55555A",
+    "fg": "#E9E9EB",
+    "fg2": "#A8A8AD",
+    "fg3": "#7D7D83",
+    "accent": "#B8F53D",
+    "accent_hover": "#CCFF65",
+    "on_accent": "#0B1003",
+    "success": "#48D597",
+    "warning": "#F5C451",
+    "error": "#F87171",
+    "info": "#79AAFF",
+    "magenta": "#C49BFF",
+    "cyan": "#5FD7E6",
+    "overlay": "#FFFFFF",
+    "shadow": "#000000"
+  }
+}

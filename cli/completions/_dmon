@@ -1,0 +1,35 @@
+#compdef dmon
+# zsh completion for dmon (Dmon Desktop)
+_dmon_themes() { local -a t; t=(${(f)"$(dmon theme list --json 2>/dev/null | sed -n 's/.*"id": "\(.*\)".*/\1/p')"}); _describe theme t; }
+_dmon() {
+  local -a cmds
+  cmds=(
+    'init:create config and render the active theme'
+    'status:show version, theme, compositor and components'
+    'doctor:diagnose the installation'
+    'reload:re-render the theme and reload components'
+    'theme:list, preview or switch themes'
+    'motion:get or set motion intensity'
+    'config:show, get, set or reset configuration'
+    'wallpaper:list, set or pick wallpapers'
+    'boot:Dmon Awakening boot splash'
+    'backup:archive Dmon-managed config'
+    'restore:list or restore backups'
+    'logs:show session or lock log'
+    'lock:lock the session now'
+    'fetch:system summary with the Dmon logo'
+    'completion:print shell completion script'
+  )
+  if (( CURRENT == 2 )); then _describe command cmds; return; fi
+  case $words[2] in
+    theme) if (( CURRENT == 3 )); then _values action list current set preview; else _dmon_themes; fi ;;
+    motion) _values level full reduced off ;;
+    config) if (( CURRENT == 3 )); then _values action show path get set reset; else _values key appearance.theme appearance.motion; fi ;;
+    wallpaper) _values action list set pick ;;
+    boot) _arguments '1:action:(status install uninstall preview)' '--static' '--dry-run' '--run' '--json' ;;
+    logs) _values log session lock ;;
+    restore) _files ;;
+    completion) _values shell bash zsh fish ;;
+  esac
+}
+_dmon "$@"

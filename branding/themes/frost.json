@@ -1,0 +1,29 @@
+{
+  "id": "frost",
+  "name": "Dmon Frost",
+  "mode": "light",
+  "description": "Clean light mode. Lime deepened for contrast on white.",
+  "glass": 0.86,
+  "colors": {
+    "bg0": "#EEF1F5",
+    "bg1": "#F8FAFC",
+    "surface": "#FFFFFF",
+    "elevated": "#E6EAF0",
+    "border": "#D3D9E1",
+    "faint": "#A9B2BD",
+    "fg": "#11151A",
+    "fg2": "#3D4652",
+    "fg3": "#636D7A",
+    "accent": "#4F7A00",
+    "accent_hover": "#5E8F00",
+    "on_accent": "#FFFFFF",
+    "success": "#13875A",
+    "warning": "#9A6400",
+    "error": "#C92A2A",
+    "info": "#2462C9",
+    "magenta": "#8A4FD6",
+    "cyan": "#0B7F8F",
+    "overlay": "#000000",
+    "shadow": "#0B1220"
+  }
+}
