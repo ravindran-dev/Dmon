@@ -1,23 +1,40 @@
-<p align="center"><img src="assets/brand/svg/dmon-lockup-vertical-tagline.svg" width="260" alt="dmon - own your space."></p>
+<p align="center">
+  <img src="assets/brand/svg/dmon-lockup-horizontal.svg" width="300" alt="Dmon">
+</p>
 
-<h3 align="center">Dmon Desktop · Own your space.</h3>
-<p align="center"><i>Built for flow. Designed for freedom.</i></p>
+<h1 align="center">Dmon Desktop</h1>
+<p align="center"><strong>Own your space.</strong><br>Built for flow. Designed for freedom.</p>
 
-Dmon is an independently branded desktop experience **powered by Sway** on
-Wayland: a cohesive shell, theme system, boot splash, lock screen and CLI on
-top of the Sway compositor (swayfx when installed). It is not a compositor
-or a Linux distribution; your distro and Sway stay exactly what they are.
+<p align="center">
+  <a href="#install-arch-linux">Install</a> ·
+  <a href="#startup-preview">Startup preview</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
 
-<p align="center"><img src="assets/preview/dmon-awakening.gif" width="480" alt="Dmon Awakening boot animation"></p>
+Dmon Desktop brings a keyboard-first shell, a shared design system, and a
+branded startup experience to Linux. It runs on Wayland and is powered by
+Sway, with SwayFX support where available.
+
+## Startup preview
+
+<p align="center">
+  <img src="assets/preview/dmon-gate-desktop.jpg" alt="Dmon Gate login preview with a lime sign-in button, floating session selector, and lakeside wallpaper">
+</p>
+
+[**Dmon Genesis** boot menu preview](assets/preview/dmon-genesis.jpg) ·
+[**Dmon Awakening** boot animation](assets/preview/dmon-awakening.gif) ·
+[**Dmon Gate** compact login preview](assets/preview/dmon-gate-compact.jpg)
 
 ## What you get
 
 | Component | What it is |
 | --- | --- |
 | **Dmon Design System** | One token set (`branding/themes/*.json`) driving every surface. 7 themes: Void (default), Frost, AMOLED, Aurora, Carbon, Ember, Mono. All pass WCAG AA for body text. |
+| **Dmon Genesis** | GRUB boot menu with Inter typography, a live countdown, and a shared wallpaper with Dmon Gate. |
+| **Dmon Gate** | SDDM login theme with translucent panels, keyboard navigation, and a session picker. |
 | **Dmon Awakening** | Plymouth boot splash: a point of light, four tiles, the mark drawing itself, then a four-segment loader for as long as boot actually runs. Shutdown/reboot splash, LUKS prompt, Esc for verbose boot. |
 | **Dmon Panel** | Waybar with the monogram opening Dmon Command Hub, accent-marked workspaces, and themed system popups. |
-| **Dmon Lock** | hyprlock on ext-session-lock (a real secure lock) with the Dmon mark, theme colours, caps-lock and failure feedback. swaylock fallback. |
+| **Dmon Lock** | hyprlock using the Wayland session lock protocol with the Dmon mark, theme colours, caps-lock and failure feedback. swaylock fallback. |
 | **Dmon Notify** | mako, themed; accent reserved for critical/progress. |
 | **Dmon Shell** | Sway with an accent focus border, restrained accent halo on swayfx, Super+Space launcher. |
 | **Terminal** | kitty, foot and btop follow the theme; `dmon fetch` shows the real host OS with the Dmon logo. |
@@ -57,7 +74,8 @@ dmon fetch                    # fastfetch with the Dmon logo
 | Binding | Action |
 | --- | --- |
 | `Super + Return` | Kitty |
-| `Super + Space` / `Super + d` | Dmon Launch (app launcher) · click the panel monogram |
+| Tap left `Super` / `Super + Space` | Dmon Command Hub · also opens from the panel monogram |
+| `Super + d` | Application launcher (Wofi) |
 | `Super + e` | Files (Thunar) |
 | `Super + b` | Firefox |
 | `Super + w` | Wallpaper picker · `Ctrl + Alt + w` random wallpaper |
@@ -79,7 +97,9 @@ dmon fetch                    # fastfetch with the Dmon logo
 - [Design system](docs/design-system.md) - tokens, themes, typography, spacing, motion (Dmon Flow), logo usage
 - [CLI reference](docs/cli.md)
 - [Dmon Command Hub](docs/command-hub.md)
-- [Boot splash](docs/boot-splash.md) - Dmon Awakening install, preview, uninstall
+- [Dmon Genesis](boot/grub/genesis/README.md) — GRUB theme, preview, and recovery
+- [Dmon Awakening](docs/boot-splash.md) — Plymouth splash, preview, and uninstall
+- [Dmon Gate](docs/sddm.md) — SDDM greeter, customization, and recovery
 - [Configuration](docs/configuration.md) - files, XDG paths, schema
 - [Architecture](docs/architecture.md)
 - [Known limitations and roadmap](docs/known-limitations.md)
