@@ -47,32 +47,29 @@ mkdir -m700 -p "$BACKUP"
 cp -a -- "$THEME/dmon-stub.bmp" "$BACKUP/dmon-stub.bmp"
 cp -a -- "$THEME/dmon.script" "$BACKUP/dmon.script"
 cp -a -- "$UKI" "$BACKUP/$(basename "$UKI")"
+restore_boot_image() {
+  install -m644 -- "$BACKUP/dmon-stub.bmp" "$THEME/dmon-stub.bmp"
+  install -m644 -- "$BACKUP/dmon.script" "$THEME/dmon.script"
+  cp -a -- "$BACKUP/$(basename "$UKI")" "$UKI"
+}
+
 install -m644 -- "$SOURCE" "$THEME/dmon-stub.bmp"
 install -m644 -- "$ROOT/boot/plymouth/dmon/dmon.script" "$THEME/dmon.script"
 sed -i 's/^stub = 0;/stub = 1;/' "$THEME/dmon.script"
-if ! mkinitcpio -P; then
-  install -m644 -- "$BACKUP/dmon-stub.bmp" "$THEME/dmon-stub.bmp"
-  install -m644 -- "$BACKUP/dmon.script" "$THEME/dmon.script"
-  cp -a -- "$BACKUP/$(basename "$UKI")" "$UKI"
+if grep -q '^reduced = 1;' "$BACKUP/dmon.script"; then
+  sed -i 's/^reduced = 0;/reduced = 1;/' "$THEME/dmon.script"
+fi
+if ! mkinitcpio -p "$PRESET" || [[ ! -s $UKI ]]; then
+  restore_boot_image
   echo "UKI rebuild failed; restored the previous stub and kernel image." >&2
   exit 1
 fi
-[[ -s $UKI ]] || { echo "The rebuilt UKI is missing: $UKI" >&2; exit 1; }
 contents="$(lsinitcpio -l "$UKI" 2>/dev/null || true)"
 for required_entry in i915.ko plymouthd themes/dmon/dmon.script; do
-  [[ $contents == *"$required_entry"* ]] || {
-    install -m644 -- "$BACKUP/dmon-stub.bmp" "$THEME/dmon-stub.bmp"
-    install -m644 -- "$BACKUP/dmon.script" "$THEME/dmon.script"
-    cp -a -- "$BACKUP/$(basename "$UKI")" "$UKI"
+  if [[ $contents != *"$required_entry"* ]]; then
+    restore_boot_image
     echo "Rebuilt UKI is missing $required_entry; restored the previous boot image." >&2
     exit 1
-  }
+  fi
 done
-if ! grep -q '^stub = 1;' "$THEME/dmon.script"; then
-  install -m644 -- "$BACKUP/dmon-stub.bmp" "$THEME/dmon-stub.bmp"
-  install -m644 -- "$BACKUP/dmon.script" "$THEME/dmon.script"
-  cp -a -- "$BACKUP/$(basename "$UKI")" "$UKI"
-  echo "Fast-boot lockup transition is missing; restored the previous boot image." >&2
-  exit 1
-fi
 echo "Dmon UKI stub now shows the full logo. Previous image: $BACKUP"

@@ -156,7 +156,7 @@ def main() -> int:
         print("build.py: ImageMagick is required", file=sys.stderr)
         return 1
     wordmark_x = (CANVAS_1X - 138) // 2
-    subprocess.run(["magick", "-size", f"{CANVAS_1X}x{CANVAS_1X + 112}", "xc:#090B0E",
+    subprocess.run(["magick", "-size", f"{CANVAS_1X}x{CANVAS_1X + 112}", "xc:black",
                     str(OUT / "static.png"), "-geometry", "+0+0", "-composite",
                     str(OUT / "wordmark.png"), "-geometry", f"+{wordmark_x}+249", "-composite",
                     "-alpha", "off", "-type", "TrueColor",

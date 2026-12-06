@@ -18,8 +18,16 @@
 
 reduced = 0;   # REDUCED_MOTION: set to 1 by `dmon boot install --static`
 
-Window.SetBackgroundTopColor(0.035, 0.043, 0.055);      # #090B0E
-Window.SetBackgroundBottomColor(0.035, 0.043, 0.055);
+stub = 0;                                  # 1: the UKI already shows the finished Dmon lockup
+mode = Plymouth.GetMode();
+intro = (mode == "boot" || mode == "resume") && reduced == 0;
+handoff = stub && intro;
+
+fun background(level) {
+  Window.SetBackgroundTopColor(0.035 * level, 0.043 * level, 0.055 * level);
+  Window.SetBackgroundBottomColor(0.035 * level, 0.043 * level, 0.055 * level);
+}
+if (handoff) background(0); else background(1);
 
 W = Window.GetWidth();
 H = Window.GetHeight();
@@ -73,7 +81,7 @@ wm.SetOpacity(0);
 
 # In fast UKI mode systemd-stub has already drawn this exact finished lockup.
 # Keep it above the first Plymouth frames and fade it as the initialization
-# point and formation lines appear, avoiding a flash from the lockup to a dot.
+# formation lines and tiles appear, avoiding a flash from the lockup to a dot.
 boot_mark = Sprite(static_img);
 boot_mark.SetPosition(mx0, my0, 12);
 boot_mark.SetOpacity(0);
@@ -107,12 +115,9 @@ bullet_img = img("bullet");
 asking = 0;
 nbullets = 0;
 
-mode = Plymouth.GetMode();
-intro = (mode == "boot" || mode == "resume") && reduced == 0;
-stub = 0;                                  # 1: the UKI already shows the finished Dmon lockup
 t = 0;
 if (!intro) t = 1000;                      # jump straight to the finished state
-if (stub && intro) {
+if (handoff) {
   boot_mark.SetOpacity(1);
   boot_wordmark.SetOpacity(1);
 }
@@ -156,8 +161,10 @@ fun refresh() {
   global.t++;
   t = global.t;
   if (t < 200) {
-    if (global.stub && global.intro && t <= 12) {
-      keep = 1 - ease(span(t, 0, 12));
+    if (global.handoff && t <= 46) {
+      blend = ease(span(t, 22, 46));
+      background(blend);
+      keep = 1 - blend;
       global.boot_mark.SetOpacity(keep);
       global.boot_wordmark.SetOpacity(keep);
     }
@@ -165,7 +172,7 @@ fun refresh() {
     p = ease(span(t, 0, 10));
     pulse = 1 + 0.25 * Math.Sin(span(t, 8, 22) * Math.Pi);
     out = 1 - ease(span(t, 30, 46));
-    global.point.SetOpacity(clamp01(p * pulse * out));
+    if (!global.handoff) global.point.SetOpacity(clamp01(p * pulse * out));
     # 2 formation: lines, then tiles
     li = Math.Int(span(t, 10, 28) * (10 - 1));
     global.lines.SetImage(global.line_img[li]);

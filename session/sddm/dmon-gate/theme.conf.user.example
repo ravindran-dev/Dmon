@@ -1,0 +1,20 @@
+[General]
+Wallpaper=wallpaper.jpg
+BackgroundOpacity=0.19
+CardOpacity=0.68
+Blur=false
+ReducedMotion=false
+AnimationDuration=250
+FontSize=16
+ClockFormat=HH:mm
+DateFormat=ddd, d MMM yyyy
+ShowLogo=true
+ShowTagline=true
+ShowStatus=true
+ShowSessions=true
+ShowPower=true
+CardPosition=center
+CornerRadius=28
+# Optional. Install assets in the theme directory or use a system-readable absolute path.
+# DefaultAvatar=/usr/share/sddm/faces/.face.icon
+# FontFamily=Inter

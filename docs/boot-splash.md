@@ -77,8 +77,10 @@ takes over the display. NVIDIA-only display outputs show no splash.
 
 To refresh an already installed fast-boot image after updating the mark, run
 `sudo bash boot/update-boot-stub.sh`. It backs up the current UKI and installed
-stub image, replaces only the embedded splash artwork, and rebuilds with
-`mkinitcpio -P`; it does not edit the bootloader or kernel command line.
+stub image, installs the new artwork and Plymouth handoff, and rebuilds the
+configured preset; it does not edit the bootloader or kernel command line. The firmware displays one
+static bitmap. Its black pixels blend into the firmware background, and
+Plymouth starts with that same logo before dissolving it into the formation.
 
 ## Shutdown and restart
 
