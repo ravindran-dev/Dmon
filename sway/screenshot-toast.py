@@ -31,10 +31,23 @@ window, .toast-root {
   background-color: transparent;
 }
 .toast-card {
-  background-color: @bg1;
-  border: 1px solid @border;
+  background-color: alpha(@bg1, 0.96);
+  border: 2px solid alpha(@accent, 0.80);
   border-radius: 14px;
-  padding: 12px 14px;
+  padding: 12px 16px 14px 16px;
+  min-width: 344px;
+}
+.toast-kicker-dot {
+  color: @accent;
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 10px;
+}
+.toast-kicker {
+  color: @fg3;
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 .toast-title {
   color: @fg;
@@ -47,42 +60,69 @@ window, .toast-root {
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 11px;
 }
+.toast-thumb-wrap {
+  background-color: @bg0;
+  border: 1px solid @border;
+  border-radius: 8px;
+  padding: 3px;
+}
 .toast-thumb {
-  border-radius: 6px;
+  border-radius: 5px;
 }
 .toast-btn {
   background-image: none;
-  background-color: @surface;
+  background-color: @elevated;
   color: @fg;
   border: 1px solid @border;
-  border-radius: 9px;
-  padding: 5px 14px;
+  border-radius: 8px;
+  padding: 0 12px;
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 11.5px;
   font-weight: 600;
   min-height: 26px;
   box-shadow: none;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .toast-btn:hover {
   background-color: @elevated;
-  border-color: @faint;
+  border-color: alpha(@accent, 0.60);
   color: @fg;
 }
 .toast-btn-primary {
-  background-color: alpha(@accent, 0.10);
-  border-color: alpha(@accent, 0.24);
+  background-color: alpha(@accent, 0.14);
+  border-color: alpha(@accent, 0.42);
+  color: @fg;
 }
-.toast-btn-primary image { color: @accent; }
+.toast-btn-primary image {
+  color: @accent;
+}
+.toast-btn-primary:hover {
+  background-color: alpha(@accent, 0.24);
+  border-color: @accent;
+  color: @fg;
+}
+.toast-btn-primary.toast-btn-copied,
+.toast-btn-primary.toast-btn-copied:disabled {
+  background-color: alpha(@success, 0.14);
+  border-color: alpha(@success, 0.45);
+  color: @success;
+  opacity: 1;
+}
+.toast-btn-primary.toast-btn-copied image {
+  color: @success;
+}
 .toast-btn-danger {
-  background-color: alpha(@error, 0.10);
-  border-color: alpha(@error, 0.28);
+  background-color: @surface;
+  border-color: @border;
+  color: @fg2;
+}
+.toast-btn-danger image {
   color: @error;
 }
 .toast-btn-danger:hover {
-  background-color: alpha(@error, 0.26);
-  border-color: alpha(@error, 0.62);
-  color: @fg;
+  background-color: alpha(@error, 0.16);
+  border-color: alpha(@error, 0.55);
+  color: @error;
 }
 .toast-close {
   background-image: none;
@@ -90,11 +130,12 @@ window, .toast-root {
   color: @fg3;
   border: none;
   border-radius: 6px;
-  padding: 0 6px;
-  min-width: 20px;
-  min-height: 20px;
+  padding: 0 4px;
+  min-width: 22px;
+  min-height: 22px;
   font-size: 13px;
   box-shadow: none;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .toast-close:hover {
   background-color: alpha(@overlay, 0.08);
@@ -132,13 +173,13 @@ def _mako_top_offset():
             data = parsed.get("data") if isinstance(parsed, dict) else parsed
             items = data[0] if isinstance(data, list) and data and isinstance(data[0], list) else (data if isinstance(data, list) else [])
             if items:
-                total = 6
+                total = 8
                 for it in items[:4]:
-                    total += _estimate_mako_card_height(it) + 6
+                    total += _estimate_mako_card_height(it) + 8
                 return total
     except Exception:
         pass
-    return 6
+    return 8
 
 
 class ScreenshotToast(Gtk.Window):
@@ -194,24 +235,31 @@ class ScreenshotToast(Gtk.Window):
             Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         card.get_style_context().add_class("toast-card")
 
         try:
-            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(self.path), 58, 58, True)
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(self.path), 64, 64, True)
             img = Gtk.Image.new_from_pixbuf(pb)
             img.get_style_context().add_class("toast-thumb")
-            card.pack_start(img, False, False, 0)
+            thumb_wrap = Gtk.Box(valign=Gtk.Align.CENTER)
+            thumb_wrap.get_style_context().add_class("toast-thumb-wrap")
+            thumb_wrap.add(img)
+            card.pack_start(thumb_wrap, False, False, 0)
         except Exception:
             pass
 
-        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
 
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.title_lbl = Gtk.Label(label="Screenshot saved")
-        self.title_lbl.set_xalign(0.0)
-        self.title_lbl.get_style_context().add_class("toast-title")
-        hdr.pack_start(self.title_lbl, True, True, 0)
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        dot = Gtk.Label(label="●")
+        dot.get_style_context().add_class("toast-kicker-dot")
+        hdr.pack_start(dot, False, False, 0)
+
+        kicker = Gtk.Label(label="Capture")
+        kicker.set_xalign(0.0)
+        kicker.get_style_context().add_class("toast-kicker")
+        hdr.pack_start(kicker, True, True, 0)
 
         close_btn = Gtk.Button()
         close_btn.set_image(Gtk.Image.new_from_icon_name("window-close-symbolic", Gtk.IconSize.BUTTON))
@@ -221,13 +269,20 @@ class ScreenshotToast(Gtk.Window):
         hdr.pack_end(close_btn, False, False, 0)
         right.pack_start(hdr, False, False, 0)
 
+        self.title_lbl = Gtk.Label(label="Screenshot saved")
+        self.title_lbl.set_xalign(0.0)
+        self.title_lbl.get_style_context().add_class("toast-title")
+        right.pack_start(self.title_lbl, False, False, 0)
+
         self.sub_lbl = Gtk.Label(label=self.path.name)
         self.sub_lbl.set_xalign(0.0)
         self.sub_lbl.set_max_width_chars(30)
+        self.sub_lbl.set_ellipsize(3)  # Pango.EllipsizeMode.END
         self.sub_lbl.get_style_context().add_class("toast-sub")
         right.pack_start(self.sub_lbl, False, False, 0)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        actions.set_margin_top(4)
         self.copy_btn = Gtk.Button()
         copy_content, self.copy_icon, self.copy_caption = self._button_content("edit-copy-symbolic", "Copy")
         self.copy_btn.add(copy_content)
@@ -272,6 +327,7 @@ class ScreenshotToast(Gtk.Window):
                 subprocess.run(["wl-copy"], stdin=f, check=False)
             self.copy_icon.set_from_icon_name("object-select-symbolic", Gtk.IconSize.BUTTON)
             self.copy_caption.set_text("Copied")
+            self.copy_btn.get_style_context().add_class("toast-btn-copied")
             self.copy_btn.set_sensitive(False)
             self._arm_timer(1200)
 
