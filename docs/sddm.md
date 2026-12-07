@@ -1,7 +1,7 @@
 # Dmon Gate
 
-Dmon Gate is a native Qt 6 SDDM theme. The default artwork is an original
-lakeside scene made for this theme. The greeter uses SDDM's account and
+Dmon Gate is a native Qt 6 SDDM theme. The default Arch Rise preset pairs a compact sign-in card with a blue accent
+and original angular wallpaper. The session selector lives inside the card. The greeter uses SDDM's account and
 session models, authentication proxy, and power actions. Use Tab to move
 between controls and Enter from the password field to sign in. Restart
 and shutdown require confirmation. [SDDM theming API](https://github.com/sddm/sddm/blob/develop/docs/THEMING.md)
@@ -15,7 +15,7 @@ the current sign-in attempt.
 
 ```sh
 bash session/sddm/preview.sh
-sudo bash session/sddm/install.sh --theme void
+sudo bash session/sddm/install.sh --theme arch-rise
 ```
 
 Preview uses SDDM test mode. The test proxy cannot sign in or power off
@@ -26,7 +26,7 @@ the installer will ask you to edit that selection directly.
 
 ## Appearance and system integration
 
-Use `--theme frost` or any shared palette in `branding/themes/`. Apply a
+The default is `--theme arch-rise`. Use `--theme frost` or any shared palette in `branding/themes/`. Apply a
 local image with `--wallpaper /path/to/wallpaper.webp`. The installer copies
 the file to the theme directory so the greeter can read it before sign-in.
 Use `--accent '#B8F53D'` or `--reduced-motion` when needed.
@@ -58,6 +58,8 @@ installed theme in that file before removing it. These steps also work from
 a text console if the greeter is unavailable.
 
 ## Preview results
+
+- [Arch Rise preview](../assets/preview/dmon-gate-arch-rise.jpg) at 1920 × 1080. The previous design is shown below for comparison.
 
 - [Desktop preview](../assets/preview/dmon-gate-desktop.jpg) at 1920 × 1080
   with power capabilities simulated so all controls could be shown.

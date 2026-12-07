@@ -191,7 +191,8 @@ class Cli(unittest.TestCase):
         e = Env()
         e.run("init")
         for args in (("theme", "list", "--json"), ("status", "--json"), ("doctor", "--json"),
-                     ("config", "show", "--json"), ("boot", "status", "--json")):
+                     ("config", "show", "--json"), ("boot", "status", "--json"),
+                     ("autolock", "status", "--json")):
             r = e.run(*args, check=False)
             json.loads(r.stdout)
 
@@ -229,6 +230,26 @@ class Cli(unittest.TestCase):
         arc = sorted((e.state / "dmon/backups").glob("*.tar.gz"))[-1]
         r = e.run("restore", str(arc), check=False, stdin="")
         self.assertEqual(r.returncode, 1)
+
+    def test_autolock_toggle_and_helper_script(self):
+        e = Env()
+        e.run("init")
+        self.assertEqual(e.run("autolock").stdout.strip(), "on")
+        self.assertTrue(json.loads(e.run("autolock", "status", "--json").stdout)["autolock"])
+        helper = REPO / "sway" / "autolock-enabled.sh"
+        self.assertEqual(subprocess.run([str(helper)], env=e.env).returncode, 0)
+
+        e.run("autolock", "off")
+        self.assertEqual(e.run("autolock").stdout.strip(), "off")
+        self.assertEqual(e.run("config", "get", "lock.autolock").stdout.strip(), "false")
+        self.assertEqual(subprocess.run([str(helper)], env=e.env).returncode, 1)
+
+        out = json.loads(e.run("autolock", "toggle", "--json").stdout)
+        self.assertTrue(out["autolock"])
+        self.assertEqual(e.run("autolock").stdout.strip(), "on")
+        self.assertEqual(subprocess.run([str(helper)], env=e.env).returncode, 0)
+
+        self.assertEqual(e.run("config", "set", "lock.autolock", "maybe", check=False).returncode, 2)
 
 
 class PopupPlacement(unittest.TestCase):

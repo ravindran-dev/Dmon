@@ -11,15 +11,20 @@ THEMES = REPO / "branding/themes"
 SOURCE = REPO / "session/sddm/dmon-gate"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("destination", type=Path)
-parser.add_argument("--theme", choices=sorted(p.stem for p in THEMES.glob("*.json")), default="void")
+parser.add_argument("--theme", choices=["arch-rise", *sorted(p.stem for p in THEMES.glob("*.json"))], default="arch-rise")
 parser.add_argument("--reduced-motion", action="store_true")
 parser.add_argument("--wallpaper", type=Path, help="copy a local wallpaper into the greeter")
 parser.add_argument("--accent", help="override the accent with a #RRGGBB color")
 args = parser.parse_args()
 
-palette = json.loads((THEMES / f"{args.theme}.json").read_text())
+palette_name = "void" if args.theme == "arch-rise" else args.theme
+palette = json.loads((THEMES / f"{palette_name}.json").read_text())
 colors = palette["colors"]
-if args.theme == "void":
+if args.theme == "arch-rise":
+    colors.update(bg0="#080D17", bg1="#101927", surface="#182437", elevated="#22344A",
+                  border="#32475C", fg="#EDF5FC", fg2="#A7BAD0", accent="#63C6EC",
+                  accent_hover="#88DAF8", on_accent="#081522", error="#F598A0")
+elif args.theme == "void":
     colors["border"] = "#303740"
 if args.accent:
     colors["accent"] = args.accent
@@ -55,5 +60,5 @@ if args.wallpaper:
         parser.error("wallpaper must be a local JPEG, PNG or WebP image")
     wallpaper = "custom-wallpaper" + suffix
     shutil.copyfile(args.wallpaper, args.destination / wallpaper)
-    configuration = configuration.replace("Wallpaper=wallpaper.jpg", f"Wallpaper={wallpaper}")
+    configuration = re.sub(r"(?m)^Wallpaper=.*$", lambda _: f"Wallpaper={wallpaper}", configuration)
 settings.write_text(configuration)

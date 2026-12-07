@@ -54,6 +54,7 @@ TEMPLATES = DATA / "branding" / "templates"
 DEFAULTS = {
     "appearance": {"theme": "void", "motion": "full"},
     "panel": {"logo": True},
+    "lock": {"autolock": True},
 }
 MOTION_MS = {"full": 220, "reduced": 0, "off": 0}
 
@@ -142,6 +143,8 @@ def validate_config(cfg: dict) -> list[str]:
         errs.append(f"appearance.motion must be one of {', '.join(MOTION_MS)}")
     if not isinstance(cfg["panel"].get("logo"), bool):
         errs.append("panel.logo must be true or false")
+    if not isinstance(cfg["lock"].get("autolock"), bool):
+        errs.append("lock.autolock must be true or false")
     return errs
 
 
@@ -375,6 +378,18 @@ def apply_motion(level: str) -> str:
     return f"swayfx animation_duration_ms {ms}" if r.returncode == 0 else "swayfx refused animation_duration_ms"
 
 
+def apply_autolock() -> str:
+    if not sway_running():
+        return "saved (sway not running)"
+    idle = XDG_CONFIG / "sway" / "idle.sh"
+    if not idle.is_file():
+        return "saved (idle.sh missing)"
+    run(["pkill", "-x", "swayidle"])
+    subprocess.Popen([str(idle)], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return "swayidle restarted"
+
+
 # ------------------------------------------------------------------ commands
 def cmd_theme(a) -> int:
     cfg = load_config()
@@ -497,6 +512,7 @@ def cmd_status(a) -> int:
     st = {
         "dmon": VERSION, "data": str(DATA), "config": str(CONF_FILE),
         "theme": cfg["appearance"]["theme"], "motion": cfg["appearance"]["motion"],
+        "autolock": cfg["lock"]["autolock"],
         "compositor": comp, "compositor_version": ver,
         "session": os.environ.get("XDG_SESSION_TYPE", "unknown"),
         "host_os": host.get("PRETTY_NAME", "unknown"), "kernel": os.uname().release,
@@ -506,7 +522,7 @@ def cmd_status(a) -> int:
         emit_json(st)
         return 0
     head(f"Dmon Desktop {VERSION}")
-    print(f"  theme       {load_theme(st['theme'])['name']}   motion {st['motion']}")
+    print(f"  theme       {load_theme(st['theme'])['name']}   motion {st['motion']}   autolock {'on' if st['autolock'] else 'off'}")
     print(f"  compositor  {comp} {ver or ''} on {st['session']}   (Dmon runs on Sway)")
     print(f"  host        {st['host_os']}, kernel {st['kernel']}")
     print("  components")
@@ -714,6 +730,26 @@ def cmd_lock(a) -> int:
     os.execv(str(script), [str(script)])
 
 
+def cmd_autolock(a) -> int:
+    cfg = load_config()
+    cur = bool(cfg["lock"]["autolock"])
+    if a.action in (None, "status"):
+        if a.json:
+            emit_json({"autolock": cur})
+        else:
+            print("on" if cur else "off")
+        return 0
+    new_val = {"on": True, "off": False, "toggle": not cur}[a.action]
+    cfg["lock"]["autolock"] = new_val
+    save_config(cfg)
+    applied = apply_autolock()
+    if a.json:
+        emit_json({"autolock": new_val, "applied": applied})
+    else:
+        ok(f"automatic screen lock → {'on' if new_val else 'off'} ({applied})")
+    return 0
+
+
 def cmd_gpu(a) -> int:
     name = Path("waybar/scripts/gpu-status.py")
     script = DATA / name
@@ -875,6 +911,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-n", "--lines", type=int, default=60)
     sp.add_argument("--list", action="store_true")
     add("lock", cmd_lock, "lock the session now (Dmon Lock)")
+    sp = add("autolock", cmd_autolock, "get, set or toggle automatic screen lock", True)
+    sp.add_argument("action", nargs="?", choices=["status", "on", "off", "toggle"])
     sp = add("gpu", cmd_gpu, "check, wake, or enable sleep for the NVIDIA GPU")
     sp.add_argument("action", nargs="?", choices=("status", "sleep", "wake"), default="status")
     add("fetch", cmd_fetch, "system summary with the Dmon logo (fastfetch)")

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#10182a"/>
+      <stop offset=".55" stop-color="#080d17"/>
+      <stop offset="1" stop-color="#0c1d32"/>
+    </linearGradient>
+    <radialGradient id="light" cx=".82" cy=".28" r=".67">
+      <stop stop-color="#246080" stop-opacity=".31"/>
+      <stop offset="1" stop-color="#0b1729" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ridge" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#14223d"/>
+      <stop offset=".5" stop-color="#14354f"/>
+      <stop offset="1" stop-color="#237197"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#467094" stop-opacity=".05"/>
+      <stop offset=".68" stop-color="#61b7dc" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#94e4ff" stop-opacity=".1"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1920v1080H0z"/>
+  <path fill="url(#light)" d="M0 0h1920v1080H0z"/>
+  <path fill="#11223a" d="M0 813 542 292 214 1080H0z"/>
+  <path fill="url(#ridge)" opacity=".43" d="M0 955 542 292 368 701 93 1080H0z"/>
+  <path fill="none" stroke="url(#edge)" d="M0 955 542 292 368 701M0 813l542-521"/>
+  <path fill="#102137" d="M1227 1080 1616 300 1920 596v484z"/>
+  <path fill="url(#ridge)" opacity=".49" d="m1437 1080 287-535 196-195v730z"/>
+  <path fill="#182d4a" opacity=".47" d="m1486 1080 434-403v403z"/>
+  <path fill="none" stroke="url(#edge)" d="m1227 1080 389-780 304 296m-483 484 287-535 196-195m-434 730 434-403"/>
+  <path fill="none" stroke="#5783a7" stroke-opacity=".19" d="M36 1080 524 473m802 607 304-605 290 273M1560 1080l360-316"/>
+</svg>

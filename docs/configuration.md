@@ -21,6 +21,9 @@ stylesheet that imports it.
 [appearance]
 theme = "void"      # one of `dmon theme list`
 motion = "full"     # full | reduced | off
+
+[lock]
+autolock = true     # true | false (idle, sleep, and lid auto-lock)
 ```
 `dmon config set` validates before writing; an invalid file is reported with
 the parse error, never silently replaced. Add a theme by copying a JSON file

@@ -10,9 +10,11 @@ Keys: Arrows/Tab = navigate, Enter/Space = run, l/s/e/r/p = quick action, Esc = 
 import fcntl
 import getpass
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import warm  # noqa: E402  (warm-start, see warm.py)
@@ -34,6 +36,21 @@ BAR_HEIGHT = 34 + 8 + 6   # waybar height (34) + margin-top (8) + gap (6)
 GAP = 10                  # align flush with waybar's right margin (10)
 
 SWAY_DIR = os.path.expanduser("~/.config/sway")
+DMON = shutil.which("dmon") or os.path.expanduser("~/.local/bin/dmon")
+
+
+def _autolock_enabled():
+    cfg = os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+        "dmon",
+        "config.toml",
+    )
+    try:
+        with open(cfg, "rb") as f:
+            data = tomllib.load(f)
+        return data.get("lock", {}).get("autolock", True) is not False
+    except (OSError, tomllib.TOMLDecodeError):
+        return True
 
 TOP_ACTIONS = [
     {
@@ -186,6 +203,24 @@ class PowerPopup(Gtk.Window):
             self._buttons.append(btn)
         grid.pack_start(bot_row, False, False, 0)
 
+        # Auto-lock toggle row
+        toggle_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        toggle_row.get_style_context().add_class("power-toggle-row")
+        toggle_row.pack_start(_label("\U000F033E", "toggle-icon", xalign=0.5), False, False, 0)
+        toggle_lbl = _label("Auto-lock", "action-label", xalign=0.0)
+        toggle_lbl.set_hexpand(True)
+        toggle_row.pack_start(toggle_lbl, True, True, 0)
+        key_hint = _label("A", "action-key", xalign=0.5)
+        key_hint.set_valign(Gtk.Align.CENTER)
+        toggle_row.pack_start(key_hint, False, False, 0)
+        self._autolock_switch = Gtk.Switch()
+        self._autolock_switch.set_can_focus(False)
+        self._autolock_switch.set_valign(Gtk.Align.CENTER)
+        self._autolock_switch.set_active(_autolock_enabled())
+        self._autolock_switch.connect("state-set", self._on_autolock_toggled)
+        toggle_row.pack_end(self._autolock_switch, False, False, 0)
+        grid.pack_start(toggle_row, False, False, 0)
+
         self._root.pack_start(grid, False, False, 0)
 
     def _build_tile(self, action):
@@ -235,6 +270,10 @@ class PowerPopup(Gtk.Window):
 
     def show_animated(self):
         animations.show_at_button(self, self._root, BAR_HEIGHT, GAP)
+
+    def _on_autolock_toggled(self, _switch, state):
+        subprocess.Popen([DMON, "autolock", "on" if state else "off"], start_new_session=True)
+        return False
 
     def _run_action(self, action):
         cmd = action["cmd"]
@@ -292,6 +331,9 @@ class PowerPopup(Gtk.Window):
                 self._run_action(self._buttons[self._kb_index].action)
             return True
         lower = Gdk.keyval_to_lower(k)
+        if lower == Gdk.KEY_a:
+            self._autolock_switch.set_active(not self._autolock_switch.get_active())
+            return True
         if lower in self._key_map:
             self._run_action(self._key_map[lower])
             return True

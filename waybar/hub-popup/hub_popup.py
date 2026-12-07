@@ -53,15 +53,16 @@ POWER = (
     Item("@shutdown", "Shutdown", "Power off the computer", "system-shutdown-symbolic", "danger", "power off"),
 )
 QUICK = (
-    Item("@settings", "Desktop preferences", "Customize your experience", "preferences-desktop-symbolic", "lime"),
     Item("@themes", "Themes", "Change the desktop palette", "applications-graphics-symbolic", "violet", "appearance"),
     Item("@wallpaper", "Wallpapers", "Choose a desktop background", "image-x-generic-symbolic", "blue", "wallpaper"),
-    Item("@shortcuts", "Keyboard shortcuts", "Find your Sway bindings", "input-keyboard-symbolic", "lime", "keybindings"),
+    Item("@shortcuts", "Keybindings", "Find your Sway bindings", "input-keyboard-symbolic", "lime", "keyboard shortcuts"),
     Item("@about", "About Dmon", "Desktop and system information", "dialog-information-symbolic", "lime", "version system information"),
 )
 INTERNAL = (
+    Item("@settings", "Desktop preferences", "Customize your experience", "preferences-desktop-symbolic", "lime"),
     Item("@pins", "Edit pinned applications", "Add, remove or reorder apps", "view-grid-symbolic", "lime", "favorites recent"),
     Item("@monitor", "System monitor", "Open btop", "utilities-system-monitor-symbolic", "mint", "cpu ram memory"),
+    Item("@autolock", "Toggle auto-lock", "Enable or disable automatic screen lock", "changes-prevent-symbolic", "lime", "idle screen lock"),
 )
 
 
@@ -191,8 +192,7 @@ class Hub(Gtk.Window):
         self.result_buttons = []
         self.pending = False
         self.dismiss_windows = []
-        self.session_label = "Wayland · Sway" if self.output else "Wayland"
-        self.version_label = ""
+        self.session_label = "Sway" if self.output else "Wayland"
         self.version_number = "Unavailable"
         self.build_version = "Unavailable"
         self.result_page = None
@@ -226,28 +226,26 @@ class Hub(Gtk.Window):
         overlay.add_overlay(self.reveal)
         self.add(overlay)
 
-        self.panel = box(True, 14, "hub")
+        self.panel = box(True, 0, "hub")
         self.reveal.add(self.panel)
-        self.header = box(spacing=11)
+        self.header = box(spacing=9)
         mark = THEME / "panel-mark.svg"
         if not mark.is_file():
             mark = DATA / "assets/brand/svg/dmon-mark-small.svg"
         try:
-            image = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(mark), 38, 42, True))
+            image = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(mark), 26, 28, True))
         except GLib.Error:
-            image = icon("dmon-symbolic", 38, "lime")
+            image = icon("dmon-symbolic", 26, "lime")
         self.header.pack_start(image, False, False, 0)
-        title = box(True)
-        title.pack_start(label("dmon", "wordmark"), False, False, 0)
-        tagline = label("Own your space.", "secondary")
-        tagline.get_style_context().add_class("tagline")
-        title.pack_start(tagline, False, False, 0)
-        self.header.pack_start(title, True, True, 0)
-        close = button("Close Command Hub", icon("window-close-symbolic", 16), self.destroy, "close")
+        self.header.pack_start(label("dmon", "wordmark"), False, False, 0)
+        self.session_info = label(self.session_label, "header-meta")
+        self.session_info.set_valign(Gtk.Align.CENTER)
+        self.header.pack_start(self.session_info, True, True, 0)
+        close = button("Close Command Hub", icon("window-close-symbolic", 15), self.destroy, "close")
         close.set_valign(Gtk.Align.CENTER)
         self.header.pack_end(close, False, False, 0)
 
-        self.entry = Gtk.Entry(placeholder_text="Search applications, settings and actions…")
+        self.entry = Gtk.Entry(placeholder_text="Search apps & actions…  ( / )")
         self.entry.get_style_context().add_class("hub-search")
         self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "system-search-symbolic")
         self.entry.set_icon_sensitive(Gtk.EntryIconPosition.SECONDARY, False)
@@ -262,19 +260,15 @@ class Hub(Gtk.Window):
         self.scroller.get_style_context().add_class("hub-scroll")
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.scroller.set_propagate_natural_height(True)
-        self.content = box(True, 12)
+        self.content = box(True, 8)
         self.scroller.add(self.content)
-        self.wrap = box(True, 12)
-        self.wrap.set_margin_top(15)
-        self.wrap.set_margin_bottom(13)
-        self.wrap.set_margin_start(16)
-        self.wrap.set_margin_end(16)
+        self.wrap = box(True, 10)
+        self.wrap.set_margin_top(12)
+        self.wrap.set_margin_bottom(12)
+        self.wrap.set_margin_start(14)
+        self.wrap.set_margin_end(14)
         self.wrap.pack_start(self.header, False, False, 0)
-        search_line = box(spacing=6)
-        search_line.pack_start(self.entry, True, True, 0)
-        keycap = button("Focus search", label("/"), self.entry.grab_focus, "keycap")
-        search_line.pack_end(keycap, False, False, 0)
-        self.wrap.pack_start(search_line, False, False, 0)
+        self.wrap.pack_start(self.entry, False, False, 0)
         self.wrap.pack_start(self.notice, False, False, 0)
         self.wrap.pack_start(self.scroller, True, True, 0)
         self.actions = self.build_session_controls()
@@ -300,7 +294,6 @@ class Hub(Gtk.Window):
 
     def read_version(self, output):
         self.version_number = output.removeprefix("dmon ").strip()
-        self.version_label.set_text(f"Dmon Desktop {self.version_number}")
         if self.page == "about":
             self.show_about()
 
@@ -308,9 +301,8 @@ class Hub(Gtk.Window):
         info = json.loads(output)
         name = "SwayFX" if info.get("sway_original_version") else "Sway"
         self.build_version = f"{name} {info['human_readable']}" if info.get("human_readable") else name
-        self.session_label = f"Wayland · {self.build_version}"
-        if self.page == "home":
-            self.session_info.set_text(self.session_label)
+        self.session_label = self.build_version
+        self.session_info.set_text(self.session_label)
         if self.page == "about":
             self.show_about()
 
@@ -341,10 +333,10 @@ class Hub(Gtk.Window):
         else:
             available = bounds.height - top - 16
             popup_motion._leave_bar_clickable(self, top)
-        width = max(1, min(448, bounds.width - 20))
+        width = max(1, min(384, bounds.width - 20))
         self.panel.set_size_request(width, -1)
         self.reveal.set_margin_start(max(6, min(left + 4, bounds.width - width - 6)))
-        chrome = 220 if bounds.height < 740 else 175
+        chrome = 190 if bounds.height < 740 else 145
         self.scroller.set_max_content_height(max(48, min(700, available - chrome)))
         popup_motion._ensure_transparent(self, self.reveal)
         self.show_all()
@@ -429,12 +421,12 @@ class Hub(Gtk.Window):
 
     def build_home(self):
         self.reset_page("home")
-        self.section("PINNED APPLICATIONS", self.show_pins)
-        grid = Gtk.Grid(column_homogeneous=True, column_spacing=8, row_spacing=8)
+        self.section("PINNED", self.show_pins)
+        grid = Gtk.Grid(column_homogeneous=True, column_spacing=6, row_spacing=6)
         pins = [self.aliases.get(key, self.items[key]) for key in self.prefs.pins if key in self.items]
         for index, item in enumerate(pins):
-            content = box(True, 6)
-            content.pack_start(icon(self.app_icon(item) or item.icon, 22, item.tone), False, False, 0)
+            content = box(True, 4)
+            content.pack_start(icon(self.app_icon(item) or item.icon, 19, item.tone), False, False, 0)
             title = {"@settings": "Settings", "@themes": "Appearance"}.get(item.id, item.title)
             content.pack_start(label(title, centered=True), False, False, 0)
             tile = button(item.title, content, lambda selected=item: self.run_item(selected), "pin-tile")
@@ -443,38 +435,26 @@ class Hub(Gtk.Window):
         self.add_content(grid if pins else label("Use Edit pins to add an application.", "secondary"))
         recent = [self.items[key] for key in self.prefs.recent if key in self.apps and key not in self.prefs.pins]
         if self.prefs.show_recent and recent:
-            self.section("RECENT APPLICATIONS")
+            self.section("RECENT")
             for item in recent[:3]:
                 self.add_content(self.row(item, app_icon=self.app_icon(item), chevron=False))
-        self.add_content(Gtk.Separator())
         self.section("QUICK ACCESS")
-        links = box(True, 0)
-        for item in QUICK:
-            links.pack_start(self.row(item), False, False, 0)
-        self.add_content(links)
-        self.add_content(Gtk.Separator())
-
-        card = box(spacing=10, name="system-card")
-        card.pack_start(icon("computer-symbolic", 20, "lime"), False, False, 0)
-        text = box(True, 2)
-        self.version_label = label("Dmon Desktop" if self.version_number == "Unavailable"
-                                   else f"Dmon Desktop {self.version_number}", "heading")
-        self.session_info = label(self.session_label, "secondary")
-        text.pack_start(self.version_label, False, False, 0)
-        text.pack_start(self.session_info, False, False, 0)
-        card.pack_start(text, True, True, 0)
-        badge = label("Active" if self.output else "Wayland", "badge")
-        badge.set_valign(Gtk.Align.CENTER)
-        card.pack_end(badge, False, False, 0)
-        self.add_content(card)
+        quick_grid = Gtk.Grid(column_homogeneous=True, column_spacing=6, row_spacing=6)
+        for index, item in enumerate(QUICK):
+            cell = box(spacing=8)
+            cell.pack_start(icon(item.icon, 15, item.tone), False, False, 0)
+            cell.pack_start(label(item.title), True, True, 0)
+            quick_grid.attach(button(item.title, cell, lambda selected=item: self.run_item(selected), "quick-tile"),
+                              index % 2, index // 2, 1, 1)
+        self.add_content(quick_grid)
 
     def build_session_controls(self):
         actions = box(name="system-actions")
         actions.set_no_show_all(True)
         actions.set_homogeneous(True)
         for item in POWER:
-            cell = box(True, 4)
-            cell.pack_start(icon(item.icon, 17, item.tone), False, False, 0)
+            cell = box(True, 2)
+            cell.pack_start(icon(item.icon, 15, item.tone), False, False, 0)
             cell.pack_start(label(item.title, centered=True), False, False, 0)
             actions.pack_start(button(item.title, cell, lambda selected=item: self.run_item(selected), "power"),
                                True, True, 0)
@@ -501,7 +481,7 @@ class Hub(Gtk.Window):
     def show_preferences(self):
         self.reset_page("preferences")
         back = self.page_header("Desktop preferences")
-        for item in (*QUICK[1:], INTERNAL[0]):
+        for item in (*QUICK, INTERNAL[1]):
             self.add_content(self.row(item))
         back.grab_focus()
 
@@ -687,6 +667,8 @@ class Hub(Gtk.Window):
             self.run_external([DMON, "wallpaper", "pick"])
         elif key == "@shortcuts":
             self.run_external([str(CONFIG / "sway/show_keybindings.sh")])
+        elif key == "@autolock":
+            self.run_checked([DMON, "autolock", "toggle"])
         elif key == "@monitor":
             terminal = next((app for app in ("kitty", "foot") if shutil.which(app)), None)
             if terminal and shutil.which("btop"):

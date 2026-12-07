@@ -108,3 +108,15 @@ button.power-action.kb-active {
   border-radius: 5px;
   padding: 1px 6px;
 }
+
+box.power-toggle-row {
+  background-color: @surface;
+  border: 1px solid alpha(@border, 0.8);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.toggle-icon {
+  font-size: 15px;
+  color: @fg2;
+}

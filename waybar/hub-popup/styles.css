@@ -3,27 +3,27 @@ window.dmon-hub-window, .hub-scroll, .hub-scroll viewport { background: transpar
 .hub {
   background: @hub_bg;
   border: 1px solid @hub_border;
-  border-radius: 16px;
+  border-radius: 14px;
   color: @fg;
   font-family: Geist, Inter, "Noto Sans", sans-serif;
   font-size: 13px;
 }
 .hub label { color: @fg; }
 .hub .secondary, .hub .section-title { color: @fg2; }
-.hub .wordmark { font-size: 23px; font-weight: 700; letter-spacing: -1px; }
-.hub .tagline { font-size: 12px; }
-.hub .section-title { font-size: 11px; font-weight: 600; letter-spacing: 0.9px; }
-.hub .heading { font-size: 16px; font-weight: 700; }
-.hub .secondary { font-size: 12px; }
+.hub .wordmark { font-size: 18px; font-weight: 700; letter-spacing: -0.6px; }
+.hub .header-meta { color: @fg3; font-size: 11px; font-weight: 500; }
+.hub .section-title { font-size: 10px; font-weight: 600; letter-spacing: 0.9px; }
+.hub .heading { font-size: 15px; font-weight: 700; }
+.hub .secondary { font-size: 11.5px; }
 .hub separator { background: @hub_border; min-height: 1px; }
 .hub-search {
   background: @bg0;
   color: @fg;
   border: 1px solid @hub_border;
-  border-radius: 12px;
-  padding: 8px 11px;
-  min-height: 21px;
-  font-size: 14px;
+  border-radius: 10px;
+  padding: 6px 10px;
+  min-height: 18px;
+  font-size: 13px;
 }
 .hub-search image, .hub-search placeholder { color: @fg2; }
 .hub-search selection { background: @accent; color: @on_accent; }
@@ -46,25 +46,32 @@ window.dmon-hub-window, .hub-scroll, .hub-scroll viewport { background: transpar
 .hub button:disabled { opacity: 0.48; }
 .hub button.close { padding: 4px; }
 .hub button.pin-tile {
-  min-height: 48px;
+  min-height: 36px;
   background: @surface;
-  border-radius: 12px;
-  padding: 11px 5px 9px;
-}
-.hub button.pin-tile:hover, .hub button.pin-tile:active { background: @elevated; }
-.hub .icon-chip, .hub .system-card {
+  border: 1px solid alpha(@hub_border, 0.55);
   border-radius: 10px;
-  background: @surface;
+  padding: 8px 4px 7px;
+  font-size: 12px;
 }
-.hub .icon-chip { padding: 7px; }
-.hub .system-card { padding: 10px 12px; }
-.hub .badge {
-  border-radius: 6px;
-  padding: 4px 7px;
-  background: alpha(@accent, 0.13);
-  color: @accent;
-  font-size: 11px;
-  font-weight: 600;
+.hub button.pin-tile:hover, .hub button.pin-tile:active {
+  background: @elevated;
+  border-color: @hub_border;
+}
+.hub button.quick-tile {
+  background: @surface;
+  border: 1px solid alpha(@hub_border, 0.55);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.hub button.quick-tile:hover, .hub button.quick-tile:active {
+  background: @elevated;
+  border-color: @hub_border;
+}
+.hub .icon-chip {
+  border-radius: 8px;
+  background: @surface;
+  padding: 6px;
 }
 .hub image.lime { color: @accent; }
 .hub image.amber { color: @warning; }
@@ -72,8 +79,13 @@ window.dmon-hub-window, .hub-scroll, .hub-scroll viewport { background: transpar
 .hub image.violet { color: @magenta; }
 .hub image.mint { color: @success; }
 .hub image.danger, .hub .error { color: @error; }
-.hub .system-actions { background: @surface; border-radius: 12px; padding: 2px; }
-.hub button.power { padding: 7px 1px; font-size: 11px; }
+.hub .system-actions {
+  background: @surface;
+  border: 1px solid alpha(@hub_border, 0.55);
+  border-radius: 10px;
+  padding: 2px;
+}
+.hub button.power { padding: 5px 1px; font-size: 10.5px; }
 .hub button.primary { background: @accent; color: @on_accent; }
 .hub button.primary:hover { background: @accent_hover; }
 .hub button.danger { background: @error; color: @bg0; }
@@ -82,11 +94,3 @@ window.dmon-hub-window, .hub-scroll, .hub-scroll viewport { background: transpar
   outline-offset: -3px;
 }
 .hub-window-reduced button { transition: none; }
-.hub button.keycap {
-  background: @surface;
-  border: 1px solid @hub_border;
-  color: @fg2;
-  padding: 0 10px;
-}
-.hub button.keycap:hover { background: @elevated; }
-.hub button.keycap:focus { border-color: @accent; }

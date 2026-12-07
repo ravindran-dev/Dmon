@@ -12,12 +12,12 @@ Item {
     readonly property bool reducedMotion: String(config.ReducedMotion) === "true"
     readonly property bool wayland: Qt.platform.pluginName.includes("wayland")
     readonly property bool wide: width >= 1060
-    readonly property bool tall: viewport.height >= 670
-    readonly property real cardWidth: Math.min(width - 32, 516)
-    readonly property real cardRadius: optionNumber(config.CornerRadius, 28, 12, 36)
-    readonly property real cardOpacity: optionNumber(config.CardOpacity, 0.68, 0.56, 1)
-    readonly property real fontSize: optionNumber(config.FontSize, 16, 12, 21)
-    readonly property int motion: reducedMotion ? 0 : optionNumber(config.AnimationDuration, 250, 120, 420)
+    readonly property bool tall: viewport.height >= 600
+    readonly property real cardWidth: Math.min(width - 32, 380)
+    readonly property real cardRadius: optionNumber(config.CornerRadius, 16, 12, 26)
+    readonly property real cardOpacity: optionNumber(config.CardOpacity, 0.88, 0.56, 1)
+    readonly property real fontSize: optionNumber(config.FontSize, 15, 12, 21)
+    readonly property int motion: reducedMotion ? 0 : optionNumber(config.AnimationDuration, 190, 120, 420)
     property int entrance: 0
     property bool revealPassword: false
     property bool accepted: false
@@ -34,8 +34,8 @@ Item {
         return Qt.resolvedUrl(path)
     }
     function tinted(color, opacity) { return Qt.rgba(color.r, color.g, color.b, opacity) }
-    readonly property color inputGlass: tinted(colors.bg0, 0.62)
-    readonly property color inputEdge: tinted(colors.fg2, 0.30)
+    readonly property color inputGlass: tinted(colors.bg0, 0.52)
+    readonly property color inputEdge: tinted(colors.border, 0.88)
     readonly property color popupGlass: tinted(colors.bg1, 0.92)
     function sessionName(name) {
         return name.startsWith("Dmon Desktop (SwayFX") ? "Dmon (Sway)" : name
@@ -93,7 +93,7 @@ Item {
         anchors.fill: parent
         asynchronous: true
         fillMode: Image.PreserveAspectCrop
-        source: gate.localAsset(config.Wallpaper, "wallpaper.jpg")
+        source: gate.localAsset(config.Wallpaper, "arch-rise.svg")
         opacity: gate.entrance > 0 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: gate.motion } }
     }
@@ -107,7 +107,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: gate.tinted(gate.colors.bg0, gate.optionNumber(config.BackgroundOpacity, 0.19, 0, 0.85))
+        color: gate.tinted(gate.colors.bg0, gate.optionNumber(config.BackgroundOpacity, 0.04, 0, 0.85))
     }
 
     Timer {
@@ -152,32 +152,29 @@ Item {
         id: control
         property bool primary: false
         property string symbol: ""
-        property string leadingSymbol: ""
         property bool tile: false
-        implicitWidth: tile ? 88 : Math.max(44, contentItem.implicitWidth + 24)
+        implicitWidth: tile ? 76 : Math.max(36, contentItem.implicitWidth + 20)
         scale: down ? 0.96 : 1
         Behavior on scale { NumberAnimation { duration: gate.reducedMotion ? 0 : 120 } }
-        implicitHeight: tile ? 68 : 44
-        padding: 12
+        implicitHeight: tile ? 50 : 40
+        padding: 9
         font.family: gate.typeface
-        font.pixelSize: gate.fontSize - 1
+        font.pixelSize: tile ? gate.fontSize - 3 : gate.fontSize - 1
         font.weight: control.primary ? Font.DemiBold : Font.Medium
         hoverEnabled: true
         opacity: enabled ? 1 : 0.48
         contentItem: Item {
-            implicitWidth: label.implicitWidth + (control.symbol && !control.tile ? 26 : 0)
+            implicitWidth: label.implicitWidth + (control.symbol && !control.tile ? 20 : 0)
             Column {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.horizontalCenter: control.leadingSymbol === "" ? parent.horizontalCenter : undefined
-                x: control.leadingSymbol === "" ? 0 : 28
-                spacing: 4
+                anchors.centerIn: parent
+                spacing: 3
                 GateIcon {
                     visible: control.tile
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: control.symbol
                     tint: gate.colors.fg
-                    width: 23
-                    height: 23
+                    width: 17
+                    height: 17
                 }
                 Text {
                     id: label
@@ -189,18 +186,14 @@ Item {
                 }
             }
             GateIcon {
-                visible: control.leadingSymbol !== ""
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                name: control.leadingSymbol
-                tint: gate.colors.fg2
-            }
-            GateIcon {
                 visible: !control.tile && control.symbol !== "" && !(control.primary && gate.signingIn)
-                anchors.right: parent.right
+                anchors.right: label.text.length > 0 ? parent.right : undefined
+                anchors.horizontalCenter: label.text.length === 0 ? parent.horizontalCenter : undefined
                 anchors.verticalCenter: parent.verticalCenter
+                width: 17
+                height: 17
                 name: control.symbol
-                tint: control.primary ? gate.colors.on_accent : control.leadingSymbol ? gate.colors.accent : gate.colors.fg
+                tint: control.primary ? gate.colors.on_accent : gate.colors.fg2
             }
             GateLoader {
                 visible: control.primary && gate.signingIn
@@ -211,7 +204,7 @@ Item {
             }
         }
         background: Rectangle {
-            radius: control.primary ? 16 : 12
+            radius: control.primary ? 10 : 8
             color: control.hovered || control.down
                 ? gate.tinted(gate.colors.elevated, 0.77) : gate.tinted(gate.colors.surface, 0.52)
             Behavior on color { ColorAnimation { duration: gate.reducedMotion ? 0 : 120 } }
@@ -237,7 +230,7 @@ Item {
     }
     component GateField: Controls.TextField {
         id: field
-        implicitHeight: 46
+        implicitHeight: 40
         leftPadding: 13
         rightPadding: 13
         font.family: gate.typeface
@@ -248,7 +241,7 @@ Item {
         selectionColor: gate.colors.accent
         selectedTextColor: gate.colors.on_accent
         background: Rectangle {
-            radius: 13
+            radius: 9
             color: gate.inputGlass
             border.color: field === password && gate.message !== "" ? gate.colors.error
                 : field.activeFocus ? gate.colors.accent : gate.inputEdge
@@ -259,6 +252,7 @@ Item {
 
     component GateSelect: Controls.ComboBox {
         id: select
+        property string symbol: accountPicker ? "user" : "desktop"
         property bool accountPicker: false
         property var selectedAccount: null
         function accountChanged() {
@@ -272,33 +266,39 @@ Item {
             delegate: QtObject {
                 readonly property string fullName: model.realName || model.name
                 readonly property string username: model.name
-                readonly property url avatar: model.icon || ""
             }
             onObjectAdded: select.accountChanged()
         }
-        implicitHeight: 44
-        leftPadding: 13
-        rightPadding: 38
+        implicitHeight: 40
+        leftPadding: 12
+        rightPadding: 32
         font.family: gate.typeface
         font.pixelSize: gate.fontSize - 1
         palette.text: gate.colors.fg
         palette.buttonText: gate.colors.fg
         palette.highlight: gate.colors.elevated
-        indicator: Text {
+        indicator: GateIcon {
             anchors.right: parent.right
-            anchors.rightMargin: 14
+            anchors.rightMargin: 11
             anchors.verticalCenter: parent.verticalCenter
-            color: gate.colors.fg2
-            text: "⌄"
-            font.pixelSize: 18
+            name: "chevron"
+            tint: gate.colors.fg2
+            width: 16
+            height: 16
         }
         contentItem: RowLayout {
-            spacing: 12
+            spacing: 10
+            GateIcon {
+                visible: !select.accountPicker || !config.DefaultAvatar
+                name: select.symbol
+                tint: gate.colors.fg2
+                Layout.preferredWidth: 17
+                Layout.preferredHeight: 17
+            }
             GateAvatar {
-                visible: select.accountPicker
-                Layout.preferredWidth: 38
-                Layout.preferredHeight: 38
-                avatar: select.selectedAccount ? select.selectedAccount.avatar : ""
+                visible: select.accountPicker && !!config.DefaultAvatar
+                Layout.preferredWidth: 24
+                Layout.preferredHeight: 24
                 fallback: config.DefaultAvatar ? gate.localAsset(config.DefaultAvatar, "") : ""
             }
             ColumnLayout {
@@ -319,7 +319,7 @@ Item {
             }
         }
         background: Rectangle {
-            radius: 13
+            radius: 9
             color: gate.inputGlass
             border.color: select.activeFocus ? gate.colors.accent : gate.inputEdge
             border.width: select.activeFocus ? 2 : 1
@@ -363,76 +363,37 @@ Item {
     }
 
     RowLayout {
-        anchors.left: parent.left
-        anchors.top: parent.top
-        anchors.margins: gate.wide ? 32 : 16
-        spacing: 14
-        opacity: gate.entrance >= 2 ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: gate.motion } }
-        Image {
-            visible: gate.enabledOption(config.ShowLogo)
-            Layout.preferredWidth: gate.wide ? 150 : 92
-            Layout.preferredHeight: gate.wide ? 48 : 34
-            source: "logo-horizontal.svg"
-            sourceSize.width: 360
-            fillMode: Image.PreserveAspectFit
-        }
-        Rectangle {
-            visible: gate.wide && gate.enabledOption(config.ShowTagline)
-            Layout.preferredWidth: 1
-            Layout.preferredHeight: 24
-            color: gate.colors.fg2
-        }
-        Caption {
-            visible: gate.wide && gate.enabledOption(config.ShowTagline)
-            text: qsTr("—  Own your space.  —")
-            color: gate.colors.fg
-            font.letterSpacing: 1.3
-        }
-    }
-
-    GlassPanel {
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.margins: gate.wide ? 32 : 16
+        anchors.margins: 18
         visible: gate.enabledOption(config.ShowStatus)
-        width: statusRow.implicitWidth + 24
-        height: 38
-        radius: 19
+        spacing: 8
         opacity: gate.entrance >= 2 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: gate.motion } }
-        RowLayout {
-            id: statusRow
-            anchors.centerIn: parent
-            spacing: gate.wide ? 12 : 7
-            Loader { source: "GateBattery.qml"; onLoaded: { item.labelColor = Qt.binding(() => gate.colors.fg); item.typeface = Qt.binding(() => gate.typeface); item.textSize = Qt.binding(() => gate.fontSize - 2) } }
-            Caption {
-                visible: gate.wide
-                text: Qt.formatDate(gate.now, config.DateFormat || "ddd, d MMM yyyy")
-                color: gate.colors.fg
+        Loader {
+            source: "GateBattery.qml"
+            onLoaded: {
+                item.labelColor = Qt.binding(() => gate.colors.fg2)
+                item.typeface = Qt.binding(() => gate.typeface)
+                item.textSize = Qt.binding(() => gate.fontSize - 2)
             }
-            Caption {
-                text: Qt.formatTime(gate.now, config.ClockFormat || "HH:mm")
-                color: gate.colors.fg
-            }
-            GateButton {
-                id: layoutButton
-                visible: typeof keyboard !== "undefined" && keyboard.layouts.length > 1
-                implicitHeight: 28
-                padding: 4
-                text: visible ? keyboard.layouts[keyboard.currentLayout]?.shortName || qsTr("Layout") : ""
-                Accessible.name: qsTr("Keyboard layout")
-                onClicked: layoutMenu.open()
-                Controls.Menu {
-                    id: layoutMenu
-                    Repeater {
-                        model: layoutButton.visible ? keyboard.layouts : []
-                        Controls.MenuItem {
-                            text: modelData.longName
-                            checkable: true
-                            checked: index === keyboard.currentLayout
-                            onTriggered: keyboard.currentLayout = index
-                        }
+        }
+        GateButton {
+            id: layoutButton
+            visible: typeof keyboard !== "undefined" && keyboard.layouts.length > 1
+            implicitHeight: 30
+            text: visible ? keyboard.layouts[keyboard.currentLayout]?.shortName || qsTr("Layout") : ""
+            Accessible.name: qsTr("Keyboard layout")
+            onClicked: layoutMenu.open()
+            Controls.Menu {
+                id: layoutMenu
+                Repeater {
+                    model: layoutButton.visible ? keyboard.layouts : []
+                    Controls.MenuItem {
+                        text: modelData.longName
+                        checkable: true
+                        checked: index === keyboard.currentLayout
+                        onTriggered: keyboard.currentLayout = index
                     }
                 }
             }
@@ -442,7 +403,7 @@ Item {
     Flickable {
         id: viewport
         anchors.fill: parent
-        anchors.topMargin: gate.enabledOption(config.ShowStatus) || gate.enabledOption(config.ShowLogo) ? 70 : 12
+        anchors.topMargin: gate.enabledOption(config.ShowStatus) ? 48 : 12
         anchors.bottomMargin: virtualKeyboard.visible ? virtualKeyboard.height + 8 : 12
         clip: true
         contentWidth: width
@@ -455,15 +416,35 @@ Item {
             x: gate.wide && config.CardPosition === "left" ? (viewport.width - width) * 0.28
                 : (viewport.width - width) / 2
             y: Math.max(8, (viewport.height - implicitHeight) / 2)
-            spacing: 18
+            spacing: gate.tall ? 16 : 10
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: gate.enabledOption(config.ShowStatus)
+                opacity: gate.entrance >= 2 ? 1 : 0
+                spacing: 2
+                Behavior on opacity { NumberAnimation { duration: gate.motion } }
+                Caption {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: Qt.formatTime(gate.now, config.ClockFormat || "HH:mm")
+                    font.pixelSize: gate.tall ? 54 : 37
+                    font.weight: Font.Medium
+                    font.letterSpacing: -2
+                    color: gate.colors.fg
+                }
+                Caption {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: Qt.formatDate(gate.now, config.DateFormat || "dddd · d MMMM")
+                    font.pixelSize: gate.fontSize - 1
+                }
+            }
 
             GlassPanel {
                 id: auth
                 Layout.fillWidth: true
-                Layout.preferredHeight: form.implicitHeight + (gate.tall ? 60 : 34)
+                Layout.preferredHeight: form.implicitHeight + 36
                 opacity: gate.entrance >= 3 ? 1 : 0
-                border.color: password.activeFocus ? gate.tinted(gate.colors.accent, 0.66)
-                    : gate.tinted(gate.colors.fg2, 0.37)
+                border.color: gate.colors.border
                 Behavior on opacity { NumberAnimation { duration: gate.motion } }
                 transform: Translate {
                     y: gate.entrance >= 3 ? 0 : 12
@@ -474,16 +455,16 @@ Item {
                     id: form
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.margins: gate.tall ? 36 : 22
+                    anchors.margins: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: gate.tall ? 13 : 9
+                    spacing: 7
 
                     Image {
                         visible: gate.enabledOption(config.ShowLogo)
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: gate.tall ? 150 : 104
-                        Layout.preferredHeight: gate.tall ? 156 : 105
-                        source: "logo-vertical.svg"
+                        Layout.preferredWidth: 112
+                        Layout.preferredHeight: 36
+                        source: "logo-horizontal.svg"
                         sourceSize.width: 320
                         fillMode: Image.PreserveAspectFit
                         scale: gate.accepted ? 1.06 : 1
@@ -492,15 +473,15 @@ Item {
                     Caption {
                         visible: gate.enabledOption(config.ShowTagline)
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.bottomMargin: gate.tall ? 14 : 6
-                        text: qsTr("—  Own your space.  —")
-                        color: gate.colors.fg
-                        font.letterSpacing: 1.4
+                        Layout.bottomMargin: 7
+                        text: qsTr("Own your space.")
+                        font.pixelSize: gate.fontSize - 3
+                        font.letterSpacing: 0.7
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: gate.tall ? 12 : 8
+                        spacing: 7
                         enabled: !gate.accepted
                         opacity: gate.accepted ? 0 : 1
                         Behavior on opacity { NumberAnimation { duration: gate.motion } }
@@ -508,7 +489,7 @@ Item {
                         GateSelect {
                             id: accounts
                             Layout.fillWidth: true
-                            implicitHeight: 58
+                            implicitHeight: 40
                             visible: !manual.checked
                             enabled: !gate.signingIn
                             accountPicker: true
@@ -529,12 +510,12 @@ Item {
 
                         Item {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 54
+                            Layout.preferredHeight: 44
                             GateField {
                                 id: password
                                 anchors.fill: parent
-                                leftPadding: 42
-                                rightPadding: 51
+                                leftPadding: 37
+                                rightPadding: 44
                                 enabled: !gate.signingIn
                                 echoMode: gate.revealPassword ? TextInput.Normal : TextInput.Password
                                 inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
@@ -545,7 +526,9 @@ Item {
                             }
                             GateIcon {
                                 anchors.left: parent.left
-                                anchors.leftMargin: 14
+                                anchors.leftMargin: 12
+                                width: 17
+                                height: 17
                                 anchors.verticalCenter: parent.verticalCenter
                                 name: "lock"
                                 tint: gate.colors.fg2
@@ -554,8 +537,8 @@ Item {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 5
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 40
-                                height: 40
+                                width: 32
+                                height: 32
                                 symbol: gate.revealPassword ? "eye-off" : "eye"
                                 Accessible.name: gate.revealPassword ? qsTr("Hide password") : qsTr("Show password")
                                 onClicked: { gate.revealPassword = !gate.revealPassword; password.forceActiveFocus() }
@@ -573,7 +556,7 @@ Item {
                             Layout.fillWidth: true
                             GateButton {
                                 id: manual
-                                implicitHeight: 35
+                                implicitHeight: 30
                                 visible: accounts.count > 0
                                 checkable: true
                                 checked: accounts.count === 0
@@ -583,7 +566,7 @@ Item {
                             Item { Layout.fillWidth: true }
                             GateButton {
                                 implicitWidth: 44
-                                implicitHeight: 35
+                                implicitHeight: 30
                                 visible: gate.wayland ? !!waylandKeyboard.item?.available : virtualKeyboard.status === Loader.Ready
                                 symbol: "keyboard"
                                 Accessible.name: qsTr("Toggle on-screen keyboard")
@@ -603,18 +586,18 @@ Item {
                         }
                         GateButton {
                             Layout.fillWidth: true
-                            implicitHeight: 56
-                            font.pixelSize: gate.fontSize + 1
+                            implicitHeight: 42
+                            font.pixelSize: gate.fontSize
                             primary: true
                             symbol: "arrow"
-                            text: gate.signingIn ? qsTr("Signing in…") : qsTr("Log In")
+                            text: gate.signingIn ? qsTr("Signing in…") : qsTr("Sign in")
                             enabled: !gate.signingIn && gate.loginName.length > 0 && sessions.currentIndex >= 0
                             onClicked: gate.signIn()
                         }
                         GateSelect {
                             id: sessions
                             Layout.fillWidth: true
-                            visible: !gate.wide && gate.enabledOption(config.ShowSessions)
+                            visible: gate.enabledOption(config.ShowSessions)
                             enabled: !gate.signingIn
                             model: sessionModel
                             textRole: "name"
@@ -640,7 +623,7 @@ Item {
                         { label: qsTr("Hibernate"), icon: "hibernate", action: "hibernate", supported: sddm.canHibernate }
                     ].filter(entry => entry.supported)
                     GateButton {
-                        Layout.preferredWidth: Math.min(92, (stack.width - 24) / 4)
+                        Layout.preferredWidth: Math.min(78, (stack.width - 24) / 4)
                         tile: true
                         text: modelData.label
                         symbol: modelData.icon
@@ -654,54 +637,6 @@ Item {
             }
         }
 
-        GlassPanel {
-            id: sessionPanel
-            visible: gate.wide && gate.enabledOption(config.ShowSessions)
-            x: stack.x + stack.width + 22
-            y: stack.y + Math.max(0, (auth.height - height) / 2)
-            width: Math.min(286, viewport.width - x - 16)
-            height: choices.implicitHeight + 32
-            radius: Math.min(gate.cardRadius, 22)
-            opacity: gate.entrance >= 4 && !gate.accepted ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: gate.motion } }
-            ColumnLayout {
-                id: choices
-                anchors.fill: parent
-                anchors.margins: 16
-                spacing: 8
-                RowLayout {
-                    GateIcon { name: "desktop"; tint: gate.colors.fg }
-                    Caption { text: qsTr("Session"); color: gate.colors.fg; font.weight: Font.DemiBold }
-                }
-                ListView {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(count * 44, 220)
-                    clip: true
-                    model: sessionModel
-                    currentIndex: sessions.currentIndex
-                    onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-                    Controls.ScrollIndicator.vertical: Controls.ScrollIndicator {}
-                    delegate: GateButton {
-                        width: ListView.view.width
-                        height: 42
-                        text: gate.sessionName(model.name)
-                        leadingSymbol: "desktop"
-                        symbol: sessions.currentIndex === index ? "check" : ""
-                        enabled: !gate.signingIn
-                        Accessible.name: text + (sessions.currentIndex === index ? qsTr(", selected") : "")
-                        onClicked: sessions.currentIndex = index
-                        background: Rectangle {
-                            radius: 12
-                            color: sessions.currentIndex === index ? gate.tinted(gate.colors.accent, 0.15)
-                                : parent.hovered ? gate.tinted(gate.colors.elevated, 0.64) : "transparent"
-                            border.color: sessions.currentIndex === index || parent.visualFocus
-                                ? gate.colors.accent : "transparent"
-                            Behavior on color { ColorAnimation { duration: gate.reducedMotion ? 0 : 120 } }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     Loader {

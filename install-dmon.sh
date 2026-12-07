@@ -130,7 +130,7 @@ else
   rm -f "$CFG/sway/swayfx.conf"
   note "vanilla sway: swayfx.conf withheld - rerun this script after installing swayfx"
 fi
-for s in idle.sh lock.sh power-mode.sh power-mode.py wifi-smart-switch.py screenshot.sh screenshot-toast.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
+for s in idle.sh lock.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py screenshot.sh screenshot-toast.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
          volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755

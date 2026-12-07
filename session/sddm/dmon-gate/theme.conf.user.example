@@ -1,20 +1,20 @@
 [General]
-Wallpaper=wallpaper.jpg
-BackgroundOpacity=0.19
-CardOpacity=0.68
+Wallpaper=arch-rise.svg
+BackgroundOpacity=0.04
+CardOpacity=0.88
 Blur=false
 ReducedMotion=false
-AnimationDuration=250
-FontSize=16
+AnimationDuration=190
+FontSize=15
 ClockFormat=HH:mm
-DateFormat=ddd, d MMM yyyy
+DateFormat=dddd · d MMMM
 ShowLogo=true
 ShowTagline=true
 ShowStatus=true
 ShowSessions=true
 ShowPower=true
 CardPosition=center
-CornerRadius=28
+CornerRadius=16
 # Optional. Install assets in the theme directory or use a system-readable absolute path.
 # DefaultAvatar=/usr/share/sddm/faces/.face.icon
 # FontFamily=Inter

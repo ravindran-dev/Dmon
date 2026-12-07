@@ -11,8 +11,10 @@ Item {
     implicitHeight: 20
 
     readonly property var paths: ({
+        "chevron": "M6 9 L12 15 L18 9",
+        "clock": "M21 12 A9 9 0 1 0 3 12 A9 9 0 1 0 21 12 M12 7 V12 L15 14",
         "lock": "M6 11 H18 V21 H6 Z M8 11 V8 A4 4 0 0 1 16 8 V11 M12 15 V17",
-        "eye": "M2 12 Q12 -2 22 12 Q12 26 2 12 Z M15 12 A3 3 0 1 0 9 12 A3 3 0 1 0 15 12",
+        "eye": "M2 12 C6 6 9 5 12 5 C15 5 18 6 22 12 C18 18 15 19 12 19 C9 19 6 18 2 12 Z M15 12 A3 3 0 1 0 9 12 A3 3 0 1 0 15 12",
         "eye-off": "M3 3 L21 21 M2 12 Q4 9 6 7 M9 5 Q15 3 22 12 Q20 15 18 17 M2 12 Q7 19 14 19",
         "arrow": "M4 12 H20 M14 6 L20 12 L14 18",
         "keyboard": "M2 5 H22 V19 H2 Z M5 9 H6 M9 9 H10 M14 9 H15 M18 9 H19 M5 13 H6 M9 13 H10 M14 13 H15 M18 13 H19 M8 16 H16",
