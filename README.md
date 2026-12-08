@@ -18,12 +18,17 @@ Sway, with SwayFX support where available.
 ## Startup preview
 
 <p align="center">
-  <img src="assets/preview/dmon-gate-desktop.jpg" alt="Dmon Gate login preview with a lime sign-in button, floating session selector, and lakeside wallpaper">
+  <img src="assets/preview/dmon-lofi.jpg" alt="Dmon Lofi SDDM login screen with digital clock, passcode prompt, and warm desk illustration">
 </p>
 
-[**Dmon Genesis** boot menu preview](assets/preview/dmon-genesis.jpg) ·
-[**Dmon Awakening** boot animation](assets/preview/dmon-awakening.gif) ·
-[**Dmon Gate** compact login preview](assets/preview/dmon-gate-compact.jpg)
+<p align="center">
+  <img src="assets/preview/dmon-genesis-spotlight.jpg" alt="Dmon Genesis Spotlight GRUB boot menu with Dmon lockup, Arch Linux selection, and countdown bar">
+</p>
+
+[**Dmon Gate** desktop preview](assets/preview/dmon-gate-desktop.jpg) ·
+[**Dmon Gate** compact preview](assets/preview/dmon-gate-compact.jpg) ·
+[**Dmon Genesis** classic boot menu](assets/preview/dmon-genesis.jpg) ·
+[**Dmon Awakening** boot animation](assets/preview/dmon-awakening.gif)
 
 ## What you get
 
