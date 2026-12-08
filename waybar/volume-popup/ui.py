@@ -110,7 +110,7 @@ class VolumePopup(Gtk.Window):
         self._mute_btn = Gtk.Button()
         self._mute_btn.get_style_context().add_class("wifi-flat")
         self._mute_btn.get_style_context().add_class("volume-mute-btn")
-        self._mute_btn.connect("clicked", lambda _b: self.audio.toggle_mute())
+        self._mute_btn.connect("clicked", self._on_mute_clicked)
         row.pack_start(self._mute_btn, False, False, 0)
 
         self._scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
@@ -173,6 +173,10 @@ class VolumePopup(Gtk.Window):
         if self.on_closed:
             self.on_closed()
 
+    def _on_mute_clicked(self, _btn):
+        self.audio.toggle_mute()
+        self.refresh()
+
     def _on_scale_changed(self, scale):
         if self._suppress_scale_signal:
             return
@@ -189,6 +193,7 @@ class VolumePopup(Gtk.Window):
         if self.audio.is_muted():
             self.audio.set_muted(False)
         self.audio.set_volume(self._wanted)
+        self.refresh()
         return False
 
     def _queue_refresh(self):
@@ -199,6 +204,8 @@ class VolumePopup(Gtk.Window):
         self._refresh_id = None
         if self._set_id is None:      # mid-drag: don't yank the slider back
             self.refresh()
+        else:
+            self._queue_refresh()
         return False
 
     # ---- content ------------------------------------------------------

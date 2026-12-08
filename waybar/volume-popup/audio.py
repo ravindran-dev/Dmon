@@ -7,6 +7,7 @@ reliably emits "Event 'change' on sink #N" for every volume/mute change,
 regardless of source - media keys, this popup, or any other app) instead
 of polling.
 """
+import os
 import re
 import subprocess
 
@@ -24,38 +25,77 @@ class Audio(GObject.Object):
     def __init__(self):
         super().__init__()
         self._subscribe_proc = None
+        self._watch_id = None
+        self._buf = bytearray()
         self._start_subscribe_watch()
+
+    def _handle_subscribe_bytes(self, chunk):
+        if not chunk:
+            return False
+        self._buf.extend(chunk)
+        relevant = False
+        while True:
+            nl = self._buf.find(b"\n")
+            if nl < 0:
+                break
+            line = self._buf[:nl].decode("utf-8", errors="replace")
+            del self._buf[:nl + 1]
+            if "on sink #" in line or "on server" in line:   # not sink-inputs
+                relevant = True
+        if relevant:
+            self.emit("changed")
+        return True
 
     def _start_subscribe_watch(self):
         try:
             self._subscribe_proc = subprocess.Popen(
                 ["pactl", "subscribe"],
-                stdout=subprocess.PIPE, text=True, bufsize=1,
+                stdout=subprocess.PIPE, bufsize=0,
             )
         except FileNotFoundError:
             return
 
-        def _on_line(source, condition):
-            if condition & (GLib.IO_HUP | GLib.IO_ERR):
+        fd = self._subscribe_proc.stdout.fileno()
+        os.set_blocking(fd, False)
+
+        def _on_data(_source, condition):
+            eof = False
+            while True:
+                try:
+                    chunk = os.read(fd, 4096)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    eof = True
+                    break
+                if not chunk:
+                    eof = True
+                    break
+                self._handle_subscribe_bytes(chunk)
+            if eof or (condition & (GLib.IO_HUP | GLib.IO_ERR)):
+                self._watch_id = None
                 return False
-            line = source.readline()
-            if not line:
-                return False
-            if "on sink #" in line or "on server" in line:   # not sink-inputs
-                self.emit("changed")
             return True
 
-        GLib.io_add_watch(
-            self._subscribe_proc.stdout, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, _on_line
+        self._watch_id = GLib.io_add_watch(
+            fd, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, _on_data
         )
 
     def stop(self):
+        if self._watch_id is not None:
+            GLib.source_remove(self._watch_id)
+            self._watch_id = None
         if self._subscribe_proc is not None:
             self._subscribe_proc.terminate()
             try:
                 self._subscribe_proc.wait(timeout=1)
             except subprocess.TimeoutExpired:
                 self._subscribe_proc.kill()
+            if self._subscribe_proc.stdout is not None:
+                try:
+                    self._subscribe_proc.stdout.close()
+                except OSError:
+                    pass
             self._subscribe_proc = None
 
     # ---- state -----------------------------------------------------
