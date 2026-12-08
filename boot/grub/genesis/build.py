@@ -88,8 +88,13 @@ def draw_icons(out):
             raster(svg(badge + body, 48, 48), directory / f"{alias}.png", 96, 96)
 
 
-def build(out, profile, wallpaper):
+def build(out, profile, wallpaper, style="panel"):
     scale, menu_width, top, height = PROFILES[profile]
+    spotlight = style == "spotlight"
+    if spotlight:
+        menu_width, top, height = (62 if profile == "compact" else 36), 36, 38
+    # Row height and icon size. The spotlight style trades the panel for large icons.
+    row, icon = (72, 68) if spotlight else (42, 38)
     px = lambda n: round(n * scale)
     out.mkdir()
     original = REPO / "session/sddm/dmon-gate/wallpaper.jpg"
@@ -99,9 +104,15 @@ def build(out, profile, wallpaper):
         background = original if wallpaper == "genesis" else Path(wallpaper).resolve(strict=True)
     if not background.is_file():
         raise SystemExit(f"Wallpaper is missing: {background}")
+    glow = spotlight and wallpaper == "genesis"
+    if glow:
+        # rsvg renders the radial gradients faithfully; ImageMagick may not.
+        run("rsvg-convert", "-o", str(out / ".spotlight.png"), str(SOURCES / "spotlight.svg"))
+        background = out / ".spotlight.png"
     run("magick", f"{background}[0]", "-auto-orient", "-resize", "2560x1440>",
-        "-colorspace", "sRGB", "-fill", "#090B0E", "-colorize", "14%", "-strip",
-        "-interlace", "none", "-quality", "87", str(out / "background.jpg"))
+        "-colorspace", "sRGB", "-fill", "#090B0E", "-colorize", "0%" if glow else "34%" if spotlight else "14%", "-strip",
+        "-interlace", "none", "-quality", "92" if spotlight else "87", str(out / "background.jpg"))
+    (out / ".spotlight.png").unlink(missing_ok=True)
 
     font_config = out / ".fonts.conf"
     font_config.write_text(f'<fontconfig><dir>{FONTS}</dir></fontconfig>')
@@ -126,6 +137,14 @@ def build(out, profile, wallpaper):
     w, h = px(30), px(28)
     sliced(out, "row", w, h, px(6), px(2),
            f'<path stroke="#404A4D" stroke-opacity=".40" d="M2 {h-2}H{w-2}"/>')
+    if spotlight:
+        # Middle slices match the row height, so the marker is not stretched.
+        w, h = px(122), px(row) + 2 * px(12)
+        marker = (f'<path fill="#B8F53D" d="M{px(9)} {h//2-px(9)} '
+                  f'v{px(18)} l{px(12)} -{px(9)}z"/>')
+        sliced(out, "selected", w, h, px(31), px(12),
+               rounded(w, h, px(18), "#F4F6F8", "#F4F6F8", 0.09, 1) + marker)
+        sliced(out, "row", w, h, px(31), px(12), "")
     for name, color in (("track", "#222831"), ("fill", "#B8F53D")):
         sliced(out, name, 10, 9, 3, 3, rounded(10, 9, 4, color, color, 1))
     sliced(out, "clear", 7, 7, 2, 2, '<rect width="7" height="7" fill="none"/>')
@@ -149,6 +168,7 @@ def build(out, profile, wallpaper):
             str(FONTS / "Inter-Medium.ttf"))
     shutil.copyfile(FONTS / "Inter-OFL.txt", out / "Inter-OFL.txt")
     left = (100 - menu_width) // 2
+    menu_box = "clear_*.png" if spotlight else "panel_*.png"
     (out / "theme.txt").write_text(f'''# Dmon Genesis | {profile}
 title-text: ""
 desktop-image: "background.jpg"
@@ -168,13 +188,13 @@ terminal-box: "panel_*.png"
     item_font = "Inter Medium Regular {px(24)}"
     item_color = "#E3E8EC"
     selected_item_color = "#F4F6F8"
-    icon_width = {px(38)}
-    icon_height = {px(38)}
-    item_height = {px(42)}
+    icon_width = {px(icon)}
+    icon_height = {px(icon)}
+    item_height = {px(row)}
     item_padding = {px(9)}
-    item_icon_space = {px(18)}
+    item_icon_space = {px(28 if spotlight else 18)}
     item_spacing = {2 * px(12) + px(2)}
-    menu_pixmap_style = "panel_*.png"
+    menu_pixmap_style = "{menu_box}"
     item_pixmap_style = "row_*.png"
     selected_item_pixmap_style = "selected_*.png"
     scrollbar = true
@@ -220,6 +240,8 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--profile", choices=PROFILES, default="standard")
     parser.add_argument("--wallpaper", default="genesis", help="genesis, void, or a local image path")
+    parser.add_argument("--style", choices=("panel", "spotlight"), default="panel",
+                        help="spotlight: large icons, no menu panel, dark glow unless --wallpaper is given")
     args = parser.parse_args()
     for program in ("magick", "rsvg-convert", "grub-mkfont"):
         if not shutil.which(program):
@@ -230,7 +252,7 @@ def main():
         parser.error(f"output already exists: {output}")
     with tempfile.TemporaryDirectory(prefix=".genesis-", dir=output.parent) as work:
         theme = Path(work) / "theme"
-        build(theme, args.profile, args.wallpaper)
+        build(theme, args.profile, args.wallpaper, args.style)
         theme.rename(output)
 
 

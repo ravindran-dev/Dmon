@@ -1,0 +1,10 @@
+[SddmGreeterTheme]
+Name=Dmon Lofi
+Description=Clock, passcode card and falling petals for Dmon Desktop
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=dmon-lofi
+Theme-API=2.0
+QtVersion=6
