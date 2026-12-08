@@ -7,7 +7,7 @@ SYMBOLS = {
     "utilities-terminal-symbolic": "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7 8l4 4-4 4 M13 16h4",
     "folder-symbolic": "M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M3 10h18",
     "web-browser-symbolic": "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z M2 12h20 M12 2c6 6 6 14 0 20-6-6-6-14 0-20Z",
-    "preferences-system-symbolic": "M20 12l1-2-2-3-2 .4-2-1.2-.7-2.2h-4.6L9 6.2 7 7.4 5 7l-2 3 1 2-1 2 2 3 2-.4 2 1.2.7 2.2h4.6l.7-2.2 2-1.2 2 .4 2-3Z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+    "preferences-system-symbolic": "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
     "applications-graphics-symbolic": "M12 3a9 9 0 1 0 0 18h1a1.8 1.8 0 0 0 1.3-3.1 2.1 2.1 0 0 1 1.5-3.6H18a3 3 0 0 0 3-3c0-4.5-4-8.3-9-8.3Z M7.5 10h.01 M10 6.9h.01 M14.2 6.6h.01 M17.5 9.2h.01",
     "utilities-system-monitor-symbolic": "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M5 13h3l3-5 3 8 2-3h3",
     "preferences-desktop-symbolic": "M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4",
@@ -30,6 +30,18 @@ SYMBOLS = {
     "object-select-symbolic": "M4 12l5 5L20 6",
     "non-starred-symbolic": "M12 3l2.7 5.8 6.3.8-4.6 4.5 1.1 6.2-5.5-3-5.5 3 1.1-6.2L3 9.6l6.3-.8Z",
 }
+SYMBOLS.update({
+    "dmon-super": "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3Z",
+    "dmon-pin": "M9 4h6l-1 6 3 3v2H7v-2l3-3Z M12 15v6",
+    "dmon-clock": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M12 7v5l3 2",
+    "dmon-layers": "M12 3l9 5-9 5-9-5Z M3 13l9 5 9-5",
+    "dmon-screen": "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M8 21h8 M12 17v4",
+    "dmon-edit": "M4 20l1-4L16 5l3 3L8 19Z M14 7l3 3",
+    "dmon-plus": "M12 5v14 M5 12h14",
+    "dmon-ram": "M3 7h18v9H3Z M7 10v3 M12 10v3 M17 10v3 M6 16v3 M18 16v3",
+    "dmon-disk": "M5 4h14l2 9v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6Z M3 13h18 M7 17h.01",
+    "dmon-file": "M6 3h8l4 4v14H6Z M14 3v5h4 M9 12h6 M9 16h6",
+})
 SYMBOLS["starred-symbolic"] = SYMBOLS["non-starred-symbolic"]
 
 

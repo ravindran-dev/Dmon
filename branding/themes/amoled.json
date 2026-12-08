@@ -4,6 +4,7 @@
   "mode": "dark",
   "description": "True black for OLED panels.",
   "glass": 0.9,
+  "wallpaper": ["#000000", "#0D100B", "#424D37", "#BCC9A8"],
   "colors": {
     "bg0": "#000000",
     "bg1": "#050607",

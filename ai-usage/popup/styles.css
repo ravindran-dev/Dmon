@@ -163,26 +163,16 @@ switch slider { border: none; background-image: none; background-color: @fg; bor
                 min-width: 16px; min-height: 16px; margin: 2px; box-shadow: 0 1px 2px alpha(@shadow, 0.35); }
 switch, switch * { color: transparent; font-size: 1px; }
 
-/* ---- light mode ------------------------------------------------------- */
+/* ---- light mode -------------------------------------------------------
+ * The theme tokens already flip with the theme. Only soften the shadow and
+ * deepen the Claude orange, which is too pale on white. */
 box.au-panel.au-light {
-  background-color: alpha(@fg, 0.97);
-  border-color: alpha(@shadow, 0.10);
-  box-shadow: inset 0 1px alpha(@overlay, 0.85), 0 18px 40px alpha(@shadow, 0.18);
+  background-color: alpha(@bg1, 0.98);
+  border-color: @border;
+  box-shadow: 0 10px 28px alpha(@shadow, 0.20);
 }
-.au-light label { color: @border; }
-.au-light label.au-title, .au-light label.au-card-title, .au-light label.au-big,
-.au-light label.au-win-val, .au-light label.au-fact-val { color: @surface; }
-.au-light label.au-meta, .au-light label.au-fact-key, .au-light label.au-empty { color: @fg3; }
-.au-light box.au-tabs { background-color: alpha(@shadow, 0.04); border-color: alpha(@shadow, 0.07); }
-.au-light button.au-tab.au-tab-active { background-color: alpha(@overlay, 0.9); border-color: alpha(@shadow, 0.08); }
-.au-light button.au-tab.au-tab-active label { color: @surface; }
-.au-light box.au-card { background-color: alpha(@shadow, 0.03); border-color: alpha(@shadow, 0.065); }
-.au-light separator.au-sep { background-color: alpha(@shadow, 0.08); }
-.au-light box.au-claude label.au-big { color: #c4673c; }
-.au-light box.au-codex label.au-big { color: @info; }
-.au-light box.au-antigravity label.au-big { color: @magenta; }
-.au-light button.au-icon-btn label { color: @faint; }
-.au-light button.au-icon-btn:hover { background-color: alpha(@shadow, 0.06); }
-.au-light button.au-link { background-color: alpha(@shadow, 0.05); border-color: alpha(@shadow, 0.08); }
-.au-light button.au-link label { color: @faint; }
-.au-light label.au-badge { background-color: alpha(@shadow, 0.06); color: @faint; }
+.au-light box.au-claude label.au-big,
+.au-light box.au-claude label.au-dot,
+.au-light box.au-claude label.au-swatch-0,
+.au-light label.au-tab-dot.au-claude { color: #a4481c; }
+.au-light box.au-claude label.au-swatch-1 { color: #c4673c; }

@@ -172,7 +172,12 @@ def _mix(a: str, b: str, t: float) -> str:
     return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(ra, rb))
 
 
-def ansi_palette(c: dict) -> list[str]:
+def ansi_palette(c: dict, mode: str = "dark") -> list[str]:
+    if mode == "light":
+        # "black" and "bright black" must stay readable on a white page.
+        hues = [c["error"], c["success"], c["warning"], c["info"], c["magenta"], c["cyan"]]
+        return ([c["fg"], *hues, c["fg2"]]
+                + [c["fg3"], *(_mix(x, c["fg"], 0.25) for x in hues), c["fg"]])
     base = [c["elevated"], c["error"], c["success"], c["warning"],
             c["info"], c["magenta"], c["cyan"], c["fg2"]]
     bright = [c["faint"]] + [_mix(x, c["fg"], 0.25) for x in base[1:7]] + [c["fg"]]
@@ -181,7 +186,7 @@ def ansi_palette(c: dict) -> list[str]:
 
 def render(text: str, t: dict, extra: dict) -> str:
     c = dict(t["colors"])
-    for i, col in enumerate(ansi_palette(t["colors"])):
+    for i, col in enumerate(ansi_palette(t["colors"], t["mode"])):
         c[f"ansi{i}"] = col
 
     def sub(m: re.Match) -> str:
@@ -229,6 +234,14 @@ def write_rendered(out: Path, text: str) -> None:
         tmp.replace(out)
 
 
+def render_codex_icon(theme: dict) -> None:
+    """The Codex logo is one flat colour: draw it in the theme's text colour."""
+    master = XDG_DATA / "ai-usage" / "icons" / "codex.svg"
+    if master.is_file():
+        svg = re.sub(r'fill="#[0-9A-Fa-f]{6}"', f'fill="{theme["colors"]["fg"]}"', master.read_text())
+        write_rendered(THEME_OUT / "codex.svg", svg)
+
+
 def render_panel_mark(theme: dict) -> Path:
     mark = THEME_OUT / "panel-mark.svg"
     master = (DATA / "assets/brand/svg/dmon-mark-small.svg").read_text()
@@ -248,6 +261,17 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
         "lockscreen": str(XDG_CONFIG / "sway" / "graphite" / "lockscreen.png"),
     }
     colors = t["colors"]
+    light = t["mode"] == "light"
+    # Light terminals stay see-through but a bit less, so dark wallpaper areas do
+    # not grey them out. The contrast floor rescues programs that draw pale text.
+    extra["term_opacity"] = "0.88" if light else "0.90"
+    extra["foot_alpha"] = "0.90" if light else "0.92"
+    extra["term_contrast"] = "4.5 ratio" if light else "0"
+    extra["browser_opacity"] = "0.93" if light else "0.82"
+    # Light themes frame the focused window in black with a soft dark glow; dark
+    # themes use the accent, as black would vanish there.
+    extra["win_border"] = "#000000" if light else colors["accent"]
+    extra["win_glow"] = "00000080" if light else colors["accent"].lstrip("#") + "40"
     extra["hub_bg"] = "#13171C" if tid == "void" else _mix(colors["bg1"], colors["surface"], 0.35)
     extra["hub_border"] = "#303740" if tid == "void" else _mix(colors["border"], colors["faint"], 0.18)
     written = []
@@ -271,10 +295,12 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
         info(f"would write {THEME_OUT / 'panel-mark-active.svg'}")
     else:
         mark = render_panel_mark(t)
+        render_codex_icon(t)
     written.append(mark)
     written.append(THEME_OUT / "panel-mark-active.svg")
     tokens = {"id": t["id"], "name": t["name"], "mode": t["mode"], "glass": t.get("glass", 0.8),
-              "colors": t["colors"], "ansi": ansi_palette(t["colors"])}
+              "colors": t["colors"], "ansi": ansi_palette(t["colors"], t["mode"]),
+              "wallpaper": t.get("wallpaper")}
     if dry:
         info(f"would write {THEME_OUT / 'tokens.json'}")
     else:
@@ -338,7 +364,7 @@ def reload_components(quiet: bool = False) -> dict:
 
 
 POPUPS = ["wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper",
-          "notifications", "media", "power"]
+          "notifications", "media", "power", "launcher"]
 
 
 def restart_popups() -> str:
@@ -417,7 +443,7 @@ def cmd_theme(a) -> int:
         print(_c("1", t["name"]))
         for k, v in t["colors"].items():
             print(f"  {_swatch(v)}{_swatch(v)} {k:<13} {v}")
-        print("  ansi " + "".join(_swatch(x) for x in ansi_palette(t["colors"])))
+        print("  ansi " + "".join(_swatch(x) for x in ansi_palette(t["colors"], t["mode"])))
         return 0
     if a.action == "set":
         if not a.name:
@@ -434,8 +460,107 @@ def cmd_theme(a) -> int:
         ok(f"rendered {len(files)} files + tokens.json")
         if not a.no_reload:
             reload_components()
+            retint_wallpaper()
+            match_cli_schemes(t["mode"])
+            match_apps(t["mode"])
         return 0
     fail(f"unknown theme action {a.action!r}", 2)
+
+
+def retint_wallpaper() -> None:
+    """Redraw a theme-matched wallpaper in the new theme's colours."""
+    picker = XDG_CONFIG / "sway" / "wallpaper" / "wallpaper.py"
+    if picker.exists() and sway_running():
+        r = run(["python3", str(picker), "retheme"])
+        if r.returncode == 0:
+            ok("wallpaper: matched to the theme")
+        else:
+            warn("wallpaper: could not be redrawn")
+
+
+def match_cli_schemes(mode: str) -> None:
+    """Antigravity CLI paints its own backgrounds: flip its scheme with the theme,
+    keeping the family the user chose ("solarized dark" <-> "solarized light")."""
+    conf = HOME / ".gemini" / "antigravity-cli" / "settings.json"
+    try:
+        data = json.loads(conf.read_text())
+        family, _, shade = data["colorScheme"].rpartition(" ")
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return
+    if shade not in ("light", "dark") or shade == mode:
+        return
+    data["colorScheme"] = f"{family} {mode}".strip()
+    write_rendered(conf, json.dumps(data, indent=2) + "\n")
+    ok(f"antigravity: {data['colorScheme']}")
+
+
+# (light, dark) names. A theme outside these pairs is the user's own: left alone.
+GTK_PAIRS = [("Adwaita", "Adwaita-dark"), ("Breeze", "Breeze-Dark"),
+             ("Flat-Remix-GTK-Blue-Light", "Flat-Remix-GTK-Blue-Dark")]
+ICON_PAIRS = [("breeze", "breeze-dark"), ("Adwaita", "Adwaita")]
+FIREFOX_MARK = "// set by dmon"
+
+
+def _paired(name: str, pairs: list, mode: str) -> str:
+    for pair in pairs:
+        if name in pair:
+            return pair[mode == "dark"]
+    return name
+
+
+def match_apps(mode: str) -> None:
+    """Tell GTK, Qt/KDE and browsers whether the theme is light or dark."""
+    if not sway_running():
+        return
+    dark = mode == "dark"
+    if have("gsettings"):
+        iface = "org.gnome.desktop.interface"
+        run(["gsettings", "set", iface, "color-scheme", f"prefer-{mode}"])
+        for key, pairs in (("gtk-theme", GTK_PAIRS), ("icon-theme", ICON_PAIRS)):
+            name = run(["gsettings", "get", iface, key]).stdout.strip().strip("'")
+            if name and _paired(name, pairs, mode) != name:
+                run(["gsettings", "set", iface, key, _paired(name, pairs, mode)])
+    for ver in ("gtk-3.0", "gtk-4.0"):
+        ini = XDG_CONFIG / ver / "settings.ini"
+        if not ini.is_file():
+            continue
+        text = re.sub(r"(?m)^(gtk-application-prefer-dark-theme=).*$",
+                      lambda m: m[1] + ("true" if dark else "false"), ini.read_text())
+        for key, pairs in (("gtk-theme-name", GTK_PAIRS), ("gtk-icon-theme-name", ICON_PAIRS)):
+            text = re.sub(rf"(?m)^({key}=)(.*)$", lambda m: m[1] + _paired(m[2], pairs, mode), text)
+        write_rendered(ini, text)
+    if have("plasma-apply-colorscheme"):
+        # It skips a scheme it believes is current even when kdeglobals still
+        # holds the other colours, so go through the opposite one first.
+        for scheme in ("BreezeLight", "BreezeDark") if dark else ("BreezeDark", "BreezeLight"):
+            run(["plasma-apply-colorscheme", scheme])
+    match_firefox(dark)
+    run(["swaymsg", f'[app_id="firefox"] opacity {"0.82" if dark else "0.93"}'])
+    ok(f"apps: {mode}")
+
+
+def match_firefox(dark: bool) -> None:
+    """Make Firefox follow the system. A forced ui.systemUsesDarkTheme stops
+    that and can only be removed while Firefox is closed; until then user.js
+    keeps the forced value in step for the next start."""
+    running = run(["pgrep", "-x", "firefox"]).returncode == 0
+    forced = 'user_pref("ui.systemUsesDarkTheme",'
+    for root in (HOME / ".mozilla" / "firefox", XDG_CONFIG / "mozilla" / "firefox"):
+        for prefs in root.glob("*/prefs.js"):
+            lines = prefs.read_text().splitlines()
+            stuck = any(ln.startswith(forced) for ln in lines)
+            if stuck and not running:
+                write_rendered(prefs, "\n".join(ln for ln in lines if not ln.startswith(forced)) + "\n")
+                stuck = False
+            user = prefs.parent / "user.js"
+            keep = [ln for ln in (user.read_text().splitlines() if user.exists() else [])
+                    if not ln.endswith(FIREFOX_MARK)]
+            mine = {"layout.css.prefers-color-scheme.content-override": 2}
+            if stuck:
+                mine["ui.systemUsesDarkTheme"] = int(dark)
+                warn("firefox: close it and set the theme again so it can follow live")
+            keep += [f'user_pref("{k}", {v}); {FIREFOX_MARK}' for k, v in mine.items()]
+            write_rendered(user, "\n".join(keep) + "\n")
 
 
 def _swatch(h: str) -> str:
@@ -858,6 +983,47 @@ def cmd_init(a) -> int:
     return 0
 
 
+def cmd_account(a) -> int:
+    sys.path[:0] = [str(DATA / "core" / "lib"), str(DATA / "lib")]
+    import dmon_account as account
+
+    action = a.action or "status"
+    try:
+        if action == "connect":
+            def show(url):
+                info("opening Google sign-in in your browser; if nothing opens, visit:")
+                print(url, flush=True)
+                if shutil.which("xdg-open"):
+                    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+            data = account.connect(Path(a.client).expanduser() if a.client else None, show)
+            ok(f"connected {data['email']} - {len(account.upcoming(data, 99))} upcoming events")
+        elif action == "sync":
+            data = account.sync()
+            if not a.quiet:
+                ok(f"synced {data['email']}")
+        elif action == "disconnect":
+            revoked = account.disconnect()
+            ok("disconnected" if revoked else
+               "removed from this computer; check https://myaccount.google.com/permissions")
+        else:
+            data = account.cached()
+            if a.json:
+                print(json.dumps(data))
+            elif not data:
+                info("no Google account connected")
+                print(account.SETUP)
+            else:
+                ok(f"{data['name']} <{data['email']}>")
+                for event in account.upcoming(data, 5):
+                    print(f"  {account.describe(event):<22} {event['title']}")
+    except account.AccountError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
 # ------------------------------------------------------------------ parser
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -915,6 +1081,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("action", nargs="?", choices=["status", "on", "off", "toggle"])
     sp = add("gpu", cmd_gpu, "check, wake, or enable sleep for the NVIDIA GPU")
     sp.add_argument("action", nargs="?", choices=("status", "sleep", "wake"), default="status")
+    sp = add("account", cmd_account, "Google account: profile and calendar (read-only)", True)
+    sp.add_argument("action", nargs="?", choices=["status", "connect", "sync", "disconnect"])
+    sp.add_argument("client", nargs="?", help="client JSON downloaded from Google (first connect)")
+    sp.add_argument("--quiet", action="store_true")
     add("fetch", cmd_fetch, "system summary with the Dmon logo (fastfetch)")
     sp = add("completion", cmd_completion, "print shell completion script")
     sp.add_argument("shell", choices=["bash", "zsh", "fish"])

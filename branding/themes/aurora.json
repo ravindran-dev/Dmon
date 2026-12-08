@@ -4,6 +4,7 @@
   "mode": "dark",
   "description": "Atmospheric night blue with an aurora-green accent.",
   "glass": 0.78,
+  "wallpaper": ["#04081A", "#0E3A48", "#2FA588", "#CFFFEA"],
   "colors": {
     "bg0": "#070B12",
     "bg1": "#0C1320",

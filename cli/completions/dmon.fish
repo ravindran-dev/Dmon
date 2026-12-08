@@ -1,5 +1,5 @@
 # fish completion for dmon (Dmon Desktop)
-set -l cmds init status doctor reload theme motion config wallpaper boot backup restore logs lock autolock gpu fetch completion
+set -l cmds init status doctor reload theme motion config wallpaper boot backup restore logs lock autolock gpu account fetch completion
 complete -c dmon -f
 complete -c dmon -n "not __fish_seen_subcommand_from $cmds" -a "$cmds"
 complete -c dmon -n "__fish_seen_subcommand_from theme" -a "list current set preview (dmon theme list --json 2>/dev/null | string match -r '\"id\": \"(\\w+)\"' | string match -rv id)"
@@ -11,3 +11,4 @@ complete -c dmon -n "__fish_seen_subcommand_from boot" -a "status install uninst
 complete -c dmon -n "__fish_seen_subcommand_from logs" -a "session lock"
 complete -c dmon -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
 complete -c dmon -n "__fish_seen_subcommand_from gpu" -a "status sleep wake"
+complete -c dmon -n "__fish_seen_subcommand_from account" -a "status connect sync disconnect"

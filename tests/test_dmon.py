@@ -69,6 +69,19 @@ class ThemeTokens(unittest.TestCase):
             for k, v in c.items():
                 self.assertRegex(v, r"^#[0-9A-Fa-f]{6}$", f"{t}.{k}")
 
+    def test_frost_text_is_readable(self):
+        c = json.loads((REPO / "branding/themes/frost.json").read_text())["colors"]
+
+        def luminance(value):
+            parts = (int(value[i:i + 2], 16) / 255 for i in (1, 3, 5))
+            r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in parts)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+        for ink in ("fg", "fg2", "fg3", "accent", "success", "warning", "error", "info", "magenta", "cyan"):
+            for paper in ("bg0", "surface", "elevated"):
+                high, low = sorted((luminance(c[ink]), luminance(c[paper])), reverse=True)
+                self.assertGreaterEqual((high + 0.05) / (low + 0.05), 4.5, f"{ink} on {paper}")
+
     def test_void_matches_brand_spec(self):
         c = json.loads((REPO / "branding/themes/void.json").read_text())["colors"]
         spec = {"bg0": "#090B0E", "bg1": "#101419", "surface": "#181D24", "elevated": "#222831",
@@ -134,7 +147,7 @@ class Rendering(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_no_hardcoded_hex_left_in_stylesheets(self):
-        allowed = {"d98a5f", "c4673c", "f0a27a", "f2bb9c"}   # Claude provider brand colours (ai-usage)
+        allowed = {"d98a5f", "c4673c", "a4481c", "f0a27a", "f2bb9c"}   # Claude provider brand colours (ai-usage)
         for sheet in REPO.rglob("*.css"):
             if "colors.css" not in sheet.read_text() or "templates" in sheet.parts:
                 continue

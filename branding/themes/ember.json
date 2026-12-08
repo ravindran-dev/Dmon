@@ -4,6 +4,7 @@
   "mode": "dark",
   "description": "Warm charcoal with an ember-orange accent.",
   "glass": 0.8,
+  "wallpaper": ["#0E0503", "#45190D", "#B85A2A", "#FFDCAE"],
   "colors": {
     "bg0": "#0D0A08",
     "bg1": "#15100C",

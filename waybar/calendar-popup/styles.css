@@ -266,3 +266,29 @@ label.cal-footer {
   background-color: alpha(@overlay, 0.22);
   color: @fg;
 }
+
+/* Google calendar (dmon account) */
+label.cal-busy {
+  color: @accent;
+  font-weight: 700;
+  border: 1px solid alpha(@accent, 0.45);
+}
+
+.cal-agenda {
+  margin: 0 12px 8px 12px;
+}
+
+.cal-agenda button {
+  padding: 3px 6px;
+}
+
+.cal-event-title {
+  color: @fg;
+  font-size: 12px;
+}
+
+.cal-event-time {
+  color: @fg3;
+  font-size: 11px;
+  font-weight: 400;
+}

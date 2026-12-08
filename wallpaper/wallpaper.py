@@ -5,17 +5,20 @@
     wallpaper.py set <path> [--mono|--color]
     wallpaper.py random [--mono|--color]
     wallpaper.py restore              -> re-apply the saved choice (login)
+    wallpaper.py retheme              -> redraw a theme-matched wallpaper
     wallpaper.py thumbs               -> pre-generate thumbnails (background)
 
 Same transition as the Hyprland picker (WallpaperSelect.sh): random effect,
-60 fps, 2 s, bezier .43,1.19,1,.4. "--mono" applies the GRAPHITE filter
-(greyscale, dimmed like the default wallpaper) so any image matches the theme.
+60 fps, 2 s, bezier .43,1.19,1,.4. "--mono" matches the image to the active
+theme: graded with that theme's wallpaper colours (Frost keeps full colour), or
+the GRAPHITE greyscale when the theme names none. "--color" keeps the original.
 Each change also regenerates the blurred lock-screen image.
 """
 import hashlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -26,6 +29,7 @@ CACHE = Path.home() / ".cache/graphite-wallpapers"
 THUMBS = CACHE / "thumbs"
 MONO = CACHE / "mono"
 STATE = Path.home() / ".config/sway/graphite/wallpaper.json"
+TOKENS = Path.home() / ".config/dmon/theme/tokens.json"
 LOCKSCREEN = Path.home() / ".config/sway/graphite/lockscreen.png"
 EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 THUMB_W, THUMB_H = 440, 248            # 2x of the 220x124 tile
@@ -72,17 +76,40 @@ def output_size():
         return 1920, 1080
 
 
+def grade():
+    """The active theme's wallpaper style: "original", 2-4 colours running from
+    shadow to highlight, or None for plain graphite."""
+    try:
+        style = json.loads(TOKENS.read_text()).get("wallpaper")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if style == "original":
+        return style
+    valid = (isinstance(style, list) and 2 <= len(style) <= 4
+             and all(isinstance(c, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c) for c in style))
+    return style if valid else None
+
+
 def mono(path):
-    """GRAPHITE-filtered copy: greyscale, levels like the default wallpaper,
-    pulled down ~35% so bright areas never glare."""
+    """Theme-matched copy, cached per image, screen size and style."""
     MONO.mkdir(parents=True, exist_ok=True)
     w, h = output_size()
-    m = MONO / f"{_key(path)}-{w}x{h}.png"
+    style = grade()
+    fit = ["-resize", f"{w}x{h}^", "-gravity", "center", "-extent", f"{w}x{h}"]
+    if style == "original":         # full colour, lifted a little for daylight
+        suffix, ops = "-original", [*fit, "-modulate", "112,95,100", "-clamp", "-sigmoidal-contrast", "2x45%"]
+    elif style:                     # gradient map: keeps the picture's depth
+        suffix = "-" + "".join(c[1:] for c in style)
+        ramp = ["(", "-size", "1x1", *(f"xc:{c}" for c in style), "+append",
+                "-filter", "triangle", "-resize", "256x1!", ")"]
+        ops = ["-colorspace", "Gray", *fit, "-colorspace", "sRGB", *ramp, "-clut"]
+    else:                           # graphite, pulled down so brights never glare
+        suffix, ops = "", ["-colorspace", "Gray", *fit, "-level", "0%,140%", "-modulate", "65"]
+    m = MONO / f"{_key(path)}-{w}x{h}{suffix}.png"
     if not m.exists():
-        tmp = m.with_suffix(".tmp.png")
-        subprocess.run(["magick", f"{path}[0]", "-colorspace", "Gray", "-resize", f"{w}x{h}^",
-                        "-gravity", "center", "-extent", f"{w}x{h}", "-level", "0%,140%",
-                        "-modulate", "65", str(tmp)], check=True, capture_output=True)
+        # per process: a sway reload restores while a theme change retints
+        tmp = m.with_suffix(f".{os.getpid()}.tmp.png")
+        subprocess.run(["magick", f"{path}[0]", *ops, f"PNG24:{tmp}"], check=True, capture_output=True)
         tmp.replace(m)
     return str(m)
 
@@ -150,6 +177,10 @@ def main(argv):
             if default.exists():
                 _ensure_daemon()
                 subprocess.run(["awww", "img", str(default), "--transition-type", "none"], capture_output=True)
+    elif cmd == "retheme":
+        st = state()
+        if st.get("mono") and st.get("path") and os.path.exists(st["path"]):
+            apply(st["path"], True)
     elif cmd == "thumbs":
         for w in wallpapers():
             try:

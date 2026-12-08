@@ -189,7 +189,7 @@ class WallpaperPopup(Gtk.Window):
         head.pack_end(rnd, False, False, 0)
 
         filt = Gtk.Box(spacing=8)
-        filt.pack_start(_label("Graphite filter", "wp-filter-label"), False, False, 0)
+        filt.pack_start(_label("Match theme", "wp-filter-label"), False, False, 0)
         self._filter = Gtk.Switch()
         self._filter.set_active(self.mono)
         self._filter.set_valign(Gtk.Align.CENTER)
@@ -253,7 +253,7 @@ class WallpaperPopup(Gtk.Window):
             self._status.set_text("That image no longer exists")
             return
         self.busy = True
-        self._status.set_text("Preparing graphite version…" if self.mono and big else "Applying…")
+        self._status.set_text("Matching the theme…" if self.mono and big else "Applying…")
 
         def work():
             try:

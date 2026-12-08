@@ -36,8 +36,10 @@ LIB = DATA / "core/lib" if (DATA / "core/lib/dmon_theme.py").is_file() else DATA
 sys.path[:0] = [str(HERE.parent / "scripts"), str(LIB)]
 
 import bar_anchor
+import dmon_account
 from dmon_theme import VOID, tokens
-from hub_model import Item, Preferences, load_json, search
+import hub_dashboard as dash
+from hub_model import Item, Preferences, load_json, normalized, search
 from hub_icons import SYMBOLS, symbol
 import popup_motion
 import popup_warm as warm
@@ -53,8 +55,20 @@ WALLPAPER_FALLBACK = CONFIG / "sway/graphite/wallpaper.png"
 HUB_CACHE = CACHE / "dmon-hub"
 DMON = shutil.which("dmon") or str(Path.home() / ".local/bin/dmon")
 
-BANNER_HEIGHT = 112
-CARD_RADIUS = 16
+CARD_RADIUS = 28
+PANEL = (968, 724)
+PIN_COLUMNS = 6
+PIN_NAMES = {"kitty.desktop": "Terminal", "thunar.desktop": "Files", "firefox.desktop": "Firefox",
+             "nvim.desktop": "Neovim", "@settings": "Settings", "@themes": "Themes",
+             "@monitor": "Monitor", "@wallpaper": "Wallpapers",
+             "onlyoffice-desktopeditors.desktop": "ONLYOFFICE"}
+PIN_SYMBOLS = {"kitty.desktop": ("utilities-terminal-symbolic", "lime"),
+               "thunar.desktop": ("folder-symbolic", "lime"),
+               "@settings": ("preferences-system-symbolic", "fg")}
+SECTIONS = (("home", "Apps", "view-grid-symbolic"), ("recent", "Recent", "dmon-clock"),
+            ("files", "Files", "folder-symbolic"), ("system", "System", "dmon-layers"),
+            ("workspaces", "Workspaces", "dmon-screen"),
+            ("preferences", "Preferences", "preferences-desktop-symbolic"))
 
 POWER = (
     Item("@lock", "Lock", "Secure this session", "system-lock-screen-symbolic", keywords="screen"),
@@ -67,6 +81,7 @@ QUICK = (
     Item("@themes", "Themes", "Change the desktop palette", "applications-graphics-symbolic", "violet", "appearance"),
     Item("@wallpaper", "Wallpapers", "Choose a desktop background", "image-x-generic-symbolic", "blue", "wallpaper"),
     Item("@shortcuts", "Keybindings", "Find your Sway bindings", "input-keyboard-symbolic", "lime", "keyboard shortcuts"),
+    Item("@account", "Google account", "Profile and calendar", "dmon-clock", "blue", "gmail sign in calendar events"),
     Item("@about", "About Dmon", "Desktop and system information", "dialog-information-symbolic", "lime", "version system information"),
 )
 INTERNAL = (
@@ -225,6 +240,23 @@ def refresh_button():
         pass
 
 
+def photo(path, size):
+    """Round profile picture, or None when it cannot be read."""
+    try:
+        pixels = size * ICON_SCALE
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), pixels, pixels, False)
+    except GLib.Error:
+        return None
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, pixels, pixels)
+    cr = cairo.Context(surface)
+    cr.arc(pixels / 2, pixels / 2, pixels / 2, 0, 2 * math.pi)
+    cr.clip()
+    Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
+    cr.paint()
+    surface.set_device_scale(ICON_SCALE, ICON_SCALE)
+    return Gtk.Image.new_from_surface(surface)
+
+
 def desktop_apps():
     return {app.get_id(): app for app in Gio.AppInfo.get_all()
             if isinstance(app, GioUnix.DesktopAppInfo) and app.get_id() and app.should_show()}
@@ -275,6 +307,28 @@ def configure_layer(window, namespace, keyboard):
         GtkLayerShell.set_anchor(window, edge, True)
 
 
+class Meter(Gtk.DrawingArea):
+    """A rounded load bar, drawn here so the user's GTK theme cannot grey it."""
+
+    def __init__(self):
+        super().__init__()
+        self.fraction = 0.0
+        self.set_size_request(-1, 8)
+        self.connect("draw", self.paint)
+
+    def set_fraction(self, fraction):
+        self.fraction = fraction
+        self.queue_draw()
+
+    def paint(self, _widget, cr):
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        for share, name in ((1.0, "elevated"), (self.fraction, "accent")):
+            if share > 0:
+                cr.set_source_rgba(*_hex_rgba(ICON_COLORS[name]))
+                _rounded_rect(cr, 0, 0, max(height, width * share), height, height / 2)
+                cr.fill()
+
+
 class Hub(Gtk.Window):
     def __init__(self, output_name, on_closed):
         super().__init__(title="Dmon Command Hub")
@@ -300,8 +354,12 @@ class Hub(Gtk.Window):
         self.pending = False
         self.dismiss_windows = []
         self.bg_surface = None
-        self.panel_w = 740
-        self.panel_h = 440
+        self.panel_w, self.panel_h = PANEL
+        self.columns = 2
+        self.files = None
+        self.meters = {}
+        self.cpu_previous = None
+        self.meter_timer = 0
         self.session_label = "Sway" if self.output else "Wayland"
         self.version_number = "Unavailable"
         self.build_version = "Unavailable"
@@ -321,7 +379,7 @@ class Hub(Gtk.Window):
         stylesheet(self)
         configure_layer(self, "dmon-command-hub", GtkLayerShell.KeyboardMode.EXCLUSIVE)
         self.connect("key-press-event", self.key_pressed)
-        self.connect("destroy", lambda *_: self.on_closed())
+        self.connect("destroy", lambda *_: (self.stop_meters(), self.on_closed()))
 
         overlay = Gtk.Overlay()
         target = Gtk.EventBox()
@@ -341,46 +399,223 @@ class Hub(Gtk.Window):
         self.panel.connect("draw", self.on_panel_draw)
         self.reveal.add(self.panel)
 
-        # Top blurred-wallpaper banner with centered pill search bar
-        banner = box(True, 0)
-        banner.set_size_request(-1, BANNER_HEIGHT)
-        self.entry = Gtk.Entry(placeholder_text="Search")
+        frame = box(True, 18, "hub-body")
+        self.panel.pack_start(frame, True, True, 0)
+        frame.pack_start(self.build_header(), False, False, 0)
+
+        search_row = Gtk.Overlay()
+        self.entry = Gtk.Entry(placeholder_text="Search apps, files, settings, commands…")
         self.entry.get_style_context().add_class("hub-search")
         self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "system-search-symbolic")
         self.entry.set_icon_sensitive(Gtk.EntryIconPosition.SECONDARY, False)
         self.entry.connect("icon-release", lambda _, position, event:
                            self.entry.set_text("") if position == Gtk.EntryIconPosition.SECONDARY else None)
         self.entry.connect("changed", self.search_changed)
-        self.entry.connect("activate", lambda *_: self.launch_selected())
-        self.entry.get_accessible().set_name("Search Dmon Command Hub")
-        self.entry.set_halign(Gtk.Align.CENTER)
-        self.entry.set_valign(Gtk.Align.CENTER)
-        self.entry.set_size_request(480, -1)
-        banner.pack_start(self.entry, True, True, 0)
-        self.panel.pack_start(banner, False, False, 0)
+        self.entry.get_accessible().set_name("Search Dmon Hub")
+        search_row.add(self.entry)
+        chip = label("Ctrl K", "key-chip")
+        chip.set_halign(Gtk.Align.END)
+        chip.set_valign(Gtk.Align.CENTER)
+        chip.set_margin_end(46)
+        search_row.add_overlay(chip)
+        search_row.set_overlay_pass_through(chip, True)
+        frame.pack_start(search_row, False, False, 0)
 
-        # Bottom body: 2-column scrollable grid + right vertical circular rail
-        body = box(False, 16)
-        body.set_margin_top(16)
-        body.set_margin_bottom(18)
-        body.set_margin_start(22)
-        body.set_margin_end(20)
-
-        left_col = box(True, 8)
-        left_col.pack_start(self.notice, False, False, 0)
+        body = box(False, 20)
+        body.pack_start(self.build_sidebar(), False, False, 0)
+        main_column = box(True, 8)
+        main_column.pack_start(self.notice, False, False, 0)
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.get_style_context().add_class("hub-scroll")
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.content = box(True, 8)
+        self.content = box(True, 14)
         self.scroller.add(self.content)
-        left_col.pack_start(self.scroller, True, True, 0)
-        body.pack_start(left_col, True, True, 0)
-
-        self.rail = self.build_rail()
-        body.pack_end(self.rail, False, False, 0)
-        self.panel.pack_start(body, True, True, 0)
+        main_column.pack_start(self.scroller, True, True, 0)
+        body.pack_start(main_column, True, True, 0)
+        frame.pack_start(body, True, True, 0)
 
         self.build_home()
+
+    def build_header(self):
+        header = box(False, 18)
+        mark = THEME / "panel-mark.svg"
+        if not mark.is_file():
+            mark = DATA / "assets/brand/svg/dmon-mark.svg"
+        try:
+            size = 58 * ICON_SCALE
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(str(mark), size, size)
+            logo = Gtk.Image.new_from_surface(
+                Gdk.cairo_surface_create_from_pixbuf(pixbuf, ICON_SCALE, None))
+            header.pack_start(logo, False, False, 6)
+        except GLib.Error:
+            pass
+        titles = box(True, 2)
+        titles.set_valign(Gtk.Align.CENTER)
+        titles.pack_start(label("Dmon Hub", "brand"), False, False, 0)
+        titles.pack_start(label("Launch · Create · Control", "tagline"), False, False, 0)
+        header.pack_start(titles, True, True, 0)
+        gear = button("Preferences", icon("preferences-system-symbolic", 22, "fg"),
+                      self.show_preferences, "round")
+        gear.set_valign(Gtk.Align.CENTER)
+        header.pack_end(gear, False, False, 0)
+        chip = box(False, 8, "super-chip")
+        chip.pack_start(symbol("dmon-super", 16, ICON_COLORS, "fg", ICON_SCALE), False, False, 0)
+        chip.pack_start(label("Super"), False, False, 0)
+        chip.set_valign(Gtk.Align.CENTER)
+        header.pack_end(chip, False, False, 0)
+        self.next_event = box()
+        self.next_event.set_valign(Gtk.Align.CENTER)
+        header.pack_end(self.next_event, False, False, 0)
+        return header
+
+    def build_sidebar(self):
+        sidebar = box(True, 6)
+        sidebar.set_size_request(188, -1)
+        sidebar.set_hexpand(False)  # the account labels must not widen the column
+        self.nav = {}
+        for mode, title, name in SECTIONS:
+            content = box(False, 14)
+            glyph = box()
+            content.pack_start(glyph, False, False, 0)
+            content.pack_start(label(title, "nav-label"), True, True, 0)
+            action = {"home": self.go_home, "preferences": self.show_preferences}.get(
+                mode, lambda page=mode: self.show_section(page))
+            entry = button(title, content, action, "nav")
+            self.nav[mode] = (entry, glyph, name)
+            sidebar.pack_start(entry, False, False, 0)
+
+        user = box(False, 4, "user-card")
+        self.identity = box()
+        user.pack_start(self.identity, True, True, 0)
+        self.fill_identity()
+        power = button("Power and session", icon("system-shutdown-symbolic", 20, "fg"),
+                       self.show_power, "round-flat")
+        power.set_valign(Gtk.Align.CENTER)
+        user.pack_end(power, False, False, 0)
+        sidebar.pack_end(user, False, False, 0)
+        return sidebar
+
+    def fill_identity(self):
+        """User card and next-event chip from the last account sync."""
+        account = dmon_account.cached()
+        for holder in (self.identity, self.next_event):
+            for child in holder.get_children():
+                child.destroy()
+        name = (account.get("name") or GLib.get_user_name()).split()[0]
+        content = box(False, 10)
+        picture = account and dmon_account.avatar_path()
+        avatar = (picture and photo(picture, 38)) or label(name[:1].upper(), "avatar", centered=True)
+        avatar.set_valign(Gtk.Align.CENTER)
+        content.pack_start(avatar, False, False, 0)
+        names = box(True, 1)
+        names.set_valign(Gtk.Align.CENTER)
+        for text, style in ((name, "user-name"), (account.get("email") or "Dmon Desktop", "secondary")):
+            line = label(text, style)
+            line.set_max_width_chars(1)
+            line.set_hexpand(True)
+            names.pack_start(line, False, False, 0)
+        content.pack_start(names, True, True, 0)
+        entry = button("Google account", content, self.show_account, "account")
+        if account:
+            entry.set_tooltip_text(account["email"])
+        self.identity.pack_start(entry, True, True, 0)
+        entry.show_all()
+
+        today = [e for e in dmon_account.upcoming(account, 1)
+                 if dmon_account.describe(e).startswith(("Now", "Today", "Tomorrow"))]
+        if today:
+            text = label(f"{dmon_account.describe(today[0])}  {today[0]['title']}")
+            text.set_max_width_chars(34)
+            chip = button("Next event", text, self.show_account, "event-chip")
+            self.next_event.pack_start(chip, False, False, 0)
+            chip.show_all()
+
+    def sync_account(self, force=False):
+        """Refresh the account in the background; the hub never waits on it."""
+        data = dmon_account.cached()
+        if not data or not (force or dmon_account.is_stale(data)):
+            return
+
+        def refreshed(_output):
+            self.fill_identity()
+            if self.page == "account":
+                self.show_account()
+
+        self.metadata([DMON, "account", "sync"], refreshed)
+
+    def show_account(self):
+        self.reset_page("account")
+        back = self.page_header("Google account")
+        account = dmon_account.cached()
+        if not account:
+            self.add_content(label("Show your Google photo, name and calendar on this desktop.", "secondary"))
+            self.add_content(label("Access is read-only. Dmon cannot read your mail.", "secondary"))
+            self.add_content(self.row(Item("", "Connect Google account", "Opens a terminal that guides you",
+                                           "dmon-plus", "lime"), callback=self.connect_account))
+            back.grab_focus()
+            return
+        self.add_content(self.row_content(Item("", account["name"], account["email"], "avatar-default-symbolic", "lime")))
+        events = dmon_account.upcoming(account, 6)
+        self.add_content(label("Upcoming" if events else "No upcoming events.", "card-title"))
+        for event in events:
+            detail = dmon_account.describe(event)
+            if event.get("location"):
+                detail += f" · {event['location'].splitlines()[0]}"
+            self.add_content(self.row(
+                Item("", event["title"], detail, "dmon-clock", "blue"),
+                callback=lambda link=event.get("link", ""): self.open_link(link)))
+        actions = box(False, 8)
+        actions.pack_start(button("Sync now", label("Sync now"), lambda: self.sync_account(True)),
+                           False, False, 0)
+        actions.pack_start(button("Open Google Calendar", label("Open Calendar"),
+                                  lambda: self.open_link("https://calendar.google.com/")), False, False, 0)
+        actions.pack_end(button("Disconnect", label("Disconnect"), self.confirm_disconnect, "danger"),
+                         False, False, 0)
+        self.add_content(actions)
+        back.grab_focus()
+
+    def confirm_disconnect(self):
+        self.reset_page("confirm")
+        self.add_content(label("Disconnect this Google account?", "heading"))
+        self.add_content(label("Removes the sign-in and cached events from this computer.", "secondary"))
+        row = box(spacing=8)
+        cancel = button("Cancel", label("Cancel"), self.show_account)
+        accept = button("Disconnect", label("Disconnect"),
+                        lambda: self.run_checked([DMON, "account", "disconnect"]), "danger")
+        row.pack_end(accept, False, False, 0)
+        row.pack_end(cancel, False, False, 0)
+        self.add_content(row)
+        cancel.grab_focus()
+
+    def connect_account(self):
+        terminal = next((app for app in ("kitty", "foot") if shutil.which(app)), None)
+        if not terminal:
+            self.error("Run 'dmon account connect' in a terminal.")
+            return
+        self.run_external([terminal, "--title", "Dmon account", "-e", "sh", "-c",
+                           '"$0" account connect; printf "\\nPress Enter to close. "; read _', DMON])
+
+    def open_link(self, link):
+        if not link.startswith("https://"):
+            return
+        try:
+            Gio.AppInfo.launch_default_for_uri(link, None)
+        except GLib.Error as exc:
+            self.error(str(exc))
+            return
+        self.destroy()
+
+    def update_nav(self):
+        active = {"search": "home", "apps": "home", "pins": "home", "themes": "preferences",
+                  "about": "preferences", "account": "preferences"}.get(self.page, self.page)
+        for mode, (entry, glyph, name) in self.nav.items():
+            context = entry.get_style_context()
+            (context.add_class if mode == active else context.remove_class)("is-active")
+            for child in glyph.get_children():
+                child.destroy()
+            image = symbol(name, 20, ICON_COLORS, "on_accent" if mode == active else "fg", ICON_SCALE)
+            glyph.pack_start(image, False, False, 0)
+            image.show()
 
     def on_panel_draw(self, widget, cr):
         alloc = widget.get_allocation()
@@ -399,88 +634,22 @@ class Hub(Gtk.Window):
             cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("bg1", "#101419"), 0.96))
             cr.paint()
 
-        # Top banner scrim: translucent so the blurred wallpaper shines through
-        bg0 = ICON_COLORS.get("bg0", "#090B0E")
-        grad = cairo.LinearGradient(0, 0, 0, BANNER_HEIGHT)
-        grad.add_color_stop_rgba(0.0, *_hex_rgba(bg0, 0.24))
-        grad.add_color_stop_rgba(1.0, *_hex_rgba(bg0, 0.46))
-        cr.set_source(grad)
-        cr.rectangle(0, 0, w, BANNER_HEIGHT)
-        cr.fill()
-
-        # Bottom body glass overlay: deep translucent contrast over wallpaper
-        cr.set_source_rgba(*_hex_rgba(bg0, 0.78))
-        cr.rectangle(0, BANNER_HEIGHT, w, max(0, h - BANNER_HEIGHT))
-        cr.fill()
-
-        # Subtle horizontal divider between banner and body
-        cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("fg", "#F4F6F8"), 0.09))
-        cr.rectangle(0, BANNER_HEIGHT, w, 1)
-        cr.fill()
+        light = load_json(THEME / "tokens.json").get("mode") == "light"
+        cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("bg0", "#090B0E"), 0.96 if light else 0.84))
+        cr.paint()
         cr.restore()
 
-        # Crisp accent border around the rounded popup
+        # Gradient edge: accent at the top left fading into violet
         cr.save()
         _rounded_rect(cr, 0.75, 0.75, w - 1.5, h - 1.5, CARD_RADIUS - 0.5)
-        cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("accent", "#B8F53D"), 0.85))
+        edge = cairo.LinearGradient(0, 0, w, h)
+        for stop, name, alpha in ((0, "accent", 0.9), (0.5, "border", 0.9), (1, "magenta", 0.7)):
+            edge.add_color_stop_rgba(stop, *_hex_rgba(ICON_COLORS[name], alpha))
+        cr.set_source(edge)
         cr.set_line_width(1.5)
         cr.stroke()
         cr.restore()
         return False
-
-    def build_rail(self):
-        rail = box(True, 0)
-        rail.set_valign(Gtk.Align.FILL)
-        self.rail_buttons = {}
-        specs = (
-            ("home", "Apps", "view-grid-symbolic", lambda: (self.entry.set_text(""), self.build_home(), self.entry.grab_focus())),
-            ("preferences", "Quick Access & Settings", "preferences-desktop-symbolic", self.show_preferences),
-            ("terminal", "Open Terminal", "utilities-terminal-symbolic", self.launch_terminal),
-            ("power", "Power & Session", "system-shutdown-symbolic", self.show_power),
-        )
-        for idx, (mode, tip, sym, cb) in enumerate(specs):
-            btn = Gtk.Button()
-            btn.get_style_context().add_class("rail-btn")
-            btn.get_accessible().set_name(tip)
-            btn.set_tooltip_text(tip)
-            btn.set_halign(Gtk.Align.CENTER)
-            btn.set_valign(Gtk.Align.CENTER)
-            btn.connect("clicked", lambda *_, fn=cb: fn())
-            self.rail_buttons[mode] = (btn, sym)
-            wrap = box(True, 0)
-            wrap.pack_start(btn, True, False, 0)
-            rail.pack_start(wrap, True, True, 0)
-        self.update_rail()
-        return rail
-
-    def update_rail(self):
-        active_mode = self.page
-        if active_mode in {"search", "pins"}:
-            active_mode = "home"
-        elif active_mode in {"themes", "about"}:
-            active_mode = "preferences"
-        elif active_mode == "confirm":
-            active_mode = "power"
-
-        for mode, (btn, sym) in self.rail_buttons.items():
-            ctx = btn.get_style_context()
-            is_active = mode == active_mode
-            if is_active:
-                ctx.add_class("is-active")
-            else:
-                ctx.remove_class("is-active")
-            for child in btn.get_children():
-                btn.remove(child)
-            img = symbol(sym, 18, ICON_COLORS, "on_accent" if is_active else "fg", ICON_SCALE)
-            btn.add(img)
-            img.show()
-
-    def launch_terminal(self):
-        terminal = next((app for app in ("kitty", "foot", "alacritty") if shutil.which(app)), None)
-        if terminal:
-            self.run_external([terminal])
-        else:
-            self.error("No supported terminal found.")
 
     def metadata(self, argv, callback):
         try:
@@ -526,10 +695,9 @@ class Hub(Gtk.Window):
             raise RuntimeError("Dmon Command Hub requires a connected Wayland output")
         GtkLayerShell.set_monitor(self, monitor)
         bounds = monitor.get_geometry()
-        self.panel_w = max(420, min(740, bounds.width - 48))
-        self.panel_h = max(340, min(440, bounds.height - 80))
+        self.panel_w = max(720, min(PANEL[0], bounds.width - 48))
+        self.panel_h = max(460, min(PANEL[1], bounds.height - 90))
         self.panel.set_size_request(self.panel_w, self.panel_h)
-        self.entry.set_size_request(min(480, self.panel_w - 100), -1)
         self.bg_surface = _build_blurred_bg(self.panel_w, self.panel_h, ICON_SCALE)
 
         popup_motion._ensure_transparent(self, self.reveal)
@@ -538,6 +706,8 @@ class Hub(Gtk.Window):
         self.reveal.set_reveal_child(True)
         self.enable_outside_dismissal()
         self.metadata([DMON, "--version"], self.read_version)
+        self.fill_identity()
+        self.sync_account()
         self.metadata(["swaymsg", "-rt", "get_version"], self.read_compositor)
 
     def enable_outside_dismissal(self):
@@ -564,11 +734,13 @@ class Hub(Gtk.Window):
         self.results = []
         self.grid_entries = []
         self.selected_index = 0
+        self.columns = 2
+        self.stop_meters()
         self.notice.hide()
         for child in self.content.get_children():
             child.destroy()
         self.scroller.get_vadjustment().set_value(0)
-        self.update_rail()
+        self.update_nav()
 
     def add_content(self, widget):
         self.content.pack_start(widget, False, False, 0)
@@ -576,25 +748,29 @@ class Hub(Gtk.Window):
         return widget
 
     def _make_grid_button(self, item, index):
-        cell = box(False, 12)
+        cell = box(False, 14)
         app_gicon = self.app_icon(item)
-        glyph_box = box(False, 0)
-        glyph_box.set_size_request(28, 28)
+        glyph_box = box(False, 0, "glyph")
         glyph_box.set_valign(Gtk.Align.CENTER)
-        is_symbolic = app_gicon is None
-        img = icon(app_gicon or item.icon, 28 if app_gicon else 20, item.tone)
-        glyph_box.pack_start(img, True, False, 0)
+        img = icon(app_gicon or item.icon, 30 if app_gicon else 22, item.tone)
+        glyph_box.set_center_widget(img)
         cell.pack_start(glyph_box, False, False, 0)
 
-        title = label(item.title)
-        title.set_valign(Gtk.Align.CENTER)
-        cell.pack_start(title, True, True, 0)
+        titles = box(True, 3)
+        titles.set_valign(Gtk.Align.CENTER)
+        for text, style in ((item.title, "item-title"), (item.description, "item-detail")):
+            if text:
+                line = label(text.splitlines()[0], style)
+                line.set_max_width_chars(1)
+                line.set_hexpand(True)
+                titles.pack_start(line, False, False, 0)
+        cell.pack_start(titles, True, True, 0)
 
         btn = button(item.title, cell, lambda selected=item: self.run_item(selected), "hub-item")
         btn.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
         btn.connect("enter-notify-event", lambda *_, i=index: (self.select_index(i), False)[1])
         btn.connect("button-press-event", lambda _, ev, selected=item: self._on_item_button_press(ev, selected))
-        self.grid_entries.append((btn, item, glyph_box, is_symbolic))
+        self.grid_entries.append((btn, item))
         return btn
 
     def _on_item_button_press(self, event, item):
@@ -605,7 +781,7 @@ class Hub(Gtk.Window):
 
     def populate_grid(self, items):
         self.results = list(items)
-        grid = Gtk.Grid(column_homogeneous=True, column_spacing=12, row_spacing=8)
+        grid = Gtk.Grid(column_homogeneous=True, column_spacing=12, row_spacing=10)
         for index, item in enumerate(self.results):
             btn = self._make_grid_button(item, index)
             grid.attach(btn, index % 2, index // 2, 1, 1)
@@ -620,19 +796,13 @@ class Hub(Gtk.Window):
             return
         index = max(0, min(index, len(self.grid_entries) - 1))
         self.selected_index = index
-        for i, (btn, item, glyph_box, is_symbolic) in enumerate(self.grid_entries):
+        for i, (btn, _item) in enumerate(self.grid_entries):
             ctx = btn.get_style_context()
             selected = i == index
             if selected:
                 ctx.add_class("is-selected")
             else:
                 ctx.remove_class("is-selected")
-            if is_symbolic:
-                for child in glyph_box.get_children():
-                    glyph_box.remove(child)
-                img = icon(item.icon, 20, "on_accent" if selected else item.tone)
-                glyph_box.pack_start(img, True, False, 0)
-                img.show()
 
         if scroll:
             btn = self.grid_entries[index][0]
@@ -650,32 +820,217 @@ class Hub(Gtk.Window):
             self.run_item(self.grid_entries[self.selected_index][1])
 
     def app_icon(self, item):
+        if item.id.startswith("@file:"):
+            kind, _ = Gio.content_type_guess(item.id[6:], None)
+            return Gio.content_type_get_icon(kind)
         if item.id in self.apps and (not item.icon or item.id in self.aliases):
             return self.apps[item.id].get_icon()
         return None
 
-    def home_items(self):
-        seen = set()
-        ordered = []
+    def pinned_items(self):
+        pinned = []
         for key in self.prefs.pins:
-            if key in self.items and key not in seen:
-                seen.add(key)
-                ordered.append(self.aliases.get(key, self.items[key]))
-        if self.prefs.show_recent:
-            for key in self.prefs.recent:
-                if key in self.apps and key not in seen:
-                    seen.add(key)
-                    ordered.append(self.items[key])
-        remaining = sorted(
-            (item for key, item in self.items.items() if key in self.apps and key not in seen),
-            key=lambda it: it.title.casefold(),
-        )
-        ordered.extend(remaining)
-        return ordered[:24]
+            item = self.aliases.get(key) or self.items.get(key)
+            if item:
+                pinned.append(item)
+        return pinned
+
+    def card(self, title, name, action=None):
+        card = box(True, 10, "card")
+        head = box(False, 10)
+        head.pack_start(symbol(name, 18, ICON_COLORS, "lime", ICON_SCALE), False, False, 0)
+        head.pack_start(label(title, "card-title"), True, True, 0)
+        if action:
+            head.pack_end(action, False, False, 0)
+        card.pack_start(head, False, False, 0)
+        return card
+
+    def tile(self, title, picture, callback, *styles):
+        column = box(True, 6)
+        holder = box(False, 0, "tile-icon")
+        holder.set_halign(Gtk.Align.CENTER)
+        holder.set_center_widget(picture)
+        column.pack_start(holder, False, False, 0)
+        name = label(title, "tile-name", centered=True)
+        name.set_max_width_chars(11)
+        column.pack_start(name, False, False, 0)
+        return button(title, column, callback, "tile", *styles)
+
+    def pinned_card(self):
+        edit_content = box(False, 6)
+        edit_content.pack_start(symbol("dmon-edit", 16, ICON_COLORS, "lime", ICON_SCALE), False, False, 0)
+        edit_content.pack_start(label("Edit"), False, False, 0)
+        card = self.card("Pinned Applications", "dmon-pin",
+                         button("Edit pinned applications", edit_content, self.show_pins, "link"))
+        grid = Gtk.Grid(column_homogeneous=True, column_spacing=4, row_spacing=6)
+        pinned = self.pinned_items()
+        self.results = pinned
+        self.columns = PIN_COLUMNS
+        for index, item in enumerate(pinned):
+            if item.id in PIN_SYMBOLS:
+                gicon, (name, tone) = None, PIN_SYMBOLS[item.id]
+            else:
+                gicon, name, tone = self.app_icon(item), item.icon, item.tone
+            widget = self.tile(PIN_NAMES.get(item.id, item.title),
+                               icon(gicon or name, 36 if gicon else 28, tone),
+                               lambda selected=item: self.run_item(selected))
+            widget.connect("button-press-event",
+                           lambda _, event, selected=item: self._on_item_button_press(event, selected))
+            self.grid_entries.append((widget, item))
+            grid.attach(widget, index % PIN_COLUMNS, index // PIN_COLUMNS, 1, 1)
+        add = self.tile("Add App", symbol("dmon-plus", 28, ICON_COLORS, "fg", ICON_SCALE),
+                        self.show_all_apps, "add")
+        grid.attach(add, len(pinned) % PIN_COLUMNS, len(pinned) // PIN_COLUMNS, 1, 1)
+        card.pack_start(grid, False, False, 0)
+        return card
+
+    def show_all_apps(self):
+        self.reset_page("apps")
+        self.page_header("Add an app")
+        self.add_content(label("Right-click an app to pin or unpin it.", "secondary"))
+        self.populate_grid(sorted((item for key, item in self.items.items() if key in self.apps),
+                                  key=lambda it: it.title.casefold()))
+
+    def all_files(self):
+        if self.files is None:
+            self.files = dash.user_files(Path.home())
+        return self.files
+
+    def files_card(self, title, count):
+        card = self.card(title, "dmon-file")
+        found = dash.recent_files(self.all_files(), count)
+        for path, when in found:
+            row = box(False, 12)
+            holder = box(False, 0, "file-icon")
+            holder.set_center_widget(icon(self.app_icon(Item(f"@file:{path}", "", "", "")), 24))
+            row.pack_start(holder, False, False, 0)
+            names = box(True, 1)
+            names.set_valign(Gtk.Align.CENTER)
+            folder = str(path.parent).replace(str(Path.home()), "~", 1) + "/"
+            for text, style in ((path.name, "file-name"), (folder, "secondary")):
+                line = label(text, style)
+                line.set_max_width_chars(1)
+                line.set_hexpand(True)
+                names.pack_start(line, False, False, 0)
+            row.pack_start(names, True, True, 0)
+            stamp = label(dash.age(when), "secondary")
+            stamp.set_ellipsize(Pango.EllipsizeMode.NONE)
+            stamp.set_valign(Gtk.Align.START)
+            row.pack_end(stamp, False, False, 0)
+            card.pack_start(button(path.name, row, lambda p=path: self.open_path(p), "file-row"),
+                            False, False, 0)
+        if not found:
+            card.pack_start(label("No files yet.", "secondary"), False, False, 0)
+        return card
+
+    def system_card(self):
+        card = self.card("System", "dmon-screen")
+        self.meters = {}
+        for key, title, name in (("cpu", "CPU", "computer-symbolic"), ("ram", "RAM", "dmon-ram"),
+                                 ("disk", "Home", "dmon-disk")):
+            row = box(False, 12)
+            row.pack_start(symbol(name, 24, ICON_COLORS, "fg", ICON_SCALE), False, False, 0)
+            title_label = label(title)
+            title_label.set_size_request(38, -1)
+            row.pack_start(title_label, False, False, 0)
+            column = box(True, 5)
+            value = label("…", "meter-value")
+            value.set_xalign(1)
+            value.set_ellipsize(Pango.EllipsizeMode.NONE)
+            bar = Meter()
+            column.pack_start(value, False, False, 0)
+            column.pack_start(bar, False, False, 0)
+            row.pack_start(column, True, True, 0)
+            self.meters[key] = (value, bar)
+            card.pack_start(row, False, False, 2)
+        self.cpu_previous = None
+        self.refresh_meters()
+        self.meter_timer = GLib.timeout_add(1000, self.refresh_meters)
+        return card
+
+    def refresh_meters(self):
+        def put(key, text, fraction):
+            value, bar = self.meters[key]
+            value.set_text(text)
+            bar.set_fraction(max(0.0, min(1.0, fraction)))
+
+        try:
+            busy, total = dash.cpu_times(Path("/proc/stat").read_text())
+            if self.cpu_previous:
+                share = (busy - self.cpu_previous[0]) / max(1, total - self.cpu_previous[1])
+                put("cpu", f"{share:.0%}", share)
+            self.cpu_previous = busy, total
+            used, size = dash.memory(Path("/proc/meminfo").read_text())
+            put("ram", dash.gib(used, size), used / size)
+            used, size = dash.disk(Path.home())
+            put("disk", f"{used / 2**30:.0f} / {size / 2**30:.0f} GB", used / size)
+        except (OSError, ValueError, KeyError):
+            pass
+        return GLib.SOURCE_CONTINUE
+
+    def stop_meters(self):
+        if self.meter_timer:
+            GLib.source_remove(self.meter_timer)
+            self.meter_timer = 0
+
+    def go_home(self):
+        if self.entry.get_text():
+            self.entry.set_text("")
+        else:
+            self.build_home()
+        self.entry.grab_focus()
 
     def build_home(self):
         self.reset_page("home")
-        self.populate_grid(self.home_items())
+        self.add_content(self.pinned_card())
+        lower = box(False, 14)
+        lower.pack_start(self.files_card("Recent Files", 3), True, True, 0)
+        system = self.system_card()
+        system.set_size_request(268, -1)
+        lower.pack_start(system, False, False, 0)
+        self.add_content(lower)
+
+    def show_section(self, page):
+        self.reset_page(page)
+        if page == "recent":
+            apps = [self.items[key] for key in self.prefs.recent if key in self.apps]
+            if apps:
+                self.populate_grid(apps[:6])
+            self.add_content(self.files_card("Recent Files", 6))
+        elif page == "files":
+            folders = [Item(f"@file:{Path.home() / name}", name, "Open folder", "folder-symbolic", "lime")
+                       for name in dash.FOLDERS if (Path.home() / name).is_dir()]
+            self.populate_grid(folders)
+            self.add_content(self.files_card("Recent Files", 3))
+        elif page == "system":
+            self.add_content(self.system_card())
+            self.populate_grid([item for item in INTERNAL if item.id in {"@monitor", "@autolock"}]
+                               + [item for item in QUICK if item.id == "@about"])
+        elif page == "workspaces":
+            self.metadata(["swaymsg", "-rt", "get_workspaces"], self.read_workspaces)
+        self.entry.grab_focus()
+
+    def read_workspaces(self, output):
+        if self.page != "workspaces":
+            return
+        try:
+            spaces = json.loads(output)
+            items = [Item(f"@ws:{space['name']}", f"Workspace {space['name']}",
+                          space["output"] + (" · current" if space["focused"] else ""),
+                          "dmon-screen", "lime" if space["focused"] else "")
+                     for space in spaces]
+        except (ValueError, KeyError, TypeError):
+            self.error("Could not read the workspaces.")
+            return
+        self.populate_grid(items)
+
+    def open_path(self, path):
+        try:
+            Gio.AppInfo.launch_default_for_uri(Path(path).as_uri(), None)
+        except GLib.Error as exc:
+            self.error(str(exc))
+            return
+        self.destroy()
 
     def show_preferences(self):
         self.reset_page("preferences")
@@ -811,7 +1166,15 @@ class Hub(Gtk.Window):
             self.build_home()
             return
         self.reset_page("search")
-        self.populate_grid(search(self.items.values(), query))
+        words = normalized(query).split()
+        files = [Item(f"@file:{path}", path.name, str(path.parent).replace(str(Path.home()), "~", 1), "")
+                 for path in self.all_files() if all(w in normalized(path.name) for w in words)]
+        # Literal app matches first, then files, then scattered-letter app matches.
+        found = search(self.items.values(), query, 24)
+        exact = [item for item in found if all(
+            w in normalized(f"{item.title} {item.description} {item.keywords}") for w in words)]
+        self.populate_grid(exact + search(files, query, 8)
+                           + [item for item in found if item not in exact])
 
     def toggle_pin(self, key):
         pins = list(self.prefs.pins)
@@ -834,13 +1197,17 @@ class Hub(Gtk.Window):
         key = event.keyval
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         if key == Gdk.KEY_Escape:
-            if self.page in {"confirm", "pins", "themes", "about", "preferences", "power"}:
+            if self.page in {"confirm", "pins", "themes", "about", "preferences", "power",
+                             "apps", "recent", "files", "system", "workspaces"}:
                 self.back()
             elif self.entry.get_text():
                 self.entry.set_text("")
                 self.entry.grab_focus()
             else:
                 self.destroy()
+            return True
+        if ctrl and key in (Gdk.KEY_k, Gdk.KEY_K):
+            self.entry.grab_focus()
             return True
         if key == Gdk.KEY_slash and self.get_focus() is not self.entry:
             self.entry.grab_focus()
@@ -851,7 +1218,8 @@ class Hub(Gtk.Window):
                 self.toggle_pin(item.id)
                 return True
         if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self.grid_entries:
-            if self.get_focus() is self.entry or self.get_focus() in [e[0] for e in self.grid_entries]:
+            if self.get_focus() in [e[0] for e in self.grid_entries] or (
+                    self.get_focus() is self.entry and (self.page != "home" or self.keyboard_used())):
                 self.launch_selected()
                 return True
         if self.grid_entries and key in (Gdk.KEY_Down, Gdk.KEY_Up, Gdk.KEY_Left, Gdk.KEY_Right):
@@ -866,20 +1234,29 @@ class Hub(Gtk.Window):
                 elif key == Gdk.KEY_Down:
                     if focused is self.entry and idx == 0:
                         self.grid_entries[0][0].grab_focus()
-                    elif idx + 2 < n:
-                        self.select_index(idx + 2)
+                    elif idx + self.columns < n:
+                        self.select_index(idx + self.columns)
                 elif key == Gdk.KEY_Up:
-                    if idx - 2 >= 0:
-                        self.select_index(idx - 2)
+                    if idx - self.columns >= 0:
+                        self.select_index(idx - self.columns)
                     else:
                         self.entry.grab_focus()
                 return True
         return False
 
+    def keyboard_used(self):
+        return any(entry[0].get_style_context().has_class("is-selected") for entry in self.grid_entries)
+
     def run_item(self, item):
         if self.pending:
             return
         key = item.id
+        if key.startswith("@file:"):
+            self.open_path(key[6:])
+            return
+        if key.startswith("@ws:"):
+            self.run_checked(["swaymsg", "workspace", json.dumps(key[4:])])
+            return
         if key in self.apps:
             try:
                 self.apps[key].launch([], self.get_display().get_app_launch_context())
@@ -893,7 +1270,8 @@ class Hub(Gtk.Window):
             self.destroy()
             return
         view = {"@settings": self.show_preferences, "@pins": self.show_pins,
-                "@themes": self.show_themes, "@about": self.show_about}
+                "@themes": self.show_themes, "@about": self.show_about,
+                "@account": self.show_account}
         if key in view:
             view[key]()
             return

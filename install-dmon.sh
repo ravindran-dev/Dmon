@@ -147,7 +147,7 @@ put "$REPO/waybar/network-popup.css"         "$W/network-popup.css"
 put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup; do
+for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup; do
   for f in "$REPO/waybar/$d"/*.py "$REPO/waybar/$d"/styles.css; do
     [[ -f $f ]] || continue
     put "$f" "$W/$d/$(basename "$f")"
@@ -248,6 +248,7 @@ cp -r "$REPO/cli/completions" "$DATA/cli/"
 cp "$REPO/boot/install-boot-splash.sh" "$DATA/boot/"
 cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
 put "$REPO/core/lib/dmon_theme.py" "$DATA/lib/dmon_theme.py"
+put "$REPO/core/lib/dmon_account.py" "$DATA/lib/dmon_account.py"
 put "$REPO/cli/dmon" "$HOME/.local/bin/dmon" 755
 put "$REPO/cli/completions/dmon.bash" "$HOME/.local/share/bash-completion/completions/dmon"
 put "$REPO/cli/completions/_dmon" "$HOME/.local/share/zsh/site-functions/_dmon"
@@ -318,7 +319,7 @@ for p in $(pgrep -f -- "_popup.py --serve" || true); do
   [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null || true
 done
 if [[ -n ${SWAYSOCK:-} ]]; then
-  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power; do
+  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher; do
     (setsid python3 "$W/$p-popup/${p}_popup.py" --serve >/dev/null 2>&1 &)
   done
   [[ -x $HOME/.local/bin/ai-usage-popup ]] && (setsid "$HOME/.local/bin/ai-usage-popup" --serve >/dev/null 2>&1 &)

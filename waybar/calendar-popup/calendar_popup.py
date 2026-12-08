@@ -10,6 +10,7 @@ import calendar
 import datetime as dt
 import fcntl
 import os
+import shutil
 import signal
 import sys
 
@@ -20,9 +21,19 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
+from gi.repository import Gtk, Gdk, Gio, GLib, GtkLayerShell, Pango
 
 import animations
+
+# dmon_account ships with Dmon: next to the repo checkout, or in its data folder.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[1:1] = [os.path.join(_HERE, "..", "..", "core", "lib"),
+                 os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+                              "dmon", "lib")]
+try:
+    import dmon_account
+except ImportError:
+    dmon_account = None
 
 RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 LOCK_PATH = f"{RUN}/calendar-popup.lock"
@@ -95,6 +106,10 @@ class CalendarPopup(Gtk.Window):
         self._grid.get_style_context().add_class("cal-grid")
         self._root.pack_start(self._grid, False, False, 0)
 
+        self._agenda = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self._agenda.get_style_context().add_class("cal-agenda")
+        self._root.pack_start(self._agenda, False, False, 0)
+
         sep = Gtk.Box()
         sep.get_style_context().add_class("wifi-separator")
         self._root.pack_start(sep, False, False, 0)
@@ -102,6 +117,8 @@ class CalendarPopup(Gtk.Window):
         self._footer = _label("", "secondary", "cal-footer", xalign=0.0)
         self._root.pack_start(self._footer, False, False, 0)
 
+        self._account = {}
+        self._load_account()
         self._render()
         self._tick()
         GLib.timeout_add_seconds(1, self._tick)
@@ -124,7 +141,68 @@ class CalendarPopup(Gtk.Window):
         return b
 
     def show_animated(self):
+        # The popup may have been built ahead of time: read the cache again.
+        self._load_account()
+        self._render()
         animations.show_centered(self, self._root, BAR_HEIGHT, below_bar=True)
+        self._sync_account()
+
+    # ---- Google calendar ----------------------------------------------
+    def _load_account(self):
+        self._account = dmon_account.cached() if dmon_account else {}
+        for child in self._agenda.get_children():
+            child.destroy()
+        self._agenda.set_visible(bool(self._account))
+        self._agenda.set_no_show_all(not self._account)
+        if not self._account:
+            return
+        events = dmon_account.upcoming(self._account, 4)
+        if not events:
+            self._agenda.pack_start(_label("No upcoming events", "secondary", xalign=0.0), False, False, 0)
+        for event in events:
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            for text, style in ((event["title"], "cal-event-title"),
+                                (dmon_account.describe(event), "cal-event-time")):
+                line = _label(text, style, xalign=0.0)
+                line.set_ellipsize(Pango.EllipsizeMode.END)
+                line.set_max_width_chars(1)
+                line.set_hexpand(True)
+                row.pack_start(line, False, False, 0)
+            button = Gtk.Button()
+            button.add(row)
+            button.get_style_context().add_class("wifi-flat")
+            button.connect("clicked", lambda _, link=event.get("link", ""): self._open(link))
+            self._agenda.pack_start(button, False, False, 0)
+        self._agenda.show_all()
+
+    def _sync_account(self):
+        if not (self._account and dmon_account.is_stale(self._account)):
+            return
+        command = shutil.which("dmon") or os.path.expanduser("~/.local/bin/dmon")
+        try:
+            process = Gio.Subprocess.new([command, "account", "sync", "--quiet"],
+                                         Gio.SubprocessFlags.STDERR_SILENCE)
+        except GLib.Error:
+            return
+
+        def done(proc, result):
+            try:
+                proc.wait_finish(result)
+            except GLib.Error:
+                return
+            self._load_account()
+            self._render()
+
+        process.wait_async(None, done)
+
+    def _open(self, link):
+        if link.startswith("https://"):
+            try:
+                Gio.AppInfo.launch_default_for_uri(link, None)
+            except GLib.Error as exc:
+                print(exc, file=sys.stderr)
+                return
+            self.close_popup()
 
     # ---- content ------------------------------------------------------
     def _render(self):
@@ -138,6 +216,7 @@ class CalendarPopup(Gtk.Window):
             cls = ["cal-head"] + (["cal-weekend"] if wd >= 5 else [])
             self._grid.attach(_label(calendar.day_abbr[wd][:2], *cls), i + 1, 0, 1, 1)
 
+        busy = dmon_account.days_with_events(self._account) if self._account else {}
         weeks = self.cal.monthdatescalendar(self.year, self.month)
         while len(weeks) < 6:  # constant height while paging months
             last = weeks[-1][-1]
@@ -152,7 +231,11 @@ class CalendarPopup(Gtk.Window):
                     cls.append("cal-weekend")
                 if day == today:
                     cls.append("cal-today")
-                self._grid.attach(_label(str(day.day), *cls), c + 1, r, 1, 1)
+                cell = _label(str(day.day), *cls)
+                if day in busy:
+                    cell.get_style_context().add_class("cal-busy")
+                    cell.set_tooltip_text("\n".join(busy[day][:6]))
+                self._grid.attach(cell, c + 1, r, 1, 1)
         self._grid.show_all()
 
     def _tick(self):

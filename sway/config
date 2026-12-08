@@ -106,7 +106,7 @@ exec_always python3 /home/ravi/.config/sway/waybar/scripts/openwhispr-ctl.py wat
 # popup without ~0.3 s of Python/GTK start-up (scripts/popup.sh; one lock each).
 # AI usage popup (Claude/Codex limits) pre-started for an instant open
 exec_always $HOME/.local/bin/ai-usage-popup --serve
-exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
+exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
 
 ### TERMINAL
 bindsym $mod+Return exec $term
@@ -114,7 +114,7 @@ bindsym $mod+Return exec $term
 ### APP LAUNCHER (Dmon Launch)
 bindsym --release --no-repeat Super_L exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
 bindsym $mod+space exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
-bindsym $mod+d exec $menu
+bindsym $mod+d exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" launcher
 
 ### CLOSE WINDOW
 bindsym $mod+q kill

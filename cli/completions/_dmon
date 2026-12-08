@@ -19,6 +19,7 @@ _dmon() {
     'lock:lock the session now'
     'autolock:get, set or toggle automatic screen lock'
     'gpu:check or change NVIDIA runtime power'
+    'account:Google account, profile and calendar'
     'fetch:system summary with the Dmon logo'
     'completion:print shell completion script'
   )
@@ -29,6 +30,7 @@ _dmon() {
     config) if (( CURRENT == 3 )); then _values action show path get set reset; else _values key appearance.theme appearance.motion panel.logo lock.autolock; fi ;;
     autolock) _values action status on off toggle ;;
     gpu) _values action status sleep wake ;;
+    account) if (( CURRENT == 3 )); then _values action status connect sync disconnect; else _files; fi ;;
     wallpaper) _values action list set pick ;;
     boot) _arguments '1:action:(status install uninstall preview)' '--static' '--fast' '--dry-run' '--run' '--json' ;;
     logs) _values log session lock ;;

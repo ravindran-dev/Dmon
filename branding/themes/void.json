@@ -4,6 +4,7 @@
   "mode": "dark",
   "description": "Default. Deep slate with the signature lime.",
   "glass": 0.8,
+  "wallpaper": ["#05070A", "#1C2733", "#5C7086", "#C3D0DC"],
   "colors": {
     "bg0": "#090B0E",
     "bg1": "#101419",
