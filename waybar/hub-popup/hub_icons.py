@@ -48,5 +48,6 @@ def surface(name, size, color, scale):
 
 def symbol(name, size, colors, tone="", scale=1):
     color = colors[{"lime": "accent", "amber": "warning", "blue": "info",
-                    "violet": "magenta", "mint": "success", "danger": "error"}.get(tone, "fg2")]
+                    "violet": "magenta", "mint": "success", "danger": "error",
+                    "fg": "fg", "on_accent": "on_accent"}.get(tone, "fg2")]
     return Gtk.Image.new_from_surface(surface(name, size, color, scale))

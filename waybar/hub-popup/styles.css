@@ -1,96 +1,230 @@
 @import url("dmon-colors.css");
-window.dmon-hub-window, .hub-scroll, .hub-scroll viewport { background: transparent; }
+
+window.dmon-hub-window,
+.hub-scroll,
+.hub-scroll viewport {
+  background: transparent;
+}
+
 .hub {
-  background: @hub_bg;
-  border: 1px solid @hub_border;
-  border-radius: 14px;
+  background: transparent;
+  border: none;
+  border-radius: 16px;
   color: @fg;
   font-family: Geist, Inter, "Noto Sans", sans-serif;
-  font-size: 13px;
+  font-size: 13.5px;
 }
-.hub label { color: @fg; }
-.hub .secondary, .hub .section-title { color: @fg2; }
-.hub .wordmark { font-size: 18px; font-weight: 700; letter-spacing: -0.6px; }
-.hub .header-meta { color: @fg3; font-size: 11px; font-weight: 500; }
-.hub .section-title { font-size: 10px; font-weight: 600; letter-spacing: 0.9px; }
-.hub .heading { font-size: 15px; font-weight: 700; }
-.hub .secondary { font-size: 11.5px; }
-.hub separator { background: @hub_border; min-height: 1px; }
-.hub-search {
-  background: @bg0;
+
+.hub label {
   color: @fg;
-  border: 1px solid @hub_border;
-  border-radius: 10px;
-  padding: 6px 10px;
-  min-height: 18px;
-  font-size: 13px;
 }
-.hub-search image, .hub-search placeholder { color: @fg2; }
-.hub-search selection { background: @accent; color: @on_accent; }
+
+.hub .secondary,
+.hub .section-title {
+  color: @fg2;
+}
+
+.hub .heading {
+  font-size: 15px;
+  font-weight: 700;
+  color: @fg;
+}
+
+.hub .secondary {
+  font-size: 12px;
+}
+
+.hub .section-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.9px;
+}
+
+.hub-search {
+  background: alpha(@bg0, 0.54);
+  color: @fg;
+  border: 1px solid alpha(@fg, 0.14);
+  border-radius: 999px;
+  padding: 9px 18px;
+  min-height: 22px;
+  font-size: 14px;
+  font-weight: 500;
+  caret-color: @accent;
+  box-shadow: 0 4px 16px alpha(@shadow, 0.28);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.hub-search:focus {
+  background: alpha(@bg0, 0.68);
+  border-color: @accent;
+  outline: none;
+  box-shadow: 0 4px 18px alpha(@shadow, 0.36);
+}
+
+.hub-search image,
+.hub-search placeholder {
+  color: @fg2;
+}
+
+.hub-search selection {
+  background: @accent;
+  color: @on_accent;
+}
+
+.hub-scroll scrollbar {
+  background: transparent;
+  border: none;
+}
+
+.hub-scroll scrollbar slider {
+  background: alpha(@fg2, 0.28);
+  border-radius: 999px;
+  min-width: 4px;
+  min-height: 24px;
+}
+
+.hub-scroll scrollbar slider:hover {
+  background: alpha(@fg2, 0.48);
+}
+
 .hub button {
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 10px;
-  color: @fg2;
-  padding: 6px 8px;
+  border-radius: 12px;
+  color: @fg;
+  padding: 6px 10px;
   text-shadow: none;
   box-shadow: none;
-  transition: background-color 100ms ease;
-}
-.hub button:hover, .hub button:active { background: @elevated; color: @fg; }
-.hub button:focus, .hub-search:focus {
-  border-color: @accent;
   outline: none;
-  box-shadow: none;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
 }
-.hub button:disabled { opacity: 0.48; }
-.hub button.close { padding: 4px; }
-.hub button.pin-tile {
+
+.hub button:hover {
+  background: alpha(@elevated, 0.65);
+  color: @fg;
+}
+
+.hub button:focus {
+  border-color: alpha(@accent, 0.55);
+  outline: none;
+}
+
+.hub button:disabled {
+  opacity: 0.45;
+}
+
+/* 2-column grid pill items */
+.hub button.hub-item {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 7px 14px;
   min-height: 36px;
-  background: @surface;
-  border: 1px solid alpha(@hub_border, 0.55);
-  border-radius: 10px;
-  padding: 8px 4px 7px;
-  font-size: 12px;
 }
-.hub button.pin-tile:hover, .hub button.pin-tile:active {
-  background: @elevated;
-  border-color: @hub_border;
+
+.hub button.hub-item label {
+  color: @fg;
+  font-size: 13.5px;
+  font-weight: 500;
 }
-.hub button.quick-tile {
-  background: @surface;
-  border: 1px solid alpha(@hub_border, 0.55);
-  border-radius: 10px;
-  padding: 7px 10px;
-  font-size: 12px;
+
+.hub button.hub-item:hover {
+  background: alpha(@elevated, 0.68);
+  border-color: alpha(@fg, 0.08);
 }
-.hub button.quick-tile:hover, .hub button.quick-tile:active {
-  background: @elevated;
-  border-color: @hub_border;
+
+.hub button.hub-item.is-selected,
+.hub button.hub-item.is-selected:hover,
+.hub button.hub-item.is-selected:focus {
+  background: @accent;
+  border-color: @accent;
+  box-shadow: 0 4px 14px alpha(@accent, 0.24);
 }
+
+.hub button.hub-item.is-selected label {
+  color: @on_accent;
+  font-weight: 600;
+}
+
+/* Right vertical circular rail buttons */
+.hub button.rail-btn {
+  background: alpha(@surface, 0.84);
+  border: 1px solid alpha(@fg, 0.09);
+  border-radius: 999px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  box-shadow: 0 3px 10px alpha(@shadow, 0.28);
+}
+
+.hub button.rail-btn:hover {
+  background: alpha(@elevated, 0.95);
+  border-color: alpha(@fg, 0.20);
+}
+
+.hub button.rail-btn.is-active,
+.hub button.rail-btn.is-active:hover,
+.hub button.rail-btn.is-active:focus {
+  background: @accent;
+  border-color: @accent;
+  box-shadow: 0 4px 14px alpha(@accent, 0.28);
+}
+
+/* Sub-page rows and buttons */
+.hub button.hub-row {
+  background: alpha(@surface, 0.55);
+  border: 1px solid alpha(@hub_border, 0.45);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+
+.hub button.hub-row:hover,
+.hub button.hub-row:focus {
+  background: alpha(@elevated, 0.85);
+  border-color: @accent;
+}
+
+.hub button.pin-star {
+  border-radius: 999px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px;
+}
+
 .hub .icon-chip {
   border-radius: 8px;
-  background: @surface;
+  background: alpha(@surface, 0.85);
   padding: 6px;
 }
+
 .hub image.lime { color: @accent; }
 .hub image.amber { color: @warning; }
 .hub image.blue { color: @info; }
 .hub image.violet { color: @magenta; }
 .hub image.mint { color: @success; }
 .hub image.danger, .hub .error { color: @error; }
-.hub .system-actions {
-  background: @surface;
-  border: 1px solid alpha(@hub_border, 0.55);
-  border-radius: 10px;
-  padding: 2px;
+
+.hub button.primary {
+  background: @accent;
+  color: @on_accent;
+  border-radius: 999px;
+  padding: 7px 18px;
+  font-weight: 600;
 }
-.hub button.power { padding: 5px 1px; font-size: 10.5px; }
-.hub button.primary { background: @accent; color: @on_accent; }
-.hub button.primary:hover { background: @accent_hover; }
-.hub button.danger { background: @error; color: @bg0; }
-.hub button.danger:focus, .hub button.primary:focus {
-  outline: 1px solid @fg;
-  outline-offset: -3px;
+
+.hub button.primary:hover {
+  background: @accent_hover;
 }
-.hub-window-reduced button { transition: none; }
+
+.hub button.danger {
+  background: @error;
+  color: @bg0;
+  border-radius: 999px;
+  padding: 7px 18px;
+  font-weight: 600;
+}
+
+.hub-window-reduced button,
+.hub-window-reduced .hub-search {
+  transition: none;
+}

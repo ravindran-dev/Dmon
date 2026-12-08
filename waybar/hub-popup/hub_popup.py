@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Dmon Command Hub, a keyboard-first GTK layer-shell menu."""
+"""Dmon Command Hub, a centered glassmorphic GTK layer-shell launcher."""
 from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -12,6 +14,7 @@ import shutil
 import signal
 import sys
 
+import cairo
 import gi
 
 gi.require_version("Gdk", "3.0")
@@ -23,6 +26,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GioUnix, GLib, GLibUnix, Gtk, Gtk
 
 HERE = Path(__file__).resolve().parent
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
 REPO = HERE.parents[1]
 DATA = Path(os.environ.get("DMON_DATA") or
@@ -44,7 +48,14 @@ ICON_SCALE = 1
 PID = Path(warm.RUN) / "hub-popup.pid"
 OUTPUT = PID.with_name("dmon-hub-output")
 THEME = CONFIG / "dmon/theme"
+WALLPAPER_STATE = CONFIG / "sway/graphite/wallpaper.json"
+WALLPAPER_FALLBACK = CONFIG / "sway/graphite/wallpaper.png"
+HUB_CACHE = CACHE / "dmon-hub"
 DMON = shutil.which("dmon") or str(Path.home() / ".local/bin/dmon")
+
+BANNER_HEIGHT = 112
+CARD_RADIUS = 16
+
 POWER = (
     Item("@lock", "Lock", "Secure this session", "system-lock-screen-symbolic", keywords="screen"),
     Item("@suspend", "Sleep", "Suspend the computer", "weather-clear-night-symbolic", keywords="suspend"),
@@ -60,10 +71,102 @@ QUICK = (
 )
 INTERNAL = (
     Item("@settings", "Desktop preferences", "Customize your experience", "preferences-desktop-symbolic", "lime"),
-    Item("@pins", "Edit pinned applications", "Add, remove or reorder apps", "view-grid-symbolic", "lime", "favorites recent"),
+    Item("@pins", "Edit pinned apps", "Add, remove or reorder apps", "view-grid-symbolic", "lime", "favorites recent"),
     Item("@monitor", "System monitor", "Open btop", "utilities-system-monitor-symbolic", "mint", "cpu ram memory"),
     Item("@autolock", "Toggle auto-lock", "Enable or disable automatic screen lock", "changes-prevent-symbolic", "lime", "idle screen lock"),
 )
+
+
+def _hex_rgba(hex_str, alpha=1.0):
+    h = hex_str.lstrip("#")
+    if len(h) != 6:
+        return (0.07, 0.09, 0.11, alpha)
+    return (int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0, alpha)
+
+
+def _rounded_rect(cr, x, y, w, h, r):
+    r = min(r, w / 2.0, h / 2.0)
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def _resolve_wallpaper():
+    state = load_json(WALLPAPER_STATE)
+    for key in ("image", "path"):
+        val = state.get(key)
+        if isinstance(val, str) and Path(val).is_file():
+            return Path(val)
+    if WALLPAPER_FALLBACK.is_file():
+        return WALLPAPER_FALLBACK
+    return None
+
+
+def _build_blurred_bg(width, height, scale):
+    wp = _resolve_wallpaper()
+    if wp is None:
+        return None
+    try:
+        mtime = wp.stat().st_mtime_ns
+    except OSError:
+        return None
+
+    key = hashlib.sha1(f"{wp}:{mtime}:{width}x{height}@{scale}".encode()).hexdigest()[:16]
+    cached = HUB_CACHE / f"bg-{key}.png"
+    if cached.is_file():
+        try:
+            surf = cairo.ImageSurface.create_from_png(str(cached))
+            surf.set_device_scale(scale, scale)
+            return surf
+        except (cairo.Error, OSError):
+            pass
+
+    try:
+        # Load at modest size first for fast cover-crop + 2-stage optical blur
+        pre_w = 320
+        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(wp), pre_w, pre_w, True)
+        pw, ph = pix.get_width(), pix.get_height()
+        target_ratio = width / max(1, height)
+        src_ratio = pw / max(1, ph)
+        if src_ratio > target_ratio:
+            cw = max(1, int(ph * target_ratio))
+            cx = max(0, (pw - cw) // 2)
+            cropped = pix.new_subpixbuf(cx, 0, cw, ph)
+        else:
+            ch = max(1, int(pw / target_ratio))
+            cy = max(0, (ph - ch) // 2)
+            cropped = pix.new_subpixbuf(0, cy, pw, ch)
+
+        # 2-stage bilinear downscale produces a smooth, artifact-free Gaussian-like blur
+        s1_w, s1_h = 144, max(24, round(144 * height / max(1, width)))
+        s2_w, s2_h = 64, max(16, round(64 * height / max(1, width)))
+        stage1 = cropped.scale_simple(s1_w, s1_h, GdkPixbuf.InterpType.BILINEAR)
+        stage2 = stage1.scale_simple(s2_w, s2_h, GdkPixbuf.InterpType.BILINEAR)
+
+        pw_out, ph_out = width * scale, height * scale
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, pw_out, ph_out)
+        cr = cairo.Context(surf)
+        cr.scale(pw_out / s2_w, ph_out / s2_h)
+        Gdk.cairo_set_source_pixbuf(cr, stage2, 0, 0)
+        cr.get_source().set_filter(cairo.FILTER_BILINEAR)
+        cr.paint()
+
+        try:
+            HUB_CACHE.mkdir(parents=True, exist_ok=True)
+            for old in HUB_CACHE.glob("bg-*.png"):
+                if old != cached:
+                    old.unlink(missing_ok=True)
+            surf.write_to_png(str(cached))
+        except OSError:
+            pass
+
+        surf.set_device_scale(scale, scale)
+        return surf
+    except (GLib.Error, OSError, cairo.Error):
+        return None
 
 
 def box(vertical=False, spacing=0, name=None):
@@ -82,13 +185,22 @@ def label(text, name=None, *, centered=False):
     return widget
 
 
-def icon(value, size=18, tone=""):
+def icon(value, size=20, tone=""):
     if isinstance(value, str) and value in SYMBOLS:
         return symbol(value, size, ICON_COLORS, tone, ICON_SCALE)
     if isinstance(value, Gio.Icon):
-        widget = Gtk.Image.new_from_gicon(value, Gtk.IconSize.BUTTON)
+        theme = Gtk.IconTheme.get_default()
+        if theme is not None:
+            info = theme.lookup_by_gicon_for_scale(value, size, ICON_SCALE, Gtk.IconLookupFlags.FORCE_SIZE)
+            if info is not None:
+                try:
+                    surf = info.load_surface(None)
+                    return Gtk.Image.new_from_surface(surf)
+                except GLib.Error:
+                    pass
+        widget = Gtk.Image.new_from_gicon(value, Gtk.IconSize.DND)
     else:
-        widget = Gtk.Image.new_from_icon_name(value or "application-x-executable-symbolic", Gtk.IconSize.BUTTON)
+        widget = Gtk.Image.new_from_icon_name(value or "application-x-executable-symbolic", Gtk.IconSize.DND)
     widget.set_pixel_size(size)
     if tone:
         widget.get_style_context().add_class(tone)
@@ -128,10 +240,10 @@ def add_defaults(apps, items):
          ("firefox.desktop", "chromium.desktop", "org.mozilla.firefox.desktop")),
     )
     aliases = {}
-    for title, symbol, tone, default, choices in links:
+    for title, sym, tone, default, choices in links:
         app_id = next((key for key in ((default.get_id(),) if default else ()) + choices if key in apps), None)
         if app_id:
-            aliases[app_id] = Item(app_id, title, items[app_id].title, symbol, tone)
+            aliases[app_id] = Item(app_id, title, items[app_id].title, sym, tone)
     return aliases
 
 
@@ -151,12 +263,6 @@ def stylesheet(window):
     css = (HERE / "styles.css").read_text().removeprefix('@import url("dmon-colors.css");\n')
     provider.load_from_data((definitions + css).encode())
     Gtk.StyleContext.add_provider_for_screen(window.get_screen(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-
-
-def bar_extent(output):
-    return next((layer["extent"] for layer in (output or {}).get("layer_shell_surfaces", [])
-                 if layer.get("namespace") == "waybar" and layer.get("layer") in {"top", "overlay"}
-                 and layer.get("extent")), None)
 
 
 def configure_layer(window, namespace, keyboard):
@@ -189,13 +295,16 @@ class Hub(Gtk.Window):
                                  [*self.aliases, "@settings", "@themes", "@monitor"])
         self.page = "home"
         self.results = []
-        self.result_buttons = []
+        self.grid_entries = []
+        self.selected_index = 0
         self.pending = False
         self.dismiss_windows = []
+        self.bg_surface = None
+        self.panel_w = 740
+        self.panel_h = 440
         self.session_label = "Sway" if self.output else "Wayland"
         self.version_number = "Unavailable"
         self.build_version = "Unavailable"
-        self.result_page = None
         self.notice = label("", "error")
         self.notice.set_line_wrap(True)
         self.notice.set_no_show_all(True)
@@ -220,61 +329,158 @@ class Hub(Gtk.Window):
         target.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         target.connect("button-press-event", lambda *_: (self.destroy(), True)[1])
         overlay.add(target)
-        self.reveal = Gtk.Revealer(halign=Gtk.Align.START, valign=Gtk.Align.START)
-        self.reveal.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
-        self.reveal.set_transition_duration(180 if self.motion else 0)
+
+        self.reveal = Gtk.Revealer(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.reveal.set_transition_type(Gtk.RevealerTransitionType.CROSSFADE)
+        self.reveal.set_transition_duration(140 if self.motion else 0)
         overlay.add_overlay(self.reveal)
         self.add(overlay)
 
         self.panel = box(True, 0, "hub")
+        self.panel.set_app_paintable(True)
+        self.panel.connect("draw", self.on_panel_draw)
         self.reveal.add(self.panel)
-        self.header = box(spacing=9)
-        mark = THEME / "panel-mark.svg"
-        if not mark.is_file():
-            mark = DATA / "assets/brand/svg/dmon-mark-small.svg"
-        try:
-            image = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(mark), 26, 28, True))
-        except GLib.Error:
-            image = icon("dmon-symbolic", 26, "lime")
-        self.header.pack_start(image, False, False, 0)
-        self.header.pack_start(label("dmon", "wordmark"), False, False, 0)
-        self.session_info = label(self.session_label, "header-meta")
-        self.session_info.set_valign(Gtk.Align.CENTER)
-        self.header.pack_start(self.session_info, True, True, 0)
-        close = button("Close Command Hub", icon("window-close-symbolic", 15), self.destroy, "close")
-        close.set_valign(Gtk.Align.CENTER)
-        self.header.pack_end(close, False, False, 0)
 
-        self.entry = Gtk.Entry(placeholder_text="Search apps & actions…  ( / )")
+        # Top blurred-wallpaper banner with centered pill search bar
+        banner = box(True, 0)
+        banner.set_size_request(-1, BANNER_HEIGHT)
+        self.entry = Gtk.Entry(placeholder_text="Search")
         self.entry.get_style_context().add_class("hub-search")
         self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, "system-search-symbolic")
         self.entry.set_icon_sensitive(Gtk.EntryIconPosition.SECONDARY, False)
         self.entry.connect("icon-release", lambda _, position, event:
                            self.entry.set_text("") if position == Gtk.EntryIconPosition.SECONDARY else None)
         self.entry.connect("changed", self.search_changed)
-        self.entry.connect("activate", lambda *_: self.run_item(self.results[0]) if self.results else None)
+        self.entry.connect("activate", lambda *_: self.launch_selected())
         self.entry.get_accessible().set_name("Search Dmon Command Hub")
-        self.entry.set_tooltip_text("Press / anywhere in the hub to search")
+        self.entry.set_halign(Gtk.Align.CENTER)
+        self.entry.set_valign(Gtk.Align.CENTER)
+        self.entry.set_size_request(480, -1)
+        banner.pack_start(self.entry, True, True, 0)
+        self.panel.pack_start(banner, False, False, 0)
 
+        # Bottom body: 2-column scrollable grid + right vertical circular rail
+        body = box(False, 16)
+        body.set_margin_top(16)
+        body.set_margin_bottom(18)
+        body.set_margin_start(22)
+        body.set_margin_end(20)
+
+        left_col = box(True, 8)
+        left_col.pack_start(self.notice, False, False, 0)
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.get_style_context().add_class("hub-scroll")
         self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.scroller.set_propagate_natural_height(True)
         self.content = box(True, 8)
         self.scroller.add(self.content)
-        self.wrap = box(True, 10)
-        self.wrap.set_margin_top(12)
-        self.wrap.set_margin_bottom(12)
-        self.wrap.set_margin_start(14)
-        self.wrap.set_margin_end(14)
-        self.wrap.pack_start(self.header, False, False, 0)
-        self.wrap.pack_start(self.entry, False, False, 0)
-        self.wrap.pack_start(self.notice, False, False, 0)
-        self.wrap.pack_start(self.scroller, True, True, 0)
-        self.actions = self.build_session_controls()
-        self.wrap.pack_start(self.actions, False, False, 0)
-        self.panel.add(self.wrap)
+        left_col.pack_start(self.scroller, True, True, 0)
+        body.pack_start(left_col, True, True, 0)
+
+        self.rail = self.build_rail()
+        body.pack_end(self.rail, False, False, 0)
+        self.panel.pack_start(body, True, True, 0)
+
         self.build_home()
+
+    def on_panel_draw(self, widget, cr):
+        alloc = widget.get_allocation()
+        w, h = alloc.width, alloc.height
+        if w <= 0 or h <= 0:
+            return False
+
+        cr.save()
+        _rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, CARD_RADIUS)
+        cr.clip()
+
+        if self.bg_surface is not None:
+            cr.set_source_surface(self.bg_surface, 0, 0)
+            cr.paint()
+        else:
+            cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("bg1", "#101419"), 0.96))
+            cr.paint()
+
+        # Top banner scrim: translucent so the blurred wallpaper shines through
+        bg0 = ICON_COLORS.get("bg0", "#090B0E")
+        grad = cairo.LinearGradient(0, 0, 0, BANNER_HEIGHT)
+        grad.add_color_stop_rgba(0.0, *_hex_rgba(bg0, 0.24))
+        grad.add_color_stop_rgba(1.0, *_hex_rgba(bg0, 0.46))
+        cr.set_source(grad)
+        cr.rectangle(0, 0, w, BANNER_HEIGHT)
+        cr.fill()
+
+        # Bottom body glass overlay: deep translucent contrast over wallpaper
+        cr.set_source_rgba(*_hex_rgba(bg0, 0.78))
+        cr.rectangle(0, BANNER_HEIGHT, w, max(0, h - BANNER_HEIGHT))
+        cr.fill()
+
+        # Subtle horizontal divider between banner and body
+        cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("fg", "#F4F6F8"), 0.09))
+        cr.rectangle(0, BANNER_HEIGHT, w, 1)
+        cr.fill()
+        cr.restore()
+
+        # Crisp accent border around the rounded popup
+        cr.save()
+        _rounded_rect(cr, 0.75, 0.75, w - 1.5, h - 1.5, CARD_RADIUS - 0.5)
+        cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("accent", "#B8F53D"), 0.85))
+        cr.set_line_width(1.5)
+        cr.stroke()
+        cr.restore()
+        return False
+
+    def build_rail(self):
+        rail = box(True, 0)
+        rail.set_valign(Gtk.Align.FILL)
+        self.rail_buttons = {}
+        specs = (
+            ("home", "Apps", "view-grid-symbolic", lambda: (self.entry.set_text(""), self.build_home(), self.entry.grab_focus())),
+            ("preferences", "Quick Access & Settings", "preferences-desktop-symbolic", self.show_preferences),
+            ("terminal", "Open Terminal", "utilities-terminal-symbolic", self.launch_terminal),
+            ("power", "Power & Session", "system-shutdown-symbolic", self.show_power),
+        )
+        for idx, (mode, tip, sym, cb) in enumerate(specs):
+            btn = Gtk.Button()
+            btn.get_style_context().add_class("rail-btn")
+            btn.get_accessible().set_name(tip)
+            btn.set_tooltip_text(tip)
+            btn.set_halign(Gtk.Align.CENTER)
+            btn.set_valign(Gtk.Align.CENTER)
+            btn.connect("clicked", lambda *_, fn=cb: fn())
+            self.rail_buttons[mode] = (btn, sym)
+            wrap = box(True, 0)
+            wrap.pack_start(btn, True, False, 0)
+            rail.pack_start(wrap, True, True, 0)
+        self.update_rail()
+        return rail
+
+    def update_rail(self):
+        active_mode = self.page
+        if active_mode in {"search", "pins"}:
+            active_mode = "home"
+        elif active_mode in {"themes", "about"}:
+            active_mode = "preferences"
+        elif active_mode == "confirm":
+            active_mode = "power"
+
+        for mode, (btn, sym) in self.rail_buttons.items():
+            ctx = btn.get_style_context()
+            is_active = mode == active_mode
+            if is_active:
+                ctx.add_class("is-active")
+            else:
+                ctx.remove_class("is-active")
+            for child in btn.get_children():
+                btn.remove(child)
+            img = symbol(sym, 18, ICON_COLORS, "on_accent" if is_active else "fg", ICON_SCALE)
+            btn.add(img)
+            img.show()
+
+    def launch_terminal(self):
+        terminal = next((app for app in ("kitty", "foot", "alacritty") if shutil.which(app)), None)
+        if terminal:
+            self.run_external([terminal])
+        else:
+            self.error("No supported terminal found.")
 
     def metadata(self, argv, callback):
         try:
@@ -302,7 +508,6 @@ class Hub(Gtk.Window):
         name = "SwayFX" if info.get("sway_original_version") else "Sway"
         self.build_version = f"{name} {info['human_readable']}" if info.get("human_readable") else name
         self.session_label = self.build_version
-        self.session_info.set_text(self.session_label)
         if self.page == "about":
             self.show_about()
 
@@ -321,28 +526,15 @@ class Hub(Gtk.Window):
             raise RuntimeError("Dmon Command Hub requires a connected Wayland output")
         GtkLayerShell.set_monitor(self, monitor)
         bounds = monitor.get_geometry()
-        extent = bar_extent(self.output)
-        left = extent["x"] if extent else 10
-        top = extent["y"] + extent["height"] if extent else 42
-        if extent and extent["y"] > bounds.height // 2:
-            available = extent["y"] - 12
-            self.reveal.set_valign(Gtk.Align.END)
-            self.reveal.set_margin_bottom(bounds.height - extent["y"] + 6)
-            self.reveal.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
-            popup_motion._leave_bar_clickable(self, bounds.height - extent["y"], bottom=True)
-        else:
-            available = bounds.height - top - 16
-            popup_motion._leave_bar_clickable(self, top)
-        width = max(1, min(384, bounds.width - 20))
-        self.panel.set_size_request(width, -1)
-        self.reveal.set_margin_start(max(6, min(left + 4, bounds.width - width - 6)))
-        chrome = 190 if bounds.height < 740 else 145
-        self.scroller.set_max_content_height(max(48, min(700, available - chrome)))
+        self.panel_w = max(420, min(740, bounds.width - 48))
+        self.panel_h = max(340, min(440, bounds.height - 80))
+        self.panel.set_size_request(self.panel_w, self.panel_h)
+        self.entry.set_size_request(min(480, self.panel_w - 100), -1)
+        self.bg_surface = _build_blurred_bg(self.panel_w, self.panel_h, ICON_SCALE)
+
         popup_motion._ensure_transparent(self, self.reveal)
         self.show_all()
         self.entry.grab_focus()
-        panel_top = top + 6 if self.reveal.get_valign() == Gtk.Align.START else 0
-        popup_motion._reveal(self.reveal, panel_top, 5, 174)
         self.reveal.set_reveal_child(True)
         self.enable_outside_dismissal()
         self.metadata([DMON, "--version"], self.read_version)
@@ -352,8 +544,6 @@ class Hub(Gtk.Window):
         display = self.get_display()
         if display.get_n_monitors() <= 1:
             return
-        outputs = {(info["rect"]["x"], info["rect"]["y"]): info for info in bar_anchor._ipc_list(3)
-                   if info.get("active") and info.get("rect")}
         for index in range(display.get_n_monitors()):
             monitor = display.get_monitor(index)
             if monitor == self.monitor:
@@ -365,12 +555,6 @@ class Hub(Gtk.Window):
             GtkLayerShell.set_monitor(overlay, monitor)
             overlay.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
             overlay.connect("button-press-event", lambda *_: (self.destroy(), True)[1])
-            bounds = monitor.get_geometry()
-            extent = bar_extent(outputs.get((bounds.x, bounds.y)))
-            if extent:
-                bottom = extent["y"] > bounds.height // 2
-                offset = bounds.height - extent["y"] if bottom else extent["y"] + extent["height"]
-                popup_motion._leave_bar_clickable(overlay, offset, bottom)
             popup_motion._ensure_transparent(overlay)
             self.dismiss_windows.append(overlay)
             overlay.show()
@@ -378,25 +562,130 @@ class Hub(Gtk.Window):
     def reset_page(self, page):
         self.page = page
         self.results = []
-        self.result_buttons = []
-        self.home_buttons = []
+        self.grid_entries = []
+        self.selected_index = 0
         self.notice.hide()
-        self.actions.set_visible(page == "home")
         for child in self.content.get_children():
             child.destroy()
         self.scroller.get_vadjustment().set_value(0)
+        self.update_rail()
 
     def add_content(self, widget):
         self.content.pack_start(widget, False, False, 0)
         widget.show_all()
         return widget
 
-    def section(self, title, action=None):
-        header = box()
-        header.pack_start(label(title, "section-title"), True, True, 0)
-        if action:
-            header.pack_end(button("Edit pins", icon("view-grid-symbolic", 16, "lime"), action), False, False, 0)
-        self.add_content(header)
+    def _make_grid_button(self, item, index):
+        cell = box(False, 12)
+        app_gicon = self.app_icon(item)
+        glyph_box = box(False, 0)
+        glyph_box.set_size_request(28, 28)
+        glyph_box.set_valign(Gtk.Align.CENTER)
+        is_symbolic = app_gicon is None
+        img = icon(app_gicon or item.icon, 28 if app_gicon else 20, item.tone)
+        glyph_box.pack_start(img, True, False, 0)
+        cell.pack_start(glyph_box, False, False, 0)
+
+        title = label(item.title)
+        title.set_valign(Gtk.Align.CENTER)
+        cell.pack_start(title, True, True, 0)
+
+        btn = button(item.title, cell, lambda selected=item: self.run_item(selected), "hub-item")
+        btn.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
+        btn.connect("enter-notify-event", lambda *_, i=index: (self.select_index(i), False)[1])
+        btn.connect("button-press-event", lambda _, ev, selected=item: self._on_item_button_press(ev, selected))
+        self.grid_entries.append((btn, item, glyph_box, is_symbolic))
+        return btn
+
+    def _on_item_button_press(self, event, item):
+        if event.button == 3 and (item.id in self.apps or item.id in {"@settings", "@themes", "@monitor"}):
+            self.toggle_pin(item.id)
+            return True
+        return False
+
+    def populate_grid(self, items):
+        self.results = list(items)
+        grid = Gtk.Grid(column_homogeneous=True, column_spacing=12, row_spacing=8)
+        for index, item in enumerate(self.results):
+            btn = self._make_grid_button(item, index)
+            grid.attach(btn, index % 2, index // 2, 1, 1)
+        if not self.results:
+            self.add_content(label("No matches. Try another app or action.", "secondary"))
+        else:
+            self.add_content(grid)
+            self.select_index(0, scroll=False)
+
+    def select_index(self, index, scroll=True):
+        if not self.grid_entries:
+            return
+        index = max(0, min(index, len(self.grid_entries) - 1))
+        self.selected_index = index
+        for i, (btn, item, glyph_box, is_symbolic) in enumerate(self.grid_entries):
+            ctx = btn.get_style_context()
+            selected = i == index
+            if selected:
+                ctx.add_class("is-selected")
+            else:
+                ctx.remove_class("is-selected")
+            if is_symbolic:
+                for child in glyph_box.get_children():
+                    glyph_box.remove(child)
+                img = icon(item.icon, 20, "on_accent" if selected else item.tone)
+                glyph_box.pack_start(img, True, False, 0)
+                img.show()
+
+        if scroll:
+            btn = self.grid_entries[index][0]
+            alloc = btn.get_allocation()
+            vadj = self.scroller.get_vadjustment()
+            if alloc.height > 0:
+                top, page_size = vadj.get_value(), vadj.get_page_size()
+                if alloc.y < top:
+                    vadj.set_value(alloc.y)
+                elif alloc.y + alloc.height > top + page_size:
+                    vadj.set_value(alloc.y + alloc.height - page_size)
+
+    def launch_selected(self):
+        if self.grid_entries and 0 <= self.selected_index < len(self.grid_entries):
+            self.run_item(self.grid_entries[self.selected_index][1])
+
+    def app_icon(self, item):
+        if item.id in self.apps and (not item.icon or item.id in self.aliases):
+            return self.apps[item.id].get_icon()
+        return None
+
+    def home_items(self):
+        seen = set()
+        ordered = []
+        for key in self.prefs.pins:
+            if key in self.items and key not in seen:
+                seen.add(key)
+                ordered.append(self.aliases.get(key, self.items[key]))
+        if self.prefs.show_recent:
+            for key in self.prefs.recent:
+                if key in self.apps and key not in seen:
+                    seen.add(key)
+                    ordered.append(self.items[key])
+        remaining = sorted(
+            (item for key, item in self.items.items() if key in self.apps and key not in seen),
+            key=lambda it: it.title.casefold(),
+        )
+        ordered.extend(remaining)
+        return ordered[:24]
+
+    def build_home(self):
+        self.reset_page("home")
+        self.populate_grid(self.home_items())
+
+    def show_preferences(self):
+        self.reset_page("preferences")
+        self.populate_grid((*QUICK, *INTERNAL))
+        self.entry.grab_focus()
+
+    def show_power(self):
+        self.reset_page("power")
+        self.populate_grid(POWER)
+        self.entry.grab_focus()
 
     def row_content(self, item, app_icon=None, chevron=False):
         content = box(spacing=10)
@@ -414,54 +703,7 @@ class Hub(Gtk.Window):
 
     def row(self, item, *, app_icon=None, callback=None, chevron=True):
         return button(item.title, self.row_content(item, app_icon, chevron),
-                      callback or (lambda: self.run_item(item)))
-
-    def app_icon(self, item):
-        return self.apps[item.id].get_icon() if item.id in self.apps and not item.icon else None
-
-    def build_home(self):
-        self.reset_page("home")
-        self.section("PINNED", self.show_pins)
-        grid = Gtk.Grid(column_homogeneous=True, column_spacing=6, row_spacing=6)
-        pins = [self.aliases.get(key, self.items[key]) for key in self.prefs.pins if key in self.items]
-        for index, item in enumerate(pins):
-            content = box(True, 4)
-            content.pack_start(icon(self.app_icon(item) or item.icon, 19, item.tone), False, False, 0)
-            title = {"@settings": "Settings", "@themes": "Appearance"}.get(item.id, item.title)
-            content.pack_start(label(title, centered=True), False, False, 0)
-            tile = button(item.title, content, lambda selected=item: self.run_item(selected), "pin-tile")
-            self.home_buttons.append(tile)
-            grid.attach(tile, index % 3, index // 3, 1, 1)
-        self.add_content(grid if pins else label("Use Edit pins to add an application.", "secondary"))
-        recent = [self.items[key] for key in self.prefs.recent if key in self.apps and key not in self.prefs.pins]
-        if self.prefs.show_recent and recent:
-            self.section("RECENT")
-            for item in recent[:3]:
-                self.add_content(self.row(item, app_icon=self.app_icon(item), chevron=False))
-        self.section("QUICK ACCESS")
-        quick_grid = Gtk.Grid(column_homogeneous=True, column_spacing=6, row_spacing=6)
-        for index, item in enumerate(QUICK):
-            cell = box(spacing=8)
-            cell.pack_start(icon(item.icon, 15, item.tone), False, False, 0)
-            cell.pack_start(label(item.title), True, True, 0)
-            quick_grid.attach(button(item.title, cell, lambda selected=item: self.run_item(selected), "quick-tile"),
-                              index % 2, index // 2, 1, 1)
-        self.add_content(quick_grid)
-
-    def build_session_controls(self):
-        actions = box(name="system-actions")
-        actions.set_no_show_all(True)
-        actions.set_homogeneous(True)
-        for item in POWER:
-            cell = box(True, 2)
-            cell.pack_start(icon(item.icon, 15, item.tone), False, False, 0)
-            cell.pack_start(label(item.title, centered=True), False, False, 0)
-            actions.pack_start(button(item.title, cell, lambda selected=item: self.run_item(selected), "power"),
-                               True, True, 0)
-        actions.show_all()
-        for child in actions.get_children():
-            child.show_all()
-        return actions
+                      callback or (lambda: self.run_item(item)), "hub-row")
 
     def back(self):
         if self.entry.get_text():
@@ -477,13 +719,6 @@ class Hub(Gtk.Window):
         row.pack_start(label(title, "heading"), True, True, 0)
         self.add_content(row)
         return back
-
-    def show_preferences(self):
-        self.reset_page("preferences")
-        back = self.page_header("Desktop preferences")
-        for item in (*QUICK, INTERNAL[1]):
-            self.add_content(self.row(item))
-        back.grab_focus()
 
     def show_about(self):
         self.reset_page("about")
@@ -517,7 +752,7 @@ class Hub(Gtk.Window):
     def show_pins(self, selected=None):
         self.reset_page("pins")
         back = self.page_header("Pinned applications")
-        self.add_content(label("Search for an app and use its star to pin it.", "secondary"))
+        self.add_content(label("Right-click any app or press Ctrl+P to pin/unpin it.", "secondary"))
         pins = self.prefs.pins
         target = back
         for index, key in enumerate(pins):
@@ -576,24 +811,7 @@ class Hub(Gtk.Window):
             self.build_home()
             return
         self.reset_page("search")
-        self.results = search(self.items.values(), query)
-        self.section("SEARCH RESULTS")
-        for item in self.results:
-            row = box(spacing=4)
-            result = self.row(item, app_icon=self.app_icon(item), chevron=False)
-            self.result_buttons.append(result)
-            row.pack_start(result, True, True, 0)
-            if item.id in self.apps or item.id in {"@settings", "@themes", "@monitor"}:
-                pinned = item.id in self.prefs.pins
-                title = ("Unpin " if pinned else "Pin ") + item.title
-                star = button(title, icon("starred-symbolic" if pinned else "non-starred-symbolic",
-                                          16, "lime" if pinned else ""),
-                              lambda key=item.id: self.toggle_pin(key))
-                star.set_tooltip_text(title)
-                row.pack_end(star, False, False, 0)
-            self.add_content(row)
-        if not self.results:
-            self.add_content(label("No matches. Try another app or action.", "secondary"))
+        self.populate_grid(search(self.items.values(), query))
 
     def toggle_pin(self, key):
         pins = list(self.prefs.pins)
@@ -606,36 +824,55 @@ class Hub(Gtk.Window):
         except OSError as exc:
             self.error(str(exc))
             return
-        self.search_changed(self.entry)
+        if self.entry.get_text().strip():
+            self.search_changed(self.entry)
+        else:
+            self.build_home()
         self.entry.grab_focus()
 
     def key_pressed(self, _window, event):
         key = event.keyval
+        ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         if key == Gdk.KEY_Escape:
-            if self.page in {"confirm", "pins", "themes", "about", "preferences"}:
+            if self.page in {"confirm", "pins", "themes", "about", "preferences", "power"}:
                 self.back()
+            elif self.entry.get_text():
+                self.entry.set_text("")
+                self.entry.grab_focus()
             else:
                 self.destroy()
             return True
-        if key == Gdk.KEY_slash and (self.get_focus() is not self.entry or not self.entry.get_text()):
+        if key == Gdk.KEY_slash and self.get_focus() is not self.entry:
             self.entry.grab_focus()
             return True
-        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self.get_focus() is self.entry and self.results:
-            self.run_item(self.results[0])
-            return True
-        if key == Gdk.KEY_Down and self.get_focus() is self.entry and self.home_buttons:
-            self.home_buttons[0].grab_focus()
-            return True
-        if self.result_buttons and key in (Gdk.KEY_Down, Gdk.KEY_Up):
+        if ctrl and key in (Gdk.KEY_p, Gdk.KEY_P) and self.grid_entries:
+            item = self.grid_entries[self.selected_index][1]
+            if item.id in self.apps or item.id in {"@settings", "@themes", "@monitor"}:
+                self.toggle_pin(item.id)
+                return True
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self.grid_entries:
+            if self.get_focus() is self.entry or self.get_focus() in [e[0] for e in self.grid_entries]:
+                self.launch_selected()
+                return True
+        if self.grid_entries and key in (Gdk.KEY_Down, Gdk.KEY_Up, Gdk.KEY_Left, Gdk.KEY_Right):
             focused = self.get_focus()
-            if focused is self.entry or focused in self.result_buttons:
-                index = self.result_buttons.index(focused) if focused in self.result_buttons else -1
-                if key == Gdk.KEY_Down:
-                    self.result_buttons[min(index + 1, len(self.result_buttons) - 1)].grab_focus()
-                elif index > 0:
-                    self.result_buttons[index - 1].grab_focus()
-                else:
-                    self.entry.grab_focus()
+            if focused is self.entry or focused in [e[0] for e in self.grid_entries]:
+                n = len(self.grid_entries)
+                idx = self.selected_index
+                if key == Gdk.KEY_Right:
+                    self.select_index(min(idx + 1, n - 1))
+                elif key == Gdk.KEY_Left:
+                    self.select_index(max(idx - 1, 0))
+                elif key == Gdk.KEY_Down:
+                    if focused is self.entry and idx == 0:
+                        self.grid_entries[0][0].grab_focus()
+                    elif idx + 2 < n:
+                        self.select_index(idx + 2)
+                elif key == Gdk.KEY_Up:
+                    if idx - 2 >= 0:
+                        self.select_index(idx - 2)
+                    else:
+                        self.entry.grab_focus()
                 return True
         return False
 
