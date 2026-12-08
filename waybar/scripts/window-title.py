@@ -27,7 +27,7 @@ except ImportError:  # Dmon Core not installed: keep the Void defaults
         h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
 
 
-MAX_LEN = 42
+MAX_LEN = 26
 FPS = 14
 SAVER_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
 SPINNER = set("◐◑◒◓◴◵◶◷✢✳✶✻✽·⋅∙●○◌◍◎⣾⣽⣻⢿⡿⣟⣯⣷⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|/-\\")
@@ -61,11 +61,17 @@ def clip(s):
 
 def emit(busy, rest, phase=0.0):
     if not rest and not busy:
-        out = {"text": "", "class": "empty", "tooltip": ""}
+        out = {
+            "text": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂚</span>",
+            "class": "empty",
+            "tooltip": "Notifications &amp; Active Window",
+        }
     else:
         text = html.escape(clip(rest))
         if busy:
             text = loader(phase) + "  " + text
+        else:
+            text = "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰖯 </span>" + text
         out = {"text": text, "class": "busy" if busy else "idle", "tooltip": html.escape(rest)}
     sys.stdout.write(json.dumps(out) + "\n")
     sys.stdout.flush()

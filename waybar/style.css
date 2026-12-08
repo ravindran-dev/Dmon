@@ -108,20 +108,38 @@ window#waybar {
   color: @warning;
 }
 
-/* ---- window title: quiet, optically centred ------------------------
- * margin-right pulls it left: the right cluster is far wider than the
- * left one, so the true bar centre reads as "crowding the volume pill". */
+/* ---- joined center pill (window info + date/time) ---------------- */
+#center {
+  background-color: @surface;
+  border: 1px solid alpha(@border, 0.8);
+  border-radius: 999px;
+  margin: 3px 0;
+  padding: 0 3px;
+  box-shadow: none;
+  transition: border-color 140ms ease;
+}
+#center:hover {
+  border-color: alpha(@accent, 0.60);
+}
+
 #custom-window {
-  background: transparent;
-  border-color: transparent;
+  background-color: transparent;
+  border: none;
+  border-right: 1px solid alpha(@border, 0.85);
+  border-radius: 999px 0 0 999px;
   color: @fg2;
-  padding: 0 14px;
-  margin-right: 56px;
+  padding: 0 12px;
+  margin: 2px 0 2px 1px;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 #custom-window:hover {
-  background: alpha(@overlay, 0.05);
+  background-color: alpha(@accent, 0.14);
   color: @fg;
+}
+
+#custom-window:active {
+  background-color: alpha(@accent, 0.24);
 }
 
 #custom-window.busy {
@@ -129,7 +147,7 @@ window#waybar {
 }
 
 #custom-window.empty {
-  color: transparent;
+  color: @fg3;
 }
 
 /* ---- media: waveform in grey -------------------------------------- */
@@ -171,7 +189,6 @@ window#waybar {
 #custom-gpu,
 #power-profiles-daemon,
 #battery,
-#clock,
 #custom-power {
   background-color: transparent;
   color: @fg;
@@ -182,7 +199,22 @@ window#waybar {
 }
 
 #clock {
+  background-color: transparent;
+  color: @fg;
   font-weight: 700;
+  border-radius: 0 999px 999px 0;
+  padding: 0 12px 0 11px;
+  margin: 2px 1px 2px 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+#clock:hover {
+  background-color: alpha(@accent, 0.14);
+  color: @accent;
+}
+
+#clock:active {
+  background-color: alpha(@accent, 0.24);
 }
 
 #power-profiles-daemon,
@@ -198,13 +230,11 @@ window#waybar {
 #memory:hover,
 #custom-gpu:hover,
 #power-profiles-daemon:hover,
-#clock:hover,
 #custom-power:hover {
   background-color: @elevated;
 }
 
 #custom-power:active,
-#clock:active,
 #pulseaudio:active,
 #network:active,
 #bluetooth:active,
@@ -319,7 +349,7 @@ menuitem:disabled {
 }
 
 #custom-ai-claude      { background-image: url("/home/ravi/.local/share/ai-usage/icons/claude.svg"); }
-#custom-ai-codex       { background-image: url("/home/ravi/.local/share/ai-usage/icons/codex.svg"); }
+#custom-ai-codex       { background-image: url("/home/ravi/.config/dmon/theme/codex.svg"); }
 #custom-ai-antigravity { background-image: url("/home/ravi/.local/share/ai-usage/icons/antigravity.png"); }
 
 #custom-ai-claude:hover,

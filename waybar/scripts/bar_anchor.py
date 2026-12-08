@@ -248,8 +248,6 @@ def _probe_battery():
 
 
 def _right_positions(screen_w, extent, button_key):
-    clock_txt = time.strftime("\U000F0954 %a %d %b  %H:%M")
-
     rx = (extent["x"] + extent["width"] if extent else screen_w - 10.0) - 1.0
 
     # Right-side groups have 2 px padding and a 1 px border on each side.
@@ -260,15 +258,11 @@ def _right_positions(screen_w, extent, button_key):
     rx -= 4.0 + group_edge  # right margin and inner edge of the session group
     power_w = max(16.0, _text_width("\U000F0425")) + control_inset
     power_cx = rx - power_w / 2.0
-    rx -= power_w
-
-    clock_w = _text_width(clock_txt, "Bold") + control_inset
-    clock_cx = rx - clock_w / 2.0
-    out = {"power": power_cx, "calendar": clock_cx}
+    out = {"power": power_cx}
     if button_key in out:
         return out
 
-    rx -= clock_w + group_edge + group_gap
+    rx -= power_w + group_edge + group_gap
 
     sys_w = (
         _text_width("\U000F0EE0 15%")

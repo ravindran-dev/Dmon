@@ -74,9 +74,9 @@ class CalendarPopup(Gtk.Window):
         self._root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._root.get_style_context().add_class("wifi-popup-panel")
         self._root.get_style_context().add_class("cal-panel")
-        self._root.set_halign(Gtk.Align.END)
+        self._root.set_halign(Gtk.Align.CENTER)
         self._root.set_valign(Gtk.Align.START)
-        self._root.set_margin_end(GAP)
+        self._root.set_margin_end(0)
         self.add(self._root)
 
         # header: ‹  November 2026  ›
@@ -124,7 +124,7 @@ class CalendarPopup(Gtk.Window):
         return b
 
     def show_animated(self):
-        animations.show_at_pointer(self, self._root, BAR_HEIGHT, GAP)
+        animations.show_centered(self, self._root, BAR_HEIGHT, below_bar=True)
 
     # ---- content ------------------------------------------------------
     def _render(self):

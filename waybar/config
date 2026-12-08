@@ -7,7 +7,7 @@
   "margin-left": 10,
   "margin-right": 10,
   "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage"],
-  "modules-center": ["custom/window"],
+  "modules-center": ["group/center"],
   "modules-right": ["tray", "group/connectivity", "group/system", "group/session"],
 
   // A native GTK image button, refreshed only when the hub opens or closes.
@@ -65,9 +65,14 @@
     "modules": ["cpu", "memory", "custom/gpu", "power-profiles-daemon", "battery"]
   },
 
+  "group/center": {
+    "orientation": "horizontal",
+    "modules": ["custom/window", "clock"]
+  },
+
   "group/session": {
     "orientation": "horizontal",
-    "modules": ["clock", "custom/power"]
+    "modules": ["custom/power"]
   },
 
   "sway/workspaces": {

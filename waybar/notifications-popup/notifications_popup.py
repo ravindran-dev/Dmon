@@ -66,6 +66,81 @@ def _is_dnd():
     return ok and "do-not-disturb" in out.splitlines()
 
 
+def _is_muted():
+    try:
+        res = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
+                             capture_output=True, text=True, timeout=1.5)
+        return res.returncode == 0 and "[MUTED]" in res.stdout
+    except Exception:
+        return False
+
+
+_APP_FAMILIES = (
+    ("browsers", "Web Browsers", (
+        "firefox", "librewolf", "zen", "waterfox", "chromium", "google-chrome",
+        "chrome", "brave", "vivaldi", "opera", "edge", "microsoft-edge", "epiphany",
+    )),
+    ("terminals", "Terminals & Agents", (
+        "kitty", "foot", "alacritty", "wezterm", "ghostty", "konsole",
+        "gnome-terminal", "tmux", "claude", "claude-code", "opencode", "codex",
+        "gemini", "aider", "antigravity",
+    )),
+    ("editors", "Code & Editors", (
+        "code", "code-oss", "vscode", "visual-studio-code", "vscodium",
+        "codium", "cursor", "zed", "neovim", "nvim", "pycharm", "idea",
+    )),
+    ("chat", "Messages & Mail", (
+        "discord", "vesktop", "webcord", "slack", "telegram", "signal",
+        "element", "riot", "teams", "microsoft-teams", "thunderbird",
+        "whatsapp", "outlook",
+    )),
+    ("media", "Media & Audio", (
+        "spotify", "vlc", "mpv", "rhythmbox", "clementine", "amberol",
+        "elisa", "pavucontrol", "easyeffects", "obs", "obs-studio",
+    )),
+    ("system", "System & Files", (
+        "thunar", "nautilus", "dolphin", "nemo", "pcmanfm", "dmon",
+        "networkmanager", "nm-applet", "blueman", "udiskie", "pacman", "yay",
+        "battery", "power", "screenshot", "volume", "brightness", "wifi",
+        "bluetooth", "ai usage",
+    )),
+)
+
+
+def _normalize_app_token(app, desk):
+    raw = (desk or app or "").strip().lower()
+    if raw.endswith(".desktop"):
+        raw = raw[:-8]
+    if "." in raw and raw.count(".") >= 2:
+        # Reverse-DNS desktop IDs like org.mozilla.firefox -> firefox
+        parts = [p for p in raw.split(".") if p and p not in ("org", "com", "net", "io", "app", "desktop")]
+        if parts:
+            raw = parts[-1]
+    for suffix in ("-nightly", "-beta", "-dev", " developer edition", " (pwa)", " desktop", " client"):
+        raw = raw.replace(suffix, "")
+    return raw.strip().replace(" ", "-")
+
+
+def _group_info(app, desk, summary):
+    """Return (group_key, family_title_or_None) grouping same and similar apps."""
+    tok = _normalize_app_token(app, desk)
+    app_l = (app or "").strip().lower()
+    sum_l = (summary or "").strip().lower()
+
+    # Generic notify-send / Notification senders: infer family from summary if possible
+    if tok in ("", "notification", "notify-send", "dunstify", "system"):
+        for fam_key, fam_title, keywords in _APP_FAMILIES:
+            if any(k.replace("-", " ") in sum_l or k in sum_l for k in keywords):
+                return f"family:{fam_key}", fam_title
+        return "family:system", "System & Alerts"
+
+    for fam_key, fam_title, keywords in _APP_FAMILIES:
+        if any(tok == k or tok.startswith(k + "-") or k in tok or k.replace("-", " ") in app_l for k in keywords):
+            return f"family:{fam_key}", fam_title
+
+    return f"app:{tok or app_l}", None
+
+
 def _mako_instance():
     """Changes when mako restarts (its notification ids start again at 1)."""
     for p in os.listdir("/proc"):
@@ -306,9 +381,23 @@ def main():
             self._win_box.get_style_context().add_class("win-section")
             self._root.pack_start(self._win_box, False, False, 0)
 
-            sep = Gtk.Separator()
-            sep.get_style_context().add_class("notif-sep")
-            self._root.pack_start(sep, False, False, 0)
+            # ---- JaKooLit Quick Action Buttons Grid --------------------------
+            self._quick_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self._quick_grid.set_homogeneous(True)
+            self._quick_grid.get_style_context().add_class("jak-buttons-grid")
+            self._dnd_quick_btn = _icon_btn("󰂛", "Do Not Disturb", self._toggle_dnd, "jak-quick-btn")
+            self._mute_quick_btn = _icon_btn("󰝟", "Mute Audio", self._toggle_mute, "jak-quick-btn")
+            quick_specs = (
+                _icon_btn("󰌾", "Lock Screen", lambda: self._launch_tool(["dmon", "lock"]), "jak-quick-btn"),
+                self._dnd_quick_btn,
+                self._mute_quick_btn,
+                _icon_btn("󰖩", "Wi-Fi", lambda: self._launch_popup("wifi"), "jak-quick-btn"),
+                _icon_btn("󰂯", "Bluetooth", lambda: self._launch_popup("bluetooth"), "jak-quick-btn"),
+                _icon_btn("󰐥", "Power Menu", lambda: self._launch_popup("power"), "jak-quick-btn", "danger"),
+            )
+            for qb in quick_specs:
+                self._quick_grid.pack_start(qb, True, True, 0)
+            self._root.pack_start(self._quick_grid, False, False, 0)
 
             # ---- Dynamic Island Media Controls -------------------------------
             self._media_island = DynamicIslandPlayer(
@@ -317,7 +406,7 @@ def main():
             self._media_island.set_margin_start(12)
             self._media_island.set_margin_end(12)
             self._media_island.set_margin_top(6)
-            self._media_island.set_margin_bottom(6)
+            self._media_island.set_margin_bottom(2)
             self._root.pack_start(self._media_island, False, False, 0)
 
             sep2 = Gtk.Separator()
@@ -328,23 +417,27 @@ def main():
             self._root.pack_start(sep2, False, False, 0)
 
             # ---- Notification Center -----------------------------------------
-            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             head.get_style_context().add_class("wifi-header")
+            head.get_style_context().add_class("jak-title-bar")
             title = _label("Notifications", "title")
             head.pack_start(title, False, False, 0)
-            self._count_lbl = _label("", "notif-count")
-            head.pack_start(self._count_lbl, True, True, 0)
+            self._count_lbl = _label("", "notif-count-pill")
+            head.pack_start(self._count_lbl, False, False, 0)
+            head.pack_start(Gtk.Box(), True, True, 0)
             self._expanded = set()
-            self._dnd_btn = _icon_btn("󰂛", "Toggle Do Not Disturb", self._toggle_dnd, "notif-icon-btn")
-            self._clear_btn = _icon_btn("󰎟", "Clear all notifications", self._clear_all, "notif-icon-btn")
+            self._clear_btn = Gtk.Button(label="Clear")
+            self._clear_btn.set_tooltip_text("Clear all notifications")
+            self._clear_btn.get_style_context().add_class("jak-clear-btn")
+            self._clear_btn.connect("clicked", lambda *_: self._clear_all())
             close_btn = _icon_btn("󰅖", "Close (Esc)", self.close_popup, "notif-icon-btn")
-            for w in (self._dnd_btn, self._clear_btn, close_btn):
-                head.pack_start(w, False, False, 0)
+            head.pack_start(self._clear_btn, False, False, 0)
+            head.pack_start(close_btn, False, False, 0)
             self._root.pack_start(head, False, False, 0)
 
             scroll = Gtk.ScrolledWindow()
             scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-            scroll.set_max_content_height(360)
+            scroll.set_max_content_height(380)
             scroll.set_propagate_natural_height(True)
             self._list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             self._list.get_style_context().add_class("notif-list")
@@ -404,12 +497,18 @@ def main():
             for c in self._list.get_children():
                 self._list.remove(c)
             dnd = _is_dnd()
-            ctx = self._dnd_btn.get_style_context()
+            ctx = self._dnd_quick_btn.get_style_context()
             (ctx.add_class if dnd else ctx.remove_class)("active")
-            self._dnd_btn.set_label("󰂛 DND" if dnd else "󰂚")
-            self._dnd_btn.set_tooltip_text(
+            self._dnd_quick_btn.set_label("󰂛" if dnd else "󰂚")
+            self._dnd_quick_btn.set_tooltip_text(
                 "Do Not Disturb: ON (click to turn off)" if dnd else "Do Not Disturb: OFF (click to turn on)"
             )
+
+            muted = _is_muted()
+            mctx = self._mute_quick_btn.get_style_context()
+            (mctx.add_class if muted else mctx.remove_class)("active")
+            self._mute_quick_btn.set_label("󰝟" if muted else "󰕾")
+            self._mute_quick_btn.set_tooltip_text("Audio Muted (click to unmute)" if muted else "Mute Audio")
 
             active = _mako_json("list")
             history = _mako_json("history")
@@ -429,7 +528,8 @@ def main():
             history = [i for i in history if _keep(i)]
 
             total = len(active) + min(len(history), 30)
-            self._count_lbl.set_text(str(total) if total else "")
+            self._count_lbl.set_text(str(total) if total else "0")
+            self._count_lbl.set_visible(bool(total))
             self._clear_btn.set_sensitive(bool(total))
             if not total:
                 empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -439,29 +539,76 @@ def main():
                 empty.pack_start(_label("New notifications will appear here", "notif-empty-sub", xalign=0.5), False, False, 0)
                 self._list.pack_start(empty, False, False, 0)
             else:
-                # group by originating application, newest group first;
-                # unread (still on screen) items lead each group
+                # Group same and similar applications together; newest group first,
+                # unread (active) notifications lead each stack.
                 groups = {}
                 order = []
                 for item, unread in [(i, True) for i in active] + [(i, False) for i in history[:30]]:
                     app = str(_field(item, "app_name", "app-name", default="Notification") or "Notification")
                     desk = str(_field(item, "desktop_entry", "desktop-entry", default="") or "")
-                    key = (desk or app).lower()
+                    summary = str(_field(item, "summary", default="") or "")
+                    key, fam_title = _group_info(app, desk, summary)
                     if key not in groups:
-                        groups[key] = {"app": app, "desk": desk,
-                                       "icon": str(_field(item, "app_icon", "app-icon", default="") or ""),
-                                       "items": []}
+                        groups[key] = {
+                            "app": app,
+                            "desk": desk,
+                            "icon": str(_field(item, "app_icon", "app-icon", default="") or ""),
+                            "family": fam_title,
+                            "apps": [],
+                            "items": [],
+                        }
                         order.append(key)
-                    groups[key]["items"].append((item, unread))
+                    if app not in groups[key]["apps"]:
+                        groups[key]["apps"].append(app)
+                    groups[key]["items"].append((item, unread, app, desk))
                 for key in order:
                     self._list.pack_start(self._make_group(key, groups[key]), False, False, 0)
             self._list.show_all()
 
+        @staticmethod
+        def _cluster_items(items):
+            """Collapse identical/similar repeat messages inside one app stack."""
+            clusters = []
+            by_sig = {}
+            for item, unread, app, desk in items:
+                summary = " ".join(str(_field(item, "summary", default="") or "").split())
+                body = " ".join(str(_field(item, "body", default="") or "").split())
+                sig = (summary.lower(), body.lower())
+                nid = _field(item, "id", default=None)
+                pair = (nid, not unread)
+                if sig in by_sig:
+                    entry = by_sig[sig]
+                    entry["ids"].append(pair)
+                    entry["unread"] = entry["unread"] or unread
+                else:
+                    entry = {
+                        "item": item,
+                        "unread": unread,
+                        "app": app,
+                        "desk": desk,
+                        "ids": [pair],
+                    }
+                    by_sig[sig] = entry
+                    clusters.append(entry)
+            return clusters
+
         def _make_group(self, key, g):
-            app, desk, items = g["app"], g["desk"], g["items"]
+            raw_items = g["items"]
+            clusters = self._cluster_items(raw_items)
+            multi_apps = len(g["apps"]) > 1
+            title_text = g["family"] if (multi_apps and g["family"]) else g["app"]
+            app, desk = g["app"], g["desk"]
+
+            is_stacked = len(clusters) > 1 or len(raw_items) > 1
+            expanded = key in self._expanded
+            has_unread = any(c["unread"] for c in clusters)
+
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            outer.get_style_context().add_class("notif-stack-wrap")
+
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             box.get_style_context().add_class("notif-group")
-            if any(u for _i, u in items):
+            if has_unread:
                 box.get_style_context().add_class("unread")
 
             head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -470,33 +617,54 @@ def main():
             if pix is not None:
                 head.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
             else:
-                head.pack_start(_label(app[:1].upper(), "notif-app-fallback", xalign=0.5), False, False, 0)
-            head.pack_start(_label(app, "notif-app"), False, False, 0)
-            if len(items) > 1:
-                head.pack_start(_label(str(len(items)), "notif-badge"), False, False, 0)
+                head.pack_start(_label(title_text[:1].upper(), "notif-app-fallback", xalign=0.5), False, False, 0)
+            head.pack_start(_label(title_text, "notif-app"), False, False, 0)
+            if is_stacked:
+                chevron = "▴" if expanded else "▾"
+                stack_btn = Gtk.Button(label=f"{len(raw_items)} {chevron}")
+                stack_btn.get_style_context().add_class("notif-badge-btn")
+                if has_unread:
+                    stack_btn.get_style_context().add_class("unread")
+                stack_btn.set_tooltip_text("Collapse stack" if expanded else f"Expand {len(raw_items)} notifications")
+                stack_btn.connect("clicked", lambda *_a, k=key: self._toggle_group(k))
+                head.pack_start(stack_btn, False, False, 0)
             head.pack_start(Gtk.Box(), True, True, 0)
-            ids = [(_field(i, "id", default=None), not u) for i, u in items]
-            head.pack_start(_icon_btn("󰅖", f"Clear {app}", lambda ids=ids: self._dismiss_many(ids),
-                                      "notif-dismiss"), False, False, 0)
+            ids = [(_field(i, "id", default=None), not u) for i, u, _a, _d in raw_items]
+            head.pack_start(_icon_btn("󰅖", f"Clear {title_text}", lambda ids=ids: self._dismiss_many(ids),
+                                      "notif-dismiss", "jak-close"), False, False, 0)
             box.pack_start(head, False, False, 0)
 
-            limit = len(items) if key in self._expanded else 3
-            for item, unread in items[:limit]:
-                box.pack_start(self._make_item(app, desk, item, unread), False, False, 0)
-            if len(items) > 3:
-                more = Gtk.Button(label=("Show less" if key in self._expanded else f"Show {len(items) - 3} more"))
-                more.get_style_context().add_class("notif-more")
-                more.set_halign(Gtk.Align.START)
-                more.connect("clicked", lambda *_a, k=key: self._toggle_group(k))
-                box.pack_start(more, False, False, 0)
-            return box
+            visible = clusters if (expanded or len(clusters) <= 1) else clusters[:1]
+            for c in visible:
+                src = c["app"] if (multi_apps and c["app"].lower() != title_text.lower()) else None
+                box.pack_start(
+                    self._make_item(c["app"], c["desk"], c["item"], c["unread"],
+                                    cluster_ids=c["ids"], source_app=src),
+                    False, False, 0,
+                )
 
-        def _make_item(self, app, desk, item, unread):
+            outer.pack_start(box, False, False, 0)
+            if len(clusters) > 1 and not expanded:
+                # Layered card-deck edges peeking beneath the top card
+                layers = ("notif-stack-layer-1", "notif-stack-layer-2") if len(clusters) >= 3 else ("notif-stack-layer-1",)
+                for layer_cls in layers:
+                    layer = Gtk.Box()
+                    layer.set_size_request(-1, 5)
+                    ctx_l = layer.get_style_context()
+                    ctx_l.add_class(layer_cls)
+                    if has_unread:
+                        ctx_l.add_class("unread")
+                    outer.pack_start(layer, False, False, 0)
+            return outer
+
+        def _make_item(self, app, desk, item, unread, *, cluster_ids=None, source_app=None):
             nid = _field(item, "id", default=None)
             summary = str(_field(item, "summary", default="") or "")
             body = str(_field(item, "body", default="") or "").strip()
             urgency = _field(item, "urgency", default="normal")
             critical = urgency in (2, "critical")
+            repeat_count = len(cluster_ids) if cluster_ids else 1
+            dismiss_ids = cluster_ids or [(nid, not unread)]
 
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
             ctx = row.get_style_context()
@@ -517,12 +685,23 @@ def main():
             open_btn.get_style_context().add_class("notif-open-btn")
             open_btn.set_tooltip_text(f"Go to {app}")
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            for text, cls, lines in ((summary, "notif-summary", 2), (body, "notif-body", 3)):
-                if text:
-                    lbl = _label(text, cls, wrap=True)
-                    lbl.set_lines(lines)                     # clamp; full text in tooltip
+            if summary or source_app or repeat_count > 1:
+                sum_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                if summary:
+                    lbl = _label(summary, "notif-summary", wrap=True)
+                    lbl.set_lines(2)
                     lbl.set_ellipsize(Pango.EllipsizeMode.END)
-                    col.pack_start(lbl, False, False, 0)
+                    sum_row.pack_start(lbl, True, True, 0)
+                if source_app:
+                    sum_row.pack_end(_label(source_app, "notif-src-pill"), False, False, 0)
+                if repeat_count > 1:
+                    sum_row.pack_end(_label(f"×{repeat_count}", "notif-repeat-pill"), False, False, 0)
+                col.pack_start(sum_row, False, False, 0)
+            if body:
+                lbl = _label(body, "notif-body", wrap=True)
+                lbl.set_lines(3)
+                lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                col.pack_start(lbl, False, False, 0)
             if len(summary) + len(body) > 120:
                 open_btn.set_tooltip_text(f"{summary}\n\n{body}".strip())
             open_btn.add(col)
@@ -547,12 +726,26 @@ def main():
                     inner.pack_start(bar, False, False, 0)
             row.pack_start(inner, True, True, 0)
 
-            if nid is not None:
-                x = _icon_btn("󰅖", "Clear", lambda i=nid, u=unread: self._dismiss_one(i, not u),
-                              "notif-dismiss", "item")
+            if any(i is not None for i, _h in dismiss_ids):
+                x = _icon_btn("󰅖", "Clear", lambda ids=dismiss_ids: self._dismiss_many(ids),
+                              "notif-dismiss", "item", "jak-close")
                 x.set_valign(Gtk.Align.START)
                 row.pack_start(x, False, False, 0)
             return row
+
+        def _toggle_mute(self):
+            subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
+                           capture_output=True, timeout=1.5)
+            self._reload()
+
+        def _launch_tool(self, cmd):
+            self.close_popup()
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def _launch_popup(self, name):
+            script = os.path.join(SCRIPTS, "popup.sh")
+            self.close_popup()
+            subprocess.Popen([script, name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         def _toggle_group(self, key):
             (self._expanded.discard if key in self._expanded else self._expanded.add)(key)
