@@ -29,12 +29,12 @@ from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
 import sys as _sys, os as _os
 _sys.path.insert(0, _os.path.expanduser("~/.local/share/dmon/lib"))
 try:
-    from dmon_theme import hex_ as _tok, rgb as _rgb
+    from dmon_theme import rgb as _rgb, tokens as _tokens
 except ImportError:  # Dmon Core not installed: keep the Void defaults
     _V = {"fg": "#F4F6F8", "fg2": "#A4ADB8", "fg3": "#747E8A", "accent": "#B8F53D", "bg1": "#101419", "surface": "#181D24", "faint": "#46505C"}
-    def _tok(n): return _V.get(n, "#F4F6F8")
+    _tokens = None
     def _rgb(n):
-        h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
+        h = _V.get(n, "#F4F6F8").lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
 
 
 TIMEOUT_MS = 1300
@@ -46,14 +46,10 @@ MARGIN_BOTTOM = 72
 ICONS = [(0, "\U000F057F"), (34, "\U000F0580"), (67, "\U000F057E")]   # 󰕿 󰖀 󰕾
 ICON_MUTED = "\U000F075F"                                              # 󰝟
 
-# Dmon tokens (~/.config/dmon/theme/tokens.json)
-BG = _rgb("bg1")
-RIM = (1, 1, 1, 0.09)
-TRACK = (1, 1, 1, 0.10)
-FILL = _rgb("accent")
-FILL_MUTED = _rgb("faint")
-TEXT = _rgb("fg")
-TEXT_MUTED = _rgb("fg3")
+def palette():
+    if _tokens is not None:
+        _tokens.cache_clear()
+    return {name: _rgb(name) for name in ("bg1", "fg", "fg3", "accent", "faint")}
 
 
 def ease_out(t):
@@ -88,6 +84,7 @@ class VolumeOSD(Gtk.Window):
         self.value = 0.0          # drawn (animated)
         self.target = 0.0
         self.muted = False
+        self.colors = palette()
         self.alpha = 0.0          # drawn opacity
         self.lift = 0.0           # slide-in offset (px)
         self._anim = None
@@ -100,6 +97,7 @@ class VolumeOSD(Gtk.Window):
 
     # ---- input ----------------------------------------------------------------
     def show_value(self, pct, muted):
+        self.colors = palette()
         self.target = float(max(0, min(100, pct)))
         self.muted = muted
         self._fading_out = False
@@ -170,16 +168,16 @@ class VolumeOSD(Gtk.Window):
             cr.fill()
 
         self._rounded(cr, x, y, w, h, r)
-        cr.set_source_rgba(*BG, 0.97 * a)
+        cr.set_source_rgba(*self.colors["bg1"], 0.97 * a)
         cr.fill_preserve()
-        cr.set_source_rgba(RIM[0], RIM[1], RIM[2], RIM[3] * a)
+        cr.set_source_rgba(*self.colors["fg"], 0.09 * a)
         cr.set_line_width(1)
         cr.stroke()
 
         # icon
         pct = self.target
         glyph = ICON_MUTED if self.muted or pct == 0 else [g for lo, g in ICONS if pct >= lo][-1]
-        tc = TEXT_MUTED if self.muted else TEXT
+        tc = self.colors["fg3" if self.muted else "fg"]
         cr.select_font_face("JetBrainsMono Nerd Font")
         cr.set_font_size(20)
         cr.set_source_rgba(*tc, a)
@@ -198,12 +196,12 @@ class VolumeOSD(Gtk.Window):
         tx, tw, th = x + 56, w - 56 - 64, 6
         ty = y + h / 2 - th / 2
         self._rounded(cr, tx, ty, tw, th, th / 2)
-        cr.set_source_rgba(TRACK[0], TRACK[1], TRACK[2], TRACK[3] * a)
+        cr.set_source_rgba(*self.colors["fg"], 0.10 * a)
         cr.fill()
         fw = tw * max(0.0, min(1.0, self.value / 100.0))
         if fw >= th:
             self._rounded(cr, tx, ty, fw, th, th / 2)
-            cr.set_source_rgba(*(FILL_MUTED if self.muted else FILL), a)
+            cr.set_source_rgba(*self.colors["faint" if self.muted else "accent"], a)
             cr.fill()
         return False
 

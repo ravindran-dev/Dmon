@@ -264,6 +264,14 @@ def _right_positions(screen_w, extent, button_key):
 
     rx -= power_w + group_edge + group_gap
 
+    if button_key == "gpu":
+        sx = rx - group_edge
+        bat_w = _text_width(_probe_battery()) + control_inset
+        ppd_w = 16.0 + control_inset
+        gpu_w = _text_width(_probe_gpu()) + control_inset
+        out["gpu"] = sx - bat_w - ppd_w - gpu_w / 2.0
+        return out
+
     sys_w = (
         _text_width("\U000F0EE0 15%")
         + _text_width(_probe_memory())
@@ -303,6 +311,7 @@ def resolve_button_key(script_path=None, anchor_key=None):
         "media_popup": "media",
         "power_popup": "power",
         "netspeed_popup": "wifi",
+        "gpu_popup": "gpu",
     }
     return mapping.get(name)
 

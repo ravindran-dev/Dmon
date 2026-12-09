@@ -5,12 +5,13 @@ Slides in from the right, shows the app with an animated left bar, a spinner and
 a sweeping progress line (all in the active Dmon theme), then turns into a tick
 and slides away as soon as the app's window appears.
 
-    launch-toast.py NAME [--icon ICON] [--match id1,id2] [--timeout SECONDS]
+    launch-toast.py NAME [--icon ICON] [--match id1,id2] [--pid PID] [--sub TEXT] [--done TEXT] [--delay SECONDS] [--timeout SECONDS]
 """
 import argparse
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 
@@ -21,7 +22,13 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
 
-sys.path.insert(0, os.path.expanduser("~/.local/share/dmon/lib"))
+_lib_candidates = [
+    os.path.join(os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "dmon", "lib"),
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "core", "lib")),
+]
+for _p in _lib_candidates:
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 try:
     from dmon_theme import gtk_import as _gtk_import
 except ImportError:
@@ -67,6 +74,73 @@ def alive(pid):
         return True
 
 
+def _is_descendant(pid, ancestor_pid):
+    """True if pid equals or descends from ancestor_pid according to /proc."""
+    if not pid or not ancestor_pid or pid <= 1 or ancestor_pid <= 1:
+        return False
+    seen = set()
+    cur = int(pid)
+    target = int(ancestor_pid)
+    while cur > 1 and cur not in seen:
+        if cur == target:
+            return True
+        seen.add(cur)
+        try:
+            stat = open(f"/proc/{cur}/stat").read()
+            cur = int(stat[stat.rindex(")") + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            return False
+    return False
+
+
+def _tree_windows():
+    """Return list of (id, node) for open Sway app containers."""
+    try:
+        out = subprocess.check_output(["swaymsg", "-t", "get_tree"], stderr=subprocess.DEVNULL, text=True, timeout=0.3)
+        tree = json.loads(out)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+    wins = []
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if node.get("type") in ("con", "floating_con") and node.get("id") is not None:
+            wins.append((node.get("id"), node))
+        stack.extend(node.get("nodes") or ())
+        stack.extend(node.get("floating_nodes") or ())
+    return wins
+
+
+def _focused_window_id():
+    """Return the currently focused Sway container id, or None."""
+    for wid, node in _tree_windows():
+        if node.get("focused"):
+            return wid
+    return None
+
+
+def matches_window(tokens, ev, initial_focus_id=None, target_pid=0):
+    """True when a Sway window event indicates the launched app has appeared."""
+    change = ev.get("change")
+    c = ev.get("container") or {}
+    if target_pid and change in ("new", "focus", "title") and _is_descendant(c.get("pid"), target_pid):
+        return True
+    if not tokens:
+        return change == "new"
+    if change not in ("new", "focus", "title"):
+        return False
+    if change == "focus" and initial_focus_id is not None and c.get("id") == initial_focus_id:
+        return False
+    wp = c.get("window_properties") or {}
+    ident = " ".join(filter(None, [
+        (c.get("app_id") or "").lower(),
+        (wp.get("class") or "").lower(),
+        (wp.get("instance") or "").lower(),
+        (c.get("name") or "").lower(),
+    ]))
+    return any(t in ident for t in tokens)
+
+
 class Toast(Gtk.Window):
     def __init__(self, args):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -77,7 +151,6 @@ class Toast(Gtk.Window):
         self.ready_at = 0.0
         self.leave_at = None
         self.slot = self.claim_slot()
-        self.right = -W - 40            # animated layer-shell margin
 
         self.set_app_paintable(True)
         screen = self.get_screen()
@@ -96,7 +169,7 @@ class Toast(Gtk.Window):
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
         GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
         GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, EDGE + self.slot * (H + GAP))
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, self.right)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, EDGE)
 
         card = Gtk.Box()
         card.get_style_context().add_class("launch-card")
@@ -122,7 +195,7 @@ class Toast(Gtk.Window):
         self.title.set_ellipsize(3)
         self.title.set_max_width_chars(20)
         self.title.get_style_context().add_class("launch-title")
-        self.sub = Gtk.Label(label="Opening", xalign=0)
+        self.sub = Gtk.Label(label=args.sub, xalign=0)
         self.sub.get_style_context().add_class("launch-sub")
         col.pack_start(self.title, False, False, 0)
         col.pack_start(self.sub, False, False, 0)
@@ -139,10 +212,39 @@ class Toast(Gtk.Window):
         self.prog.connect("draw", self.draw_prog)
         body.pack_start(self.prog, False, False, 0)
 
+        self.initial_focus_id = _focused_window_id() if (self.tokens or not args.pid) else None
+        self.before_ids = (
+            {int(x) for x in args.before_ids.split(",") if x.strip().isdigit()}
+            if args.before_ids is not None else None
+        )
+        self._fallback_timer = 0
+        self.shown = False
+        self.watch_pid_only = bool(args.pid and not self.tokens)
+        if args.instant:
+            GLib.timeout_add(220, lambda: (self.finish(), False)[1])
+        else:
+            if args.pid > 0:
+                GLib.timeout_add(80, self.poll_pid)
+            if not self.watch_pid_only:
+                self.watch_windows()
+                if self.before_ids is not None:
+                    GLib.idle_add(self.check_new_windows)
+                    GLib.timeout_add(300, self.check_new_windows)
+        GLib.timeout_add(int(args.timeout * 1000), self.timed_out)
+        if args.delay > 0:
+            GLib.timeout_add(int(args.delay * 1000), self.reveal_toast)
+        else:
+            self.reveal_toast()
+
+    def reveal_toast(self):
+        if self.state != "loading" or self.shown:
+            return False
+        self.shown = True
+        self.t0 = time.monotonic()
+        Gtk.Widget.set_opacity(self, 0.0)
         self.show_all()
         GLib.timeout_add(16, self.tick)
-        GLib.timeout_add(int(args.timeout * 1000), self.timed_out)
-        self.watch_windows()
+        return False
 
     # ---- stacking: each live toast takes the lowest free slot ----
     def claim_slot(self):
@@ -171,11 +273,19 @@ class Toast(Gtk.Window):
                 img.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(name, 36, 36))
             else:
                 theme = Gtk.IconTheme.get_default()
-                chosen = name if name and theme.has_icon(name) else "application-x-executable"
-                img.set_from_icon_name(chosen, Gtk.IconSize.DND)
+                if name and theme.has_icon(name):
+                    img.set_from_icon_name(name, Gtk.IconSize.DND)
+                elif name and not name.endswith("-symbolic") and theme.has_icon(name + "-symbolic"):
+                    img.set_from_icon_name(name + "-symbolic", Gtk.IconSize.DND)
+                elif name:
+                    gicon = Gio.Icon.new_for_string(name)
+                    img.set_from_gicon(gicon, Gtk.IconSize.DND)
+                else:
+                    img.set_from_icon_name("application-x-executable", Gtk.IconSize.DND)
                 img.set_pixel_size(36)
         except Exception:
             img.set_from_icon_name("application-x-executable", Gtk.IconSize.DND)
+            img.set_pixel_size(36)
         return img
 
     # ---- window events ----
@@ -189,6 +299,30 @@ class Toast(Gtk.Window):
         except GLib.Error:
             self.proc = None
 
+    def _schedule_new_fallback(self):
+        if self.state != "loading" or self._fallback_timer:
+            return
+
+        def fire():
+            self._fallback_timer = 0
+            if self.state == "loading":
+                self.finish()
+            return False
+
+        self._fallback_timer = GLib.timeout_add(600, fire)
+
+    def check_new_windows(self):
+        if self.state != "loading" or self.before_ids is None:
+            return False
+        for wid, node in _tree_windows():
+            if wid in self.before_ids:
+                continue
+            if matches_window(self.tokens, {"change": "new", "container": node}, self.initial_focus_id, self.args.pid):
+                self.finish()
+                return False
+            self._schedule_new_fallback()
+        return False
+
     def on_line(self, stream, res):
         try:
             line, _ = stream.read_line_finish_utf8(res)
@@ -198,26 +332,44 @@ class Toast(Gtk.Window):
             return
         try:
             ev = json.loads(line)
-            c = ev.get("container") or {}
-            ident = " ".join(filter(None, [
-                (c.get("app_id") or "").lower(),
-                ((c.get("window_properties") or {}).get("class") or "").lower()]))
-            hit = any(t in ident for t in self.tokens)
-            if ev.get("change") == "new" or (ev.get("change") == "focus" and hit):
+            if matches_window(self.tokens, ev, self.initial_focus_id, self.args.pid):
                 self.finish()
+            elif (
+                ev.get("change") == "new"
+                and self.before_ids is not None
+                and (ev.get("container") or {}).get("id") not in self.before_ids
+            ):
+                self._schedule_new_fallback()
         except (ValueError, AttributeError):
             pass
-        stream.read_line_async(GLib.PRIORITY_DEFAULT, None, self.on_line)
+        if self.state == "loading":
+            stream.read_line_async(GLib.PRIORITY_DEFAULT, None, self.on_line)
+
+    def poll_pid(self):
+        if self.state != "loading":
+            return False
+        if not alive(self.args.pid):
+            if self.watch_pid_only:
+                self.finish()
+                return False
+            return False
+        return True
 
     def finish(self):
         if self.state == "loading":
             self.state = "ready"
             self.ready_at = time.monotonic()
-            self.sub.set_text("Ready")
+            if not self.shown:
+                self.quit()
+                return
+            self.sub.set_text(self.args.done)
 
     def timed_out(self):
         if self.state == "loading":
             self.state = "ready"
+            if not self.shown:
+                self.quit()
+                return False
             self.ready_at = time.monotonic() - 0.4   # leave quietly, no tick fanfare
             self.timeout = True
         return False
@@ -228,19 +380,18 @@ class Toast(Gtk.Window):
         t = now - self.t0
         if self.state == "loading":
             dots = "." * (int(t * 2.5) % 4)
-            self.sub.set_text("Opening" + dots)
-        if self.state == "ready" and self.leave_at is None and now - self.ready_at > 0.8:
+            self.sub.set_text(self.args.sub + dots)
+        if self.state == "ready" and self.leave_at is None and now - self.ready_at > self.args.hold and t > 1.1:
             self.leave_at = now
             self.state = "leaving"
         if self.leave_at is None:
-            self.right = -W - 40 + (EDGE + W + 40) * ease_out(min(1, t / 0.38))
+            Gtk.Widget.set_opacity(self, ease_out(min(1, t / 0.22)))
         else:
             k = min(1, (now - self.leave_at) / 0.28)
-            self.right = EDGE - (W + 40 + EDGE) * ease_in(k)
+            Gtk.Widget.set_opacity(self, max(0.0, 1.0 - ease_in(k)))
             if k >= 1:
                 self.quit()
                 return False
-        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, int(self.right))
         for w in (self.bar, self.spin, self.prog):
             w.queue_draw()
         return True
@@ -253,7 +404,8 @@ class Toast(Gtk.Window):
                 pass
         if getattr(self, "proc", None):
             self.proc.force_exit()
-        Gtk.main_quit()
+        if Gtk.main_level() > 0:
+            Gtk.main_quit()
 
     # ---- drawing ----
     def draw_bar(self, w, c):
@@ -262,29 +414,30 @@ class Toast(Gtk.Window):
         h = w.get_allocated_height()
         t = time.monotonic() - self.t0
         c.save()
-        c.rectangle(0, 0, 6, h)
+        # Intersect the bar strip with the card's inner rounded shape (1px inset from border)
+        x0, y0, x1, y1, r = 1.0, 1.0, 6.0, float(h - 1), 11.0
+        c.rectangle(x0, y0, x1 - x0, y1 - y0)
         c.clip()
         c.new_path()
-        r = 12
-        c.arc(r, r, r, math.pi, 1.5 * math.pi)
-        c.arc(r + 40, r, r, 1.5 * math.pi, 2 * math.pi)
-        c.arc(r + 40, h - r, r, 0, 0.5 * math.pi)
-        c.arc(r, h - r, r, 0.5 * math.pi, math.pi)
+        c.arc(x0 + r, y0 + r, r, math.pi, 1.5 * math.pi)
+        c.arc(x0 + 40 - r, y0 + r, r, 1.5 * math.pi, 2 * math.pi)
+        c.arc(x0 + 40 - r, y1 - r, r, 0, 0.5 * math.pi)
+        c.arc(x0 + r, y1 - r, r, 0.5 * math.pi, math.pi)
         c.close_path()
+        c.clip()
         c.set_source_rgba(*acc, 0.38)
-        c.fill()
+        c.paint()
         # a bright segment travels up the bar while loading; the bar fills when ready
         if self.state == "loading":
             seg = h * 0.45
-            y = h - ((t * 0.9) % 1.35) * (h + seg) / 1.0 + 0
+            y = h - ((t * 0.9) % 1.35) * (h + seg) / 1.0
             g = cairo_gradient(c, y, y + seg, hi, acc)
-            c.rectangle(0, y, 6, seg)
+            c.rectangle(x0, y, x1 - x0, seg)
             c.set_source(g)
             c.fill()
         else:
-            c.rectangle(0, 0, 6, h)
             c.set_source_rgba(*acc, 1)
-            c.fill()
+            c.paint()
         c.restore()
         return False
 
@@ -307,15 +460,20 @@ class Toast(Gtk.Window):
             c.stroke()
         else:
             k = min(1, (time.monotonic() - self.ready_at) / 0.25)
-            c.set_source_rgba(*ok, 1)
+            ring = rgba(w, "warning", acc) if self.args.tone == "warn" else ok
+            c.set_source_rgba(*ring, 1)
             c.arc(cx, cy, r, 0, 2 * math.pi * ease_out(k))
             c.stroke()
             if getattr(self, "timeout", False):
                 return False
-            c.move_to(8, 14.5)
-            c.line_to(12.5, 19)
-            c.line_to(20.5, 9.5)
-            c.set_source_rgba(*ok, k)
+            if self.args.tone == "warn":
+                c.move_to(9.5, 14.0)
+                c.line_to(18.5, 14.0)
+            else:
+                c.move_to(8, 14.5)
+                c.line_to(12.5, 19)
+                c.line_to(20.5, 9.5)
+            c.set_source_rgba(*ring, k)
             c.stroke()
         return False
 
@@ -379,7 +537,15 @@ def main():
     ap.add_argument("name")
     ap.add_argument("--icon", default="")
     ap.add_argument("--match", default="")
-    ap.add_argument("--timeout", type=float, default=15.0)
+    ap.add_argument("--pid", type=int, default=0)
+    ap.add_argument("--sub", default="Opening")
+    ap.add_argument("--done", default="Ready")
+    ap.add_argument("--delay", type=float, default=0.0)
+    ap.add_argument("--hold", type=float, default=0.8)
+    ap.add_argument("--instant", action="store_true")
+    ap.add_argument("--tone", choices=("ok", "warn"), default="ok")
+    ap.add_argument("--before-ids", default=None)
+    ap.add_argument("--timeout", type=float, default=30.0)
     args = ap.parse_args()
     if not os.environ.get("WAYLAND_DISPLAY"):
         return 0

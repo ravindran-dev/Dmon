@@ -20,8 +20,9 @@ if [[ -f $W/config ]] && ! grep -q '"custom/gpu"' "$W/config"; then
   jq '(if ."group/system" then ."group/system".modules |= (index("cpu") as $i | if $i then .[:$i] + ["custom/gpu"] + .[$i:] else ["custom/gpu"] + . end)
        else ."modules-right" |= (index("cpu") as $i | if $i then .[:$i] + ["custom/gpu"] + .[$i:] else . + ["custom/gpu"] end) end)
       | ."custom/gpu" = {"exec": "$HOME/.config/sway/waybar/scripts/gpu-status.py", "return-type": "json",
-                         "interval": 3, "tooltip": true,
-                         "on-click": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py --toggle"}' \
+                         "interval": 3, "signal": 11, "tooltip": true,
+                         "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh gpu",
+                         "on-click-right": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py --toggle"}' \
      "$W/config.pre-nvidia" > "$W/config"
   echo "  waybar: custom/gpu added before cpu"
 fi

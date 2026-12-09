@@ -31,10 +31,11 @@ sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE.parent / "hub-popup"), st
 import bar_anchor
 from dmon_theme import tokens
 try:
-    from dmon_launch import announce
+    from dmon_launch import announce, announce_cmd, announce_uri
 except ImportError:
-    def announce(_app):
+    def announce(*_a, **_kw):
         pass
+    announce_cmd = announce_uri = announce
 from hub_icons import SYMBOLS, symbol
 from hub_model import Item, normalized, search
 import popup_motion
@@ -50,8 +51,13 @@ SYMBOLS.update({
     "dmon-prompt": "M5 6l6 6-6 6 M13 18h6",
     "dmon-clipboard": "M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2 "
                       "M9 3h6v3H9Z M9 11h6 M9 15h6",
-    "dmon-camera": "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z "
-                   "M12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z",
+    "dmon-camera": "M5.5 7.5 C7.2 7.5 7.7 7.1 8.3 5.9 C8.8 4.9 9.4 4.5 10.6 4.5 H13.4 "
+                   "C14.6 4.5 15.2 4.9 15.7 5.9 C16.3 7.1 16.8 7.5 18.5 7.5 "
+                   "C20.3 7.5 21.5 8.7 21.5 10.5 V16.5 C21.5 18.6 20.1 20 18 20 H6 "
+                   "C3.9 20 2.5 18.6 2.5 16.5 V10.5 C2.5 8.7 3.7 7.5 5.5 7.5 Z "
+                   "M5 5.4c.6-.3 1.3-.3 1.9 0 "
+                   "M12 17.75a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z "
+                   "M12 15.1a1.35 1.35 0 1 0 0-2.7 1.35 1.35 0 0 0 0 2.7Z M18 10.6h.01",
     "dmon-search": "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z M20 20l-4-4",
 })
 
@@ -380,13 +386,22 @@ class Launcher(Gtk.Window):
             return
         try:
             if item.id.startswith("@file:"):
+                announce_uri(item.id[6:], item.title)
                 Gio.AppInfo.launch_default_for_uri(Path(item.id[6:]).as_uri(), None)
             elif item.id in TOOLS:
+                tool_match = {
+                    "@settings": ("systemsettings", "preferences-system-symbolic"),
+                    "@control": ("dmon-command-hub", "preferences-desktop-symbolic"),
+                    "@studio": ("wallpaper", "applications-graphics-symbolic"),
+                    "@clip": ("wofi", "edit-paste-symbolic"),
+                }.get(item.id)
+                if tool_match:
+                    announce_cmd(item.title, icon=tool_match[1], match=tool_match[0])
                 # Without DO_NOT_REAP_CHILD GLib detaches the child, leaving no zombie.
                 GLib.spawn_async(TOOLS[item.id][3], flags=GLib.SpawnFlags.SEARCH_PATH)
             else:
-                self.apps[item.id].launch([], self.get_display().get_app_launch_context())
                 announce(self.apps[item.id])
+                self.apps[item.id].launch([], self.get_display().get_app_launch_context())
         except GLib.Error as error:
             GLib.spawn_async(["notify-send", "Dmon Launcher", f"{item.title}: {error.message}"],
                              flags=GLib.SpawnFlags.SEARCH_PATH)

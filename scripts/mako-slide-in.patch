@@ -1,0 +1,200 @@
+diff --git a/dbus/xdg.c b/dbus/xdg.c
+index 1f91431..037b75b 100644
+--- a/dbus/xdg.c
++++ b/dbus/xdg.c
+@@ -364,6 +364,8 @@ static int handle_notify(sd_bus_message *msg, void *data,
+ 		struct mako_notification *replace_notif = get_tagged_notification(state, notif->tag, app_name);
+ 		if (replace_notif) {
+ 			notif->id = replace_notif->id;
++			notif->slide_pending = replace_notif->slide_pending;
++			notif->slide_start_ms = replace_notif->slide_start_ms;
+ 			wl_list_insert(&replace_notif->link, &notif->link);
+ 			destroy_notification(replace_notif);
+ 			replaces_id = notif->id;
+@@ -379,6 +381,7 @@ static int handle_notify(sd_bus_message *msg, void *data,
+ 	if (replaces_id != notif->id) {
+ 		// Only insert notifications if they're actually new, to avoid creating
+ 		// duplicates in the list.
++		notif->slide_pending = true;
+ 		insert_notification(state, notif);
+ 	}
+ 
+diff --git a/include/notification.h b/include/notification.h
+index 48c96f7..09c6929 100644
+--- a/include/notification.h
++++ b/include/notification.h
+@@ -46,6 +46,8 @@ struct mako_notification {
+ 	int32_t progress;
+ 	struct mako_image_data *image_data;
+ 
++	bool slide_pending;
++	int64_t slide_start_ms;
+ 	struct mako_hotspot hotspot;
+ 	struct mako_timer *timer;
+ };
+diff --git a/include/render.h b/include/render.h
+index ca3b314..8d198d3 100644
+--- a/include/render.h
++++ b/include/render.h
+@@ -1,10 +1,12 @@
+ #ifndef MAKO_RENDER_H
+ #define MAKO_RENDER_H
+ 
++#include <stdbool.h>
++
+ struct mako_state;
+ struct mako_surface;
+ 
+-void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
++bool render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 	int *width, int *height);
+ 
+ #endif
+diff --git a/render.c b/render.c
+index 8fed6d8..a8f76f8 100644
+--- a/render.c
++++ b/render.c
+@@ -1,4 +1,5 @@
+ #include <stdlib.h>
++#include <time.h>
+ #include <cairo/cairo.h>
+ #include <pango/pangocairo.h>
+ 
+@@ -98,7 +99,7 @@ static void set_font_options(cairo_t *cairo, struct mako_surface *surface) {
+ 
+ static int render_notification(cairo_t *cairo, struct mako_state *state, struct mako_surface *surface,
+ 		struct mako_style *style, const char *text, struct mako_icon *icon, int offset_y, int scale,
+-		struct mako_hotspot *hotspot, int progress) {
++		struct mako_hotspot *hotspot, int progress, int slide_offset) {
+ 	int border_size = 2 * style->border_size;
+ 	int padding_height = style->padding.top + style->padding.bottom;
+ 	int padding_width = style->padding.left + style->padding.right;
+@@ -124,6 +125,8 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 		offset_x = (surface->width - notif_width) / 2;
+ 	}
+ 
++	offset_x += slide_offset;
++
+ 	// text_x is the offset of the text inside our draw operation
+ 	double text_x = style->padding.left;
+ 	if (icon != NULL && style->icon_location == MAKO_ICON_LOCATION_LEFT) {
+@@ -329,6 +332,9 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 		hotspot->x = offset_x;
+ 		hotspot->y = offset_y;
+ 		hotspot->width = notif_width;
++		if (slide_offset > 0 && notif_width > surface->width - offset_x) {
++			hotspot->width = offset_x < surface->width ? surface->width - offset_x : 0;
++		}
+ 		hotspot->height = notif_height;
+ 	}
+ 
+@@ -337,7 +343,7 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 	return notif_height;
+ }
+ 
+-void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
++bool render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 		int *rendered_width, int *rendered_height) {
+ 	struct mako_state *state = surface->state;
+ 	cairo_t *cairo = buffer->cairo;
+@@ -345,9 +351,15 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 	*rendered_width = *rendered_height = 0;
+ 
+ 	if (wl_list_empty(&state->notifications)) {
+-		return;
++		return false;
+ 	}
+ 
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	int64_t now_ms = now.tv_sec * INT64_C(1000) + now.tv_nsec / 1000000;
++	const int duration_ms = 240;
++	bool animating = false;
++
+ 	// Clear
+ 	cairo_save(cairo);
+ 	cairo_set_source_rgba(cairo, 0, 0, 0, 0);
+@@ -415,10 +427,29 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 			total_height += pending_bottom_margin;
+ 		}
+ 
++		int slide_offset = 0;
++		if (surface->configured &&
++				(surface->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT)) {
++			if (notif->slide_pending) {
++				notif->slide_pending = false;
++				notif->slide_start_ms = now_ms;
++			}
++			int64_t elapsed = now_ms - notif->slide_start_ms;
++			if (notif->slide_start_ms && elapsed < duration_ms) {
++				// Ease out as the card settles. The surface stays fixed so
++				// existing cards do not slide when another one arrives.
++				double remaining = 1.0 - (double)elapsed / duration_ms;
++				int width = style->width < surface->width ? style->width : surface->width;
++				int distance = width + style->margin.right;
++				slide_offset = (int)(distance * remaining * remaining * remaining + 0.5);
++				animating = true;
++			}
++		}
++
+ 		struct mako_icon *icon = (style->icons) ? notif->icon : NULL;
+ 		int notif_height = render_notification(
+ 			cairo, state, surface, style, text, icon, total_height, scale,
+-			&notif->hotspot, notif->progress);
++			&notif->hotspot, notif->progress, slide_offset);
+ 		free(text);
+ 
+ 		int notif_width =
+@@ -464,13 +495,13 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 			char *text = malloc(text_ln + 1);
+ 			if (text == NULL) {
+ 				fprintf(stderr, "allocation failed");
+-				return;
++				return false;
+ 			}
+ 
+ 			format_text(style->format, text, format_hidden_text, &data);
+ 
+ 			int hidden_height = render_notification(
+-				cairo, state, surface, style, text, NULL, total_height, scale, NULL, 0);
++				cairo, state, surface, style, text, NULL, total_height, scale, NULL, 0, 0);
+ 			free(text);
+ 
+ 			total_height += hidden_height;
+@@ -481,4 +512,5 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 
+ 	*rendered_width = max_width;
+ 	*rendered_height = total_height;
++	return animating;
+ }
+diff --git a/wayland.c b/wayland.c
+index 6dd9185..f019241 100644
+--- a/wayland.c
++++ b/wayland.c
+@@ -559,7 +559,7 @@ static struct wl_region *get_input_region(struct mako_surface *surface) {
+ 	struct mako_notification *notif;
+ 	wl_list_for_each(notif, &surface->state->notifications, link) {
+ 		struct mako_hotspot *hotspot = &notif->hotspot;
+-		if (notif->surface == surface) {
++		if (notif->surface == surface && hotspot->width > 0 && hotspot->height > 0) {
+ 			wl_region_add(region, hotspot->x, hotspot->y,
+ 				hotspot->width, hotspot->height);
+ 		}
+@@ -610,7 +610,7 @@ static void send_frame(struct mako_surface *surface) {
+ 
+ 	struct mako_output *output = get_configured_output(surface);
+ 	int width = 0, height = 0;
+-	render(surface, surface->current_buffer, scale, &width, &height);
++	bool animating = render(surface, surface->current_buffer, scale, &width, &height);
+ 
+ 	// There are two cases where we want to tear down the surface: zero
+ 	// notifications (height = 0) or moving between outputs.
+@@ -714,7 +714,7 @@ static void send_frame(struct mako_surface *surface) {
+ 	// Schedule a frame in case the state becomes dirty again
+ 	schedule_frame_and_commit(surface);
+ 
+-	surface->dirty = false;
++	surface->dirty = animating;
+ }
+ 
+ static void frame_handle_done(void *data, struct wl_callback *callback,

@@ -264,6 +264,54 @@ class Cli(unittest.TestCase):
 
         self.assertEqual(e.run("config", "set", "lock.autolock", "maybe", check=False).returncode, 2)
 
+    def test_reload_components_skips_usr2_after_sway_reload(self):
+        mod = runpy.run_path(str(CLI))
+        calls = []
+
+        def fake_run(cmd, **_kw):
+            calls.append(cmd)
+            return Mock(returncode=0, stdout="", stderr="")
+
+        with patch.dict(mod["reload_components"].__globals__,
+                        sway_running=lambda: True, run=fake_run, have=lambda _c: False,
+                        restart_popups=lambda: "restarted"):
+            res = mod["reload_components"](quiet=True)
+
+        self.assertEqual(res["sway"], "reloaded")
+        self.assertEqual(res["waybar"], "restarted")
+        self.assertNotIn(["pkill", "-USR2", "-x", "waybar"], calls)
+
+        calls.clear()
+        with patch.dict(mod["reload_components"].__globals__,
+                        sway_running=lambda: False, run=fake_run, have=lambda _c: False,
+                        restart_popups=lambda: "restarted"):
+            res = mod["reload_components"](quiet=True)
+
+        self.assertEqual(res["waybar"], "reloaded")
+        self.assertIn(["pkill", "-USR2", "-x", "waybar"], calls)
+
+    def test_reload_syncs_apps_for_light_theme_and_sway_respects_tokens(self):
+        mod = runpy.run_path(str(CLI))
+        seen = []
+        args = Mock(json=True)
+        with patch.dict(
+            mod["cmd_reload"].__globals__,
+            load_config=lambda: {"appearance": {"theme": "frost", "motion": "full"}},
+            validate_config=lambda _c: [],
+            load_theme=lambda _n: {"id": "frost", "mode": "light"},
+            render_theme=lambda _n: [],
+            reload_components=lambda quiet=False: {"sway": "reloaded"},
+            match_cli_schemes=lambda mode, quiet=False: seen.append(("cli", mode, quiet)),
+            match_apps=lambda mode, quiet=False: seen.append(("apps", mode, quiet)),
+            emit_json=lambda _r: None,
+        ):
+            self.assertEqual(mod["cmd_reload"](args), 0)
+        self.assertEqual(seen, [("cli", "light", True), ("apps", "light", True)])
+
+        sway_cfg = (REPO / "sway/config").read_text()
+        self.assertNotIn("exec_always gsettings set org.gnome.desktop.interface color-scheme prefer-dark\n", sway_cfg)
+        self.assertIn("prefer-$mode", sway_cfg)
+
 
 class PopupPlacement(unittest.TestCase):
     def test_popup_handoff_closes_old_window_before_publishing_new_pid(self):

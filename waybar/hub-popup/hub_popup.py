@@ -13,6 +13,7 @@ import re
 import shutil
 import signal
 import sys
+import tomllib
 
 import cairo
 import gi
@@ -39,10 +40,11 @@ import bar_anchor
 import dmon_account
 from dmon_theme import VOID, tokens
 try:
-    from dmon_launch import announce
+    from dmon_launch import announce, announce_action, announce_cmd, announce_uri
 except ImportError:
-    def announce(_app):
+    def announce(*_a, **_kw):
         pass
+    announce_action = announce_cmd = announce_uri = announce
 import hub_dashboard as dash
 from hub_model import Item, Preferences, load_json, normalized, search
 from hub_icons import SYMBOLS, symbol
@@ -94,6 +96,7 @@ INTERNAL = (
     Item("@pins", "Edit pinned apps", "Add, remove or reorder apps", "view-grid-symbolic", "lime", "favorites recent"),
     Item("@monitor", "System monitor", "Open btop", "utilities-system-monitor-symbolic", "mint", "cpu ram memory"),
     Item("@autolock", "Toggle auto-lock", "Enable or disable automatic screen lock", "changes-prevent-symbolic", "lime", "idle screen lock"),
+    Item("@screenshot-sound", "Screenshot sound", "Toggle camera shutter sound", "camera-photo-symbolic", "blue", "capture photo click shutter audio"),
 )
 
 
@@ -296,10 +299,12 @@ def stylesheet(window):
         definitions += "@define-color hub_bg #13171C;\n@define-color hub_border #303740;\n"
     else:
         definitions += "@define-color hub_bg mix(@bg1,@surface,0.35);\n@define-color hub_border mix(@border,@faint,0.18);\n"
-    provider = Gtk.CssProvider()
+    provider = getattr(window, "theme_provider", None)
+    if provider is None:
+        provider = window.theme_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(window.get_screen(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     css = (HERE / "styles.css").read_text().removeprefix('@import url("dmon-colors.css");\n')
     provider.load_from_data((definitions + css).encode())
-    Gtk.StyleContext.add_provider_for_screen(window.get_screen(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
 def configure_layer(window, namespace, keyboard):
@@ -357,6 +362,7 @@ class Hub(Gtk.Window):
         self.grid_entries = []
         self.selected_index = 0
         self.pending = False
+        self._sound_guard = False
         self.dismiss_windows = []
         self.bg_surface = None
         self.panel_w, self.panel_h = PANEL
@@ -586,7 +592,8 @@ class Hub(Gtk.Window):
         row = box(spacing=8)
         cancel = button("Cancel", label("Cancel"), self.show_account)
         accept = button("Disconnect", label("Disconnect"),
-                        lambda: self.run_checked([DMON, "account", "disconnect"]), "danger")
+                        lambda: self.run_checked([DMON, "account", "disconnect"],
+                                                 toast=("Google account", "dmon-clock", "Disconnecting")), "danger")
         row.pack_end(accept, False, False, 0)
         row.pack_end(cancel, False, False, 0)
         self.add_content(row)
@@ -598,11 +605,13 @@ class Hub(Gtk.Window):
             self.error("Run 'dmon account connect' in a terminal.")
             return
         self.run_external([terminal, "--title", "Dmon account", "-e", "sh", "-c",
-                           '"$0" account connect; printf "\\nPress Enter to close. "; read _', DMON])
+                           '"$0" account connect; printf "\\nPress Enter to close. "; read _', DMON],
+                          toast=("Google account", "dmon-clock", f"Dmon account,{terminal}"))
 
     def open_link(self, link):
         if not link.startswith("https://"):
             return
+        announce_uri(link)
         try:
             Gio.AppInfo.launch_default_for_uri(link, None)
         except GLib.Error as exc:
@@ -1030,6 +1039,7 @@ class Hub(Gtk.Window):
         self.populate_grid(items)
 
     def open_path(self, path):
+        announce_uri(str(path), Path(path).name)
         try:
             Gio.AppInfo.launch_default_for_uri(Path(path).as_uri(), None)
         except GLib.Error as exc:
@@ -1037,9 +1047,62 @@ class Hub(Gtk.Window):
             return
         self.destroy()
 
+    def screenshot_sound_enabled(self):
+        cfg = CONFIG / "dmon/config.toml"
+        try:
+            data = tomllib.loads(cfg.read_text()) if cfg.is_file() else {}
+            return data.get("sound", {}).get("screenshot", True) is not False
+        except (OSError, tomllib.TOMLDecodeError):
+            return True
+
+    def _revert_sound_switch(self, switch, state, message):
+        self._sound_guard = True
+        try:
+            switch.set_active(state)
+        finally:
+            self._sound_guard = False
+        self.error(message)
+
+    def set_screenshot_sound(self, switch, enabled):
+        if self._sound_guard:
+            return False
+        try:
+            proc = Gio.Subprocess.new(
+                [DMON, "config", "set", "sound.screenshot", "true" if enabled else "false"],
+                Gio.SubprocessFlags.STDERR_PIPE | Gio.SubprocessFlags.STDOUT_SILENCE,
+            )
+        except GLib.Error as exc:
+            self.error(str(exc))
+            return True
+
+        def completed(process, result):
+            try:
+                _, _, err = process.communicate_utf8_finish(result)
+                if not process.get_successful():
+                    self._revert_sound_switch(
+                        switch, not enabled, err.strip() if err and err.strip() else "Could not update sound setting."
+                    )
+            except GLib.Error as exc:
+                self._revert_sound_switch(switch, not enabled, str(exc))
+
+        proc.communicate_utf8_async(None, None, completed)
+        return False
+
     def show_preferences(self):
         self.reset_page("preferences")
         self.populate_grid((*QUICK, *INTERNAL))
+        card = self.card("Sound & Capture", "camera-photo-symbolic")
+        row = box(spacing=10)
+        titles = box(True, 2)
+        titles.pack_start(label("Screenshot sound"), False, False, 0)
+        titles.pack_start(label("Play camera shutter click on screenshot", "secondary"), False, False, 0)
+        row.pack_start(titles, True, True, 0)
+        toggle = Gtk.Switch(active=self.screenshot_sound_enabled(), valign=Gtk.Align.CENTER)
+        toggle.get_accessible().set_name("Screenshot sound")
+        toggle.connect("state-set", self.set_screenshot_sound)
+        row.pack_end(toggle, False, False, 0)
+        card.pack_start(row, False, False, 0)
+        self.add_content(card)
         self.entry.grab_focus()
 
     def show_power(self):
@@ -1094,6 +1157,11 @@ class Hub(Gtk.Window):
             self.add_content(self.row_content(Item("", title, value, "dialog-information-symbolic")))
         back.grab_focus()
 
+    def refresh_theme(self):
+        tokens.cache_clear()
+        stylesheet(self)
+        self.show_themes()
+
     def show_themes(self):
         self.reset_page("themes")
         back = self.page_header("Themes")
@@ -1106,7 +1174,10 @@ class Hub(Gtk.Window):
             self.add_content(self.row(Item("", str(theme.get("name", theme_id)), details,
                                    "object-select-symbolic" if selection else "applications-graphics-symbolic",
                                    "lime" if selection else "violet"),
-                              callback=lambda selected=theme_id: self.run_checked([DMON, "theme", "set", selected])))
+                              callback=lambda selected=theme_id: self.run_checked(
+                                  [DMON, "theme", "set", selected],
+                                  applied=self.refresh_theme,
+                                  toast=("Applying theme", "applications-graphics-symbolic", "Applying"))))
         back.grab_focus()
 
     def show_pins(self, selected=None):
@@ -1263,9 +1334,9 @@ class Hub(Gtk.Window):
             self.run_checked(["swaymsg", "workspace", json.dumps(key[4:])])
             return
         if key in self.apps:
+            announce(self.apps[key])
             try:
                 self.apps[key].launch([], self.get_display().get_app_launch_context())
-                announce(self.apps[key])
             except GLib.Error as exc:
                 self.error(str(exc))
                 return
@@ -1285,15 +1356,23 @@ class Hub(Gtk.Window):
             self.confirm(item)
             return
         if key == "@wallpaper":
-            self.run_external([DMON, "wallpaper", "pick"])
+            self.run_external([DMON, "wallpaper", "pick"],
+                              toast=("Dmon Studio", "applications-graphics-symbolic", "wallpaper"))
         elif key == "@shortcuts":
-            self.run_external([str(CONFIG / "sway/show_keybindings.sh")])
+            self.run_external([str(CONFIG / "sway/show_keybindings.sh")],
+                              toast=("Keybindings", "input-keyboard-symbolic", "wofi"))
         elif key == "@autolock":
-            self.run_checked([DMON, "autolock", "toggle"])
+            self.run_checked([DMON, "autolock", "toggle"],
+                             toast=("Auto-lock", "changes-prevent-symbolic", "Updating"))
+        elif key == "@screenshot-sound":
+            value = "false" if self.screenshot_sound_enabled() else "true"
+            self.run_checked([DMON, "config", "set", "sound.screenshot", value],
+                             toast=("Screenshot sound", "camera-photo-symbolic", "Saving"))
         elif key == "@monitor":
             terminal = next((app for app in ("kitty", "foot") if shutil.which(app)), None)
             if terminal and shutil.which("btop"):
-                self.run_external([terminal, "--title", "btop", "-e", "btop"])
+                self.run_external([terminal, "--title", "btop", "-e", "btop"],
+                                  toast=("System monitor", "utilities-system-monitor-symbolic", f"btop,{terminal}"))
             else:
                 self.error("System monitor needs btop and a supported terminal.")
         else:
@@ -1320,7 +1399,9 @@ class Hub(Gtk.Window):
         if command:
             self.run_checked(command)
 
-    def run_external(self, argv):
+    def run_external(self, argv, toast=None):
+        if toast:
+            announce_cmd(toast[0], icon=toast[1], match=toast[2])
         try:
             Gio.Subprocess.new(argv, Gio.SubprocessFlags.NONE)
         except GLib.Error as exc:
@@ -1328,7 +1409,7 @@ class Hub(Gtk.Window):
         else:
             self.destroy()
 
-    def run_checked(self, argv):
+    def run_checked(self, argv, applied=None, toast=None):
         if self.pending:
             return
         try:
@@ -1337,13 +1418,20 @@ class Hub(Gtk.Window):
             self.error(str(exc))
             return
         self.pending = True
+        if toast:
+            ident = proc.get_identifier() or ""
+            if ident.isdigit():
+                announce_action(toast[0], icon=toast[1], pid=int(ident), sub=toast[2], done="Done", delay=0.12)
 
         def completed(process, result):
             self.pending = False
             try:
                 _, _, err = process.communicate_utf8_finish(result)
                 if process.get_successful():
-                    self.destroy()
+                    if applied is None:
+                        self.destroy()
+                    else:
+                        applied()
                 else:
                     self.error(err.strip() if err and err.strip() else "The system declined this action.")
             except GLib.Error as exc:

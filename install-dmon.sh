@@ -130,7 +130,7 @@ else
   rm -f "$CFG/sway/swayfx.conf"
   note "vanilla sway: swayfx.conf withheld - rerun this script after installing swayfx"
 fi
-for s in idle.sh lock.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
+for s in idle.sh lock.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py device-monitor.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
          volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
@@ -147,7 +147,7 @@ put "$REPO/waybar/network-popup.css"         "$W/network-popup.css"
 put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup; do
+for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup; do
   for f in "$REPO/waybar/$d"/*.py "$REPO/waybar/$d"/styles.css; do
     [[ -f $f ]] || continue
     put "$f" "$W/$d/$(basename "$f")"
@@ -260,10 +260,12 @@ mkdir -p "$DATA/branding" "$DATA/assets" "$DATA/boot/plymouth" "$DATA/cli" "$DAT
 cp -r "$REPO/branding/themes" "$REPO/branding/templates" "$DATA/branding/"
 cp "$REPO/branding/logo.py" "$DATA/branding/"
 cp -r "$REPO/assets/brand" "$DATA/assets/"
+[[ -d $REPO/assets/sounds ]] && cp -r "$REPO/assets/sounds" "$DATA/assets/"
 cp -r "$REPO/cli/completions" "$DATA/cli/"
 cp "$REPO/boot/install-boot-splash.sh" "$DATA/boot/"
 cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
 put "$REPO/core/lib/dmon_theme.py" "$DATA/lib/dmon_theme.py"
+put "$REPO/core/lib/dmon_app_theme.py" "$DATA/lib/dmon_app_theme.py"
 put "$REPO/core/lib/dmon_account.py" "$DATA/lib/dmon_account.py"
 put "$REPO/core/lib/dmon_cursor.py" "$DATA/lib/dmon_cursor.py"
 put "$REPO/core/lib/dmon_launch.py" "$DATA/lib/dmon_launch.py"
@@ -337,7 +339,7 @@ for p in $(pgrep -f -- "_popup.py --serve" || true); do
   [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null || true
 done
 if [[ -n ${SWAYSOCK:-} ]]; then
-  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher; do
+  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher gpu; do
     (setsid python3 "$W/$p-popup/${p}_popup.py" --serve >/dev/null 2>&1 &)
   done
   [[ -x $HOME/.local/bin/ai-usage-popup ]] && (setsid "$HOME/.local/bin/ai-usage-popup" --serve >/dev/null 2>&1 &)
@@ -359,7 +361,11 @@ if [[ -n ${SWAYSOCK:-} ]] && swaymsg -t get_version >/dev/null 2>&1; then
   fi
   if command -v mako >/dev/null; then
     pkill -x swaync 2>/dev/null || true
-    pgrep -x mako >/dev/null && makoctl reload || (setsid mako >/dev/null 2>&1 &)
+    notify_daemon=mako
+    if [[ -x $HOME/.local/libexec/dmon/mako ]]; then
+      notify_daemon=$HOME/.local/libexec/dmon/mako
+    fi
+    pgrep -x mako >/dev/null && makoctl reload || (setsid "$notify_daemon" >/dev/null 2>&1 &)
     say "mako active"
   fi
 else

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import fcntl
 import json
 import os
 import re
@@ -50,11 +51,17 @@ def _data_dir() -> Path:
 DATA = _data_dir()
 THEMES = DATA / "branding" / "themes"
 TEMPLATES = DATA / "branding" / "templates"
+runtime_lib = Path(__file__).resolve().parent.parent / "core/lib"
+if not runtime_lib.is_dir():
+    runtime_lib = XDG_DATA / "dmon/lib"
+sys.path.insert(0, str(runtime_lib))
+import dmon_app_theme
 
 DEFAULTS = {
     "appearance": {"theme": "void", "motion": "full"},
     "panel": {"logo": True},
     "lock": {"autolock": True},
+    "sound": {"screenshot": True},
 }
 MOTION_MS = {"full": 220, "reduced": 0, "off": 0}
 
@@ -145,6 +152,8 @@ def validate_config(cfg: dict) -> list[str]:
         errs.append("panel.logo must be true or false")
     if not isinstance(cfg["lock"].get("autolock"), bool):
         errs.append("lock.autolock must be true or false")
+    if not isinstance(cfg["sound"].get("screenshot"), bool):
+        errs.append("sound.screenshot must be true or false")
     return errs
 
 
@@ -307,8 +316,8 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
     if dry:
         info(f"would write {THEME_OUT / 'tokens.json'}")
     else:
-        THEME_OUT.mkdir(parents=True, exist_ok=True)
-        (THEME_OUT / "tokens.json").write_text(json.dumps(tokens, indent=2) + "\n")
+        dmon_app_theme.render(XDG_CONFIG, tokens, write_rendered)
+        write_rendered(THEME_OUT / "tokens.json", json.dumps(tokens, indent=2) + "\n")
         link_gtk_colors()
     return written
 
@@ -358,12 +367,14 @@ def firefox_profiles() -> list[Path]:
 def render_firefox(theme: dict, extra: dict) -> int:
     """Dmon styling for Firefox itself (toolbar, tabs, URL bar, menus, about: pages
     and the built-in new tab) as userChrome.css / userContent.css in every profile."""
-    n = 0
-    for prof in firefox_profiles():
-        for tmpl, name in (("firefox-userChrome.css", "userChrome.css"), ("firefox-userContent.css", "userContent.css")):
-            write_rendered(prof / "chrome" / name, render((TEMPLATES / tmpl).read_text(), theme, extra))
-        n += 1
-    return n
+    profiles = firefox_profiles()
+    if not profiles:
+        return 0
+    for tmpl, name in (("firefox-userChrome.css", "userChrome.css"), ("firefox-userContent.css", "userContent.css")):
+        themed = render((TEMPLATES / tmpl).read_text(), theme, extra)
+        for prof in profiles:
+            write_rendered(prof / "chrome" / name, themed)
+    return len(profiles)
 
 
 def gtk_style_dirs() -> list[Path]:
@@ -408,20 +419,25 @@ def reload_components(quiet: bool = False) -> dict:
             res["sway"] = "reloaded" if run(["swaymsg", "reload"]).returncode == 0 else "reload failed"
     else:
         res["sway"] = "not running"
-    res["waybar"] = "reloaded" if run(["pkill", "-USR2", "-x", "waybar"]).returncode == 0 else "not running"
+    # sway's exec_always restarts waybar on reload; sending SIGUSR2 right after
+    # can hit the new process before its signal handler is ready and kill it.
+    if res.get("sway") == "reloaded":
+        res["waybar"] = "restarted"
+    else:
+        res["waybar"] = "reloaded" if run(["pkill", "-USR2", "-x", "waybar"]).returncode == 0 else "not running"
     if have("makoctl"):
         res["mako"] = "reloaded" if run(["makoctl", "reload"]).returncode == 0 else "not running"
     res["kitty"] = "reloaded" if run(["pkill", "-USR1", "-x", "kitty"]).returncode == 0 else "not running"
     res["popups"] = restart_popups()
+    res["cursor"] = apply_cursor()
     if not quiet:
         for k, v in res.items():
             (ok if v in ("reloaded", "restarted") else info)(f"{k}: {v}")
     return res
 
-    res["cursor"] = apply_cursor()
 
 POPUPS = ["wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper",
-          "notifications", "media", "power", "launcher"]
+          "notifications", "media", "power", "launcher", "gpu"]
 
 
 def restart_popups() -> str:
@@ -510,18 +526,44 @@ def cmd_theme(a) -> int:
             head(f"dry run: theme → {t['name']}")
             render_theme(t["id"], dry=True)
             return 0
-        cfg["appearance"]["theme"] = t["id"]
-        save_config(cfg)
-        files = render_theme(t["id"])
-        head(f"theme → {t['name']}")
-        ok(f"rendered {len(files)} files + tokens.json")
-        if not a.no_reload:
-            reload_components()
-            retint_wallpaper()
-            match_cli_schemes(t["mode"])
-            match_apps(t["mode"])
+        CONF_DIR.mkdir(parents=True, exist_ok=True)
+        with (CONF_DIR / "theme.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            cfg = load_config()
+            files = render_theme(t["id"])
+            cfg["appearance"]["theme"] = t["id"]
+            save_config(cfg)
+            head(f"theme → {t['name']}")
+            ok(f"rendered {len(files)} files + tokens.json")
+            if not a.no_reload:
+                apply_theme_live(t)
+                retint_wallpaper()
+                match_cli_schemes(t["mode"])
+                match_apps(t["mode"])
         return 0
     fail(f"unknown theme action {a.action!r}", 2)
+
+
+def apply_theme_live(theme: dict) -> None:
+    if not sway_running():
+        return
+    # Apply theme directives through IPC so theme switches do not run exec_always.
+    paths = [XDG_CONFIG / "sway/dmon-theme.conf"]
+    if is_swayfx():
+        paths.append(XDG_CONFIG / "sway/dmon-theme-fx.conf")
+    commands = [line.strip() for path in paths for line in path.read_text().splitlines()
+                if line.strip() and not line.lstrip().startswith("#")]
+    result = run(["swaymsg", "; ".join(commands)])
+    if result.returncode != 0:
+        warn("sway: some theme directives could not be applied")
+    uid = str(os.getuid())
+    for command in (["makoctl", "reload"], ["pkill", "-u", uid, "-USR1", "-x", "kitty"],
+                    ["pkill", "-u", uid, "-USR2", "-x", "btop"]):
+        if have(command[0]):
+            run(command)
+    apply_cursor()
+    if have("pgrep"):
+        dmon_app_theme.update_foot(ansi_palette(theme["colors"], theme["mode"]), theme["colors"])
 
 
 def retint_wallpaper() -> None:
@@ -535,20 +577,24 @@ def retint_wallpaper() -> None:
             warn("wallpaper: could not be redrawn")
 
 
-def match_cli_schemes(mode: str) -> None:
+def match_cli_schemes(mode: str, quiet: bool = False) -> None:
     """Antigravity CLI paints its own backgrounds: flip its scheme with the theme,
     keeping the family the user chose ("solarized dark" <-> "solarized light")."""
     conf = HOME / ".gemini" / "antigravity-cli" / "settings.json"
     try:
         data = json.loads(conf.read_text())
-        family, _, shade = data["colorScheme"].rpartition(" ")
+        raw = str(data["colorScheme"]).strip()
+        family, _, shade = raw.rpartition(" ")
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
         return
-    if shade not in ("light", "dark") or shade == mode:
+    low = shade.lower()
+    if low not in ("light", "dark") or low == mode:
         return
-    data["colorScheme"] = f"{family} {mode}".strip()
+    new_shade = mode.capitalize() if shade[:1].isupper() else mode
+    data["colorScheme"] = f"{family} {new_shade}".strip()
     write_rendered(conf, json.dumps(data, indent=2) + "\n")
-    ok(f"antigravity: {data['colorScheme']}")
+    if not quiet:
+        ok(f"antigravity: {data['colorScheme']} (restart active agy sessions or run /theme to refresh in-place)")
 
 
 # (light, dark) names. A theme outside these pairs is the user's own: left alone.
@@ -565,7 +611,7 @@ def _paired(name: str, pairs: list, mode: str) -> str:
     return name
 
 
-def match_apps(mode: str) -> None:
+def match_apps(mode: str, quiet: bool = False) -> None:
     """Tell GTK, Qt/KDE and browsers whether the theme is light or dark."""
     if not sway_running():
         return
@@ -591,40 +637,48 @@ def match_apps(mode: str) -> None:
         # holds the other colours, so go through the opposite one first.
         for scheme in ("BreezeLight", "BreezeDark") if dark else ("BreezeDark", "BreezeLight"):
             run(["plasma-apply-colorscheme", scheme])
-    match_firefox(dark)
+    dmon_app_theme.follow_system_in_browsers(XDG_CONFIG)
+    match_firefox()
     run(["swaymsg", f'[app_id="firefox"] opacity {"0.82" if dark else "0.93"}'])
-    ok(f"apps: {mode}")
+    if not quiet:
+        ok(f"apps: {mode}")
 
 
-def match_firefox(dark: bool) -> None:
-    """Make Firefox follow the system. A forced ui.systemUsesDarkTheme stops
-    that and can only be removed while Firefox is closed; until then user.js
-    keeps the forced value in step for the next start."""
-    running = run(["pgrep", "-x", "firefox"]).returncode == 0
+def match_firefox() -> None:
+    """Use the desktop's live light/dark signal for website appearance."""
+    running = run(["pgrep", "-u", str(os.getuid()), "-x", "firefox"]).returncode == 0
     forced = 'user_pref("ui.systemUsesDarkTheme",'
-    for root in (HOME / ".mozilla" / "firefox", XDG_CONFIG / "mozilla" / "firefox"):
-        for prefs in root.glob("*/prefs.js"):
-            lines = prefs.read_text().splitlines()
-            stuck = any(ln.startswith(forced) for ln in lines)
-            if stuck and not running:
-                write_rendered(prefs, "\n".join(ln for ln in lines if not ln.startswith(forced)) + "\n")
-                stuck = False
-            user = prefs.parent / "user.js"
-            keep = [ln for ln in (user.read_text().splitlines() if user.exists() else [])
-                    if not ln.endswith(FIREFOX_MARK)]
-            mine = {"layout.css.prefers-color-scheme.content-override": 2,
-                    # let Firefox read chrome/userChrome.css + userContent.css (Dmon styling)
-                    "toolkit.legacyUserProfileCustomizations.stylesheets": "true",
-                    # a clean built-in new-tab page to style: no Pocket / sponsored tiles
-                    "browser.newtabpage.activity-stream.feeds.section.topstories": "false",
-                    "browser.newtabpage.activity-stream.feeds.system.topstories": "false",
-                    "browser.newtabpage.activity-stream.showSponsored": "false",
-                    "browser.newtabpage.activity-stream.showSponsoredTopSites": "false"}
-            if stuck:
-                mine["ui.systemUsesDarkTheme"] = int(dark)
-                warn("firefox: close it and set the theme again so it can follow live")
-            keep += [f'user_pref("{k}", {v}); {FIREFOX_MARK}' for k, v in mine.items()]
-            write_rendered(user, "\n".join(keep) + "\n")
+    profiles = firefox_profiles()
+    for profile in profiles:
+        prefs = profile / "prefs.js"
+        lines = prefs.read_text().splitlines()
+        if any(line.startswith(forced) for line in lines):
+            if running:
+                warn("firefox: reset ui.systemUsesDarkTheme in about:config to follow the desktop live")
+            else:
+                write_rendered(prefs, "\n".join(line for line in lines if not line.startswith(forced)) + "\n")
+        user = profile / "user.js"
+        keep = [line for line in (user.read_text().splitlines() if user.exists() else [])
+                if not line.endswith(FIREFOX_MARK) and not line.startswith(forced)]
+        mine = {"layout.css.prefers-color-scheme.content-override": 2,
+                "toolkit.legacyUserProfileCustomizations.stylesheets": "true",
+                "browser.newtabpage.activity-stream.feeds.section.topstories": "false",
+                "browser.newtabpage.activity-stream.feeds.system.topstories": "false",
+                "browser.newtabpage.activity-stream.showSponsored": "false",
+                "browser.newtabpage.activity-stream.showSponsoredTopSites": "false"}
+        keep += [f'user_pref("{key}", {value}); {FIREFOX_MARK}' for key, value in mine.items()]
+        write_rendered(user, "\n".join(keep) + "\n")
+    if running and profiles:
+        sys_xpi = Path("/usr/lib/firefox/browser/extensions/dmon-newtab@dmon.local.xpi")
+        built_xpi = XDG_DATA / "dmon/browser/dmon-newtab.xpi"
+        live_ready = False
+        if sys_xpi.is_file() and built_xpi.is_file():
+            try:
+                live_ready = sys_xpi.read_bytes() == built_xpi.read_bytes()
+            except OSError:
+                pass
+        if not live_ready:
+            warn("firefox: restart Firefox for toolbar theme (or install updated dmon-newtab.xpi via browser/install.sh for live switching)")
 
 
 def _swatch(h: str) -> str:
@@ -641,8 +695,11 @@ def cmd_reload(a) -> int:
         for e in errs:
             warn(e)
         return 1
-    render_theme(cfg["appearance"]["theme"])
+    t = load_theme(cfg["appearance"]["theme"])
+    render_theme(t["id"])
     res = reload_components(quiet=a.json)
+    match_cli_schemes(t["mode"], quiet=a.json)
+    match_apps(t["mode"], quiet=a.json)
     if a.json:
         emit_json(res)
     return 0

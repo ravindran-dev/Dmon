@@ -1,4 +1,5 @@
 {
+  "reload_style_on_change": true,
   "layer": "top",
   "position": "top",
   "height": 34,
@@ -165,7 +166,9 @@
     "exec": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py",
     "return-type": "json",
     "interval": 3,
-    "on-click": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py --toggle",
+    "signal": 11,
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh gpu",
+    "on-click-right": "python3 $HOME/.config/sway/waybar/scripts/gpu-status.py --toggle",
     "tooltip": true
   },
 

@@ -56,14 +56,13 @@ exec sh -c '[ -x /usr/lib/pam_kwallet_init ] && /usr/lib/pam_kwallet_init'
 # without this, every sway reload kills Electron tray icons - and OpenWhispr's
 # control menu with them. Must start before waybar.
 exec python3 /home/ravi/.config/sway/sni-watcher.py
-exec_always gsettings set org.gnome.desktop.interface color-scheme prefer-dark
-exec_always gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark
+exec_always sh -c 'tokens="${XDG_CONFIG_HOME:-$HOME/.config}/dmon/theme/tokens.json"; if [ -f "$tokens" ]; then mode="$(jq -r .mode "$tokens" 2>/dev/null || (grep -q mode...light "$tokens" && echo light || echo dark))"; [ "$mode" = light ] || mode=dark; gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode"; cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)"; if [ "$mode" = light ]; then case "$cur" in *Adwaita-dark*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita;; *Breeze-Dark*) gsettings set org.gnome.desktop.interface gtk-theme Breeze;; esac; else case "$cur" in *Adwaita-dark*|*Breeze-Dark*) ;; *Adwaita*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark;; *Breeze*) gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark;; esac; fi; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark; fi'
 # The sway bar lives in ~/.config/sway/waybar so the Hyprland waybar setup in
 # ~/.config/waybar stays untouched.
-exec_always sh -c 'pkill -x waybar || true; exec waybar -c "$HOME/.config/sway/waybar/config" -s "$HOME/.config/sway/waybar/style.css"'
+exec_always sh -c 'pkill -x waybar 2>/dev/null && for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x waybar >/dev/null || break; sleep 0.1; done; pkill -KILL -x waybar 2>/dev/null || true; for _ in 1 2 3 4 5 6 7 8 9 10; do busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break; sleep 0.05; done; exec waybar -c "$HOME/.config/sway/waybar/config" -s "$HOME/.config/sway/waybar/style.css"'
 # mako owns notifications in sway; swaync (Hyprland's daemon) is D-Bus
 # activated and would otherwise grab org.freedesktop.Notifications first.
-exec sh -c 'pkill -x swaync; sleep 0.3; exec mako'
+exec sh -c 'pkill -x swaync; sleep 0.3; if [ -x "$HOME/.local/libexec/dmon/mako" ]; then exec "$HOME/.local/libexec/dmon/mako"; fi; exec mako'
 bindsym $mod+n exec $HOME/.config/sway/waybar/scripts/popup.sh notifications
 bindsym $mod+Shift+n exec makoctl dismiss --all
 # nm-applet removed: waybar's network module + network-popup.sh + right-click
@@ -81,6 +80,7 @@ exec /usr/lib/polkit-kde-authentication-agent-1
 # block the next login's copies.
 exec_always /home/ravi/.config/sway/session-cleanup.sh
 exec_always python3 /home/ravi/.config/sway/wifi-smart-switch.py
+exec_always python3 /home/ravi/.config/sway/device-monitor.py
 # Volume OSD bar. NOT wob: wob has no rounded-corner support at all, and
 # swayfx can't round a layer-shell surface's own content either (only its
 # shadow - see volume-osd-gtk.py's docstring for the full story) - this is
@@ -106,10 +106,10 @@ exec_always python3 /home/ravi/.config/sway/waybar/scripts/openwhispr-ctl.py wat
 # popup without ~0.3 s of Python/GTK start-up (scripts/popup.sh; one lock each).
 # AI usage popup (Claude/Codex limits) pre-started for an instant open
 exec_always $HOME/.local/bin/ai-usage-popup --serve
-exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
+exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher gpu; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
 
 ### TERMINAL
-bindsym $mod+Return exec $term
+bindsym $mod+Return exec /home/ravi/.config/sway/launch.sh Terminal utilities-terminal kitty $term
 
 ### APP LAUNCHER (Dmon Launch)
 bindsym --release --no-repeat Super_L exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
@@ -129,6 +129,7 @@ bindsym $mod+Ctrl+l exec /home/ravi/.config/sway/lock.sh
 bindsym $mod+Escape exec /home/ravi/.config/sway/lock.sh
 bindsym $mod+Shift+Escape exec /home/ravi/.config/sway/power-menu.sh
 bindsym $mod+p exec $HOME/.config/sway/waybar/scripts/popup.sh power
+bindsym $mod+Shift+g exec $HOME/.config/sway/waybar/scripts/popup.sh gpu
 
 ### LID SWITCH
 # Flush external USB SSD and turn off display on lid close while logind
@@ -172,7 +173,7 @@ bindsym Ctrl+Print exec /home/ravi/.config/sway/screenshot.sh clip
 bindsym $mod+Shift+s exec /home/ravi/.config/sway/screenshot.sh area-copy
 ### CUSTOM APP BINDINGS
 bindsym $mod+b exec /home/ravi/.config/sway/launch.sh Firefox firefox firefox firefox
-bindsym $mod+e exec /home/ravi/.config/sway/launch.sh Files system-file-manager thunar env GTK_THEME=Breeze-Dark thunar
+bindsym $mod+e exec /home/ravi/.config/sway/launch.sh Files system-file-manager thunar thunar
 bindsym $mod+Shift+m exec /home/ravi/.config/sway/launch.sh Thunderbird thunderbird thunderbird thunderbird  # email client
 bindsym $mod+Shift+v exec /home/ravi/.config/sway/launch.sh 'VS Code' vscode 'code,visual studio code' code         # VS Code
 bindsym $mod+Shift+d exec /home/ravi/.config/sway/launch.sh Discord discord discord discord      # or any app
@@ -193,8 +194,8 @@ for_window [app_id="(?i)open-?whispr" title="Voice Recorder|Meeting Notification
 for_window [class="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"] floating enable, sticky enable, border none
 no_focus [app_id="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"]
 no_focus [class="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"]
-for_window [app_id="(?i)open-?whispr" title="Control Panel"] floating enable, move position center
-for_window [class="(?i)open-?whispr" title="Control Panel"] floating enable, move position center
+for_window [app_id="(?i)open-?whispr" title="Control Panel"] floating enable, resize set 1200 800, move position center
+for_window [class="(?i)open-?whispr" title="Control Panel"] floating enable, resize set 1200 800, move position center
 
 ### WALLPAPER
 bindsym $mod+w exec $HOME/.config/sway/waybar/scripts/popup.sh wallpaper
@@ -210,7 +211,7 @@ bindsym $mod+h exec sh -c '/home/ravi/.config/sway/show_keybindings.sh'
 bindsym $mod+v exec sh -c '/home/ravi/.config/sway/clipboard-popup.sh'
 
 ### FASTFETCH POPUP TERMINAL
-bindsym $mod+t exec kitty --title fastfetch-popup -o font_size=11.5 -o window_padding_width=12 -e sh -c 'fastfetch; exec zsh'
+bindsym $mod+t exec /home/ravi/.config/sway/launch.sh Fastfetch utilities-terminal kitty kitty --title fastfetch-popup -o font_size=11.5 -o window_padding_width=12 -e sh -c 'fastfetch; exec zsh'
 for_window [app_id="kitty" title="fastfetch-popup"] floating enable, resize set 900 490, move position center
 
 ### SPEEDOMETER POPUP

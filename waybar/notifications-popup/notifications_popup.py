@@ -11,6 +11,7 @@ Usage:
 import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,6 +26,7 @@ LOCK_PATH = f"{RUN}/notifications-popup.lock"
 PID_PATH = f"{RUN}/notifications-popup.pid"
 CLEARED_PATH = f"{RUN}/notifications-cleared.json"
 CSS_PATH = os.path.join(HERE, "styles.css")
+DMON = shutil.which("dmon") or os.path.expanduser("~/.local/bin/dmon")
 
 BAR_HEIGHT = 34 + 8 + 6
 
@@ -73,6 +75,31 @@ def _is_muted():
         return res.returncode == 0 and "[MUTED]" in res.stdout
     except Exception:
         return False
+
+
+def _launch_detaching(pid_path, cmd, *, close_window, flush_events, on_closed):
+    """Tear down the popup and unlink its PID before spawning a follow-up action.
+
+    on_closed() triggers warm.finish() (os.execv / os._exit), which never returns,
+    and leaving PID_PATH behind causes a target popup's warm.present() to
+    SIGUSR1-kill the newly re-exec'd --serve loop.
+    """
+    close_window()
+    try:
+        os.remove(pid_path)
+    except FileNotFoundError:
+        pass
+    flush_events()
+    try:
+        subprocess.Popen(
+            cmd,
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+    on_closed()
 
 
 _APP_FAMILIES = (
@@ -388,7 +415,7 @@ def main():
             self._dnd_quick_btn = _icon_btn("󰂛", "Do Not Disturb", self._toggle_dnd, "jak-quick-btn")
             self._mute_quick_btn = _icon_btn("󰝟", "Mute Audio", self._toggle_mute, "jak-quick-btn")
             quick_specs = (
-                _icon_btn("󰌾", "Lock Screen", lambda: self._launch_tool(["dmon", "lock"]), "jak-quick-btn"),
+                _icon_btn("󰌾", "Lock Screen", lambda: self._launch_tool([DMON, "lock"]), "jak-quick-btn"),
                 self._dnd_quick_btn,
                 self._mute_quick_btn,
                 _icon_btn("󰖩", "Wi-Fi", lambda: self._launch_popup("wifi"), "jak-quick-btn"),
@@ -738,14 +765,25 @@ def main():
                            capture_output=True, timeout=1.5)
             self._reload()
 
+        def _launch_and_close(self, cmd):
+            def _flush():
+                while Gtk.events_pending():
+                    Gtk.main_iteration_do(False)
+
+            _launch_detaching(
+                PID_PATH,
+                cmd,
+                close_window=lambda: self.close_popup(quit_now=False),
+                flush_events=_flush,
+                on_closed=self.on_closed,
+            )
+
         def _launch_tool(self, cmd):
-            self.close_popup()
-            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._launch_and_close(cmd)
 
         def _launch_popup(self, name):
             script = os.path.join(SCRIPTS, "popup.sh")
-            self.close_popup()
-            subprocess.Popen([script, name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._launch_and_close([script, name])
 
         def _toggle_group(self, key):
             (self._expanded.discard if key in self._expanded else self._expanded.add)(key)
@@ -824,12 +862,15 @@ def main():
                 return True
             return False
 
-        def close_popup(self):
-            for sid in (getattr(self, "_media_anim_id", None), getattr(self, "_media_poll_id", None)):
+        def close_popup(self, quit_now=True):
+            for attr in ("_media_anim_id", "_media_poll_id"):
+                sid = getattr(self, attr, None)
                 if sid:
                     GLib.source_remove(sid)
+                    setattr(self, attr, None)
             self.destroy()
-            self.on_closed()
+            if quit_now:
+                self.on_closed()
             return False
 
     def run_popup():
@@ -847,6 +888,11 @@ def main():
             try:
                 os.remove(PID_PATH)
             except FileNotFoundError:
+                pass
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                os.close(lock_fd)
+            except OSError:
                 pass
             warm.finish()
 
