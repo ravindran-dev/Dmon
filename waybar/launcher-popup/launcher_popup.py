@@ -30,6 +30,11 @@ sys.path[:0] = [str(HERE.parent / "scripts"), str(HERE.parent / "hub-popup"), st
 
 import bar_anchor
 from dmon_theme import tokens
+try:
+    from dmon_launch import announce
+except ImportError:
+    def announce(_app):
+        pass
 from hub_icons import SYMBOLS, symbol
 from hub_model import Item, normalized, search
 import popup_motion
@@ -381,6 +386,7 @@ class Launcher(Gtk.Window):
                 GLib.spawn_async(TOOLS[item.id][3], flags=GLib.SpawnFlags.SEARCH_PATH)
             else:
                 self.apps[item.id].launch([], self.get_display().get_app_launch_context())
+                announce(self.apps[item.id])
         except GLib.Error as error:
             GLib.spawn_async(["notify-send", "Dmon Launcher", f"{item.title}: {error.message}"],
                              flags=GLib.SpawnFlags.SEARCH_PATH)

@@ -10,7 +10,7 @@ flock -w 4 9 || exit 1
 
 locker_alive() {
   read -r pid backend 2>/dev/null < "$state.pid" || return 1
-  case "$backend" in hyprlock|swaylock) ;; *) return 1 ;; esac
+  case "$backend" in quickshell|hyprlock|swaylock) ;; *) return 1 ;; esac
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
   [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$backend" ]
 }
@@ -18,6 +18,7 @@ locker_alive() {
 lock_ready() {
   locker_alive || return 1
   case "$backend" in
+    quickshell) grep -aq 'DMON_LOCK secure' "$log" ;;
     hyprlock) grep -q 'onLockLocked called' "$log" ;;
     swaylock) [ -s "$state.ready" ] ;;
   esac
@@ -34,6 +35,18 @@ if ! locker_alive; then
     swaymsg 'bindsym --locked space nop' >/dev/null 2>&1 || :
     trap 'swaymsg "unbindsym --locked space" >/dev/null 2>&1 || :' EXIT
 
+    # Experimental, OFF by default: the animated SDDM-style lock (Quickshell
+    # session lock). It misbehaved on the real lock (missing widgets, no
+    # unlock) with this system's Qt/Quickshell mismatch, so it only runs if you
+    # create ~/.config/dmon/lock-animated. If it cannot start or dies, the
+    # classic hyprlock below takes over.
+    if command -v quickshell >/dev/null && [ -f "$config/quickshell/dmon-lock/shell.qml" ] \
+       && [ -e "$config/dmon/lock-animated" ]; then
+      quickshell -c dmon-lock >>"$log" 2>&1 &
+      child=$!
+      printf '%s quickshell\n' "$child" > "$state.pid"
+      wait "$child" && exit 0
+    fi
     if command -v hyprlock >/dev/null; then
       hyprlock --grace 0 --immediate-render --no-fade-in \
         -c "$config/sway/graphite/hyprlock.conf" >>"$log" 2>&1 &
@@ -52,7 +65,7 @@ if ! locker_alive; then
 fi
 
 n=0
-while [ "$n" -lt 75 ]; do
+while [ "$n" -lt 100 ]; do
   lock_ready && exit 0
   sleep 0.05
   n=$((n + 1))

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>New Tab</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="newtab.css">
+</head>
+<body>
+  <svg class="wave" viewBox="0 0 1440 260" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0,0H1440V70C1190,190 990,24 730,82C450,144 230,250 0,128Z"/>
+  </svg>
+
+  <main>
+    <section class="left">
+      <div class="clock" id="clock">
+        <div class="cdate" id="cdate"></div>
+        <div class="ctime"><span id="hh">--</span><i>:</i><span id="mm">--</span></div>
+        <div class="cap" id="cap"></div>
+      </div>
+      <div class="hello">
+        <div id="hello">Hello!</div>
+        <div id="greet"></div>
+      </div>
+    </section>
+
+    <section class="right">
+      <div class="weather">
+        <div class="wcard">
+          <div class="wcond" id="wcond">Weather</div>
+          <div class="wbar"><span id="whum">Humidity --</span><svg viewBox="0 0 24 24"><path d="M12 3c3 4.2 6 7 6 10.5A6 6 0 0 1 6 13.5C6 10 9 7.2 12 3z"/></svg></div>
+          <div class="wrow">
+            <div class="wfeel" id="wfeel">Feels --</div>
+            <button class="wcity" id="wcity" type="button">City</button>
+          </div>
+          <form class="wedit" id="wedit" hidden><input id="wcityin" placeholder="City name" spellcheck="false"><button>Set</button></form>
+        </div>
+        <div class="wtemp"><div><b id="wt">--</b><sup>°C</sup></div><svg id="wicon" viewBox="0 0 48 32"></svg></div>
+      </div>
+
+      <form class="search" id="search" autocomplete="off">
+        <button type="button" class="eng" id="eng" aria-haspopup="listbox" title="Search engine"><span id="engmark">G</span></button>
+        <input id="q" type="text" placeholder="Type here…" autofocus spellcheck="false">
+        <button class="go" type="submit">Search</button>
+        <ul class="engmenu" id="engmenu" role="listbox" hidden></ul>
+      </form>
+    </section>
+  </main>
+
+  <nav class="dock" id="dock" aria-label="Shortcuts"></nav>
+
+  <form class="adder" id="adder" hidden>
+    <input id="a-name" placeholder="Name" maxlength="24" spellcheck="false">
+    <input id="a-url" placeholder="https://…" spellcheck="false">
+    <button type="submit">Pin</button>
+    <button type="button" id="a-cancel" class="ghost">Cancel</button>
+  </form>
+
+  <div class="badge"><i></i><span id="themename">Dmon</span></div>
+  <script src="newtab.js"></script>
+</body>
+</html>

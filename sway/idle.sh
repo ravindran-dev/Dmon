@@ -13,13 +13,13 @@ if "$S/autolock-enabled.sh"; then
   exec swayidle -w \
     timeout 270 "$B dim" resume "$B undim" \
     timeout 300 "$L && swaymsg \"output * power off\"" resume 'swaymsg "output * power on"' \
-    timeout 30 '(pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null) && swaymsg "output * power off"' \
+    timeout 30 '(pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null || pgrep -f 'quickshell -c dmon-lock' >/dev/null) && swaymsg "output * power off"' \
        resume 'swaymsg "output * power on"' \
     before-sleep "$S/before-sleep.sh" \
     lock "$L"
 else
   exec swayidle -w \
-    timeout 30 '(pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null) && swaymsg "output * power off"' \
+    timeout 30 '(pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null || pgrep -f 'quickshell -c dmon-lock' >/dev/null) && swaymsg "output * power off"' \
        resume 'swaymsg "output * power on"' \
     before-sleep "$S/before-sleep.sh" \
     lock "$L"

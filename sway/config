@@ -171,11 +171,11 @@ bindsym Ctrl+Print exec /home/ravi/.config/sway/screenshot.sh clip
 # saves to file, copies to clipboard, and offers Copy/Delete notification.
 bindsym $mod+Shift+s exec /home/ravi/.config/sway/screenshot.sh area-copy
 ### CUSTOM APP BINDINGS
-bindsym $mod+b exec firefox
-bindsym $mod+e exec env GTK_THEME=Breeze-Dark thunar
-bindsym $mod+Shift+m exec thunderbird  # email client
-bindsym $mod+Shift+v exec code         # VS Code
-bindsym $mod+Shift+d exec discord      # or any app
+bindsym $mod+b exec /home/ravi/.config/sway/launch.sh Firefox firefox firefox firefox
+bindsym $mod+e exec /home/ravi/.config/sway/launch.sh Files system-file-manager thunar env GTK_THEME=Breeze-Dark thunar
+bindsym $mod+Shift+m exec /home/ravi/.config/sway/launch.sh Thunderbird thunderbird thunderbird thunderbird  # email client
+bindsym $mod+Shift+v exec /home/ravi/.config/sway/launch.sh 'VS Code' vscode 'code,visual studio code' code         # VS Code
+bindsym $mod+Shift+d exec /home/ravi/.config/sway/launch.sh Discord discord discord discord      # or any app
 
 ### HOTSPOT
 # Wi-Fi hotspot popup (GTK, backend ~/dotfiles/hotspot/hotspot.py); --fixed = bar position
@@ -318,3 +318,6 @@ output eDP-1 max_render_time off
 
 # Jump directly to activating window (e.g. clicking a notification)
 focus_on_window_activation focus
+
+# Dmon cursor (drawn per theme by `dmon theme set`)
+seat * xcursor_theme Dmon 24

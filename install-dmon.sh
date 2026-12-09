@@ -130,7 +130,7 @@ else
   rm -f "$CFG/sway/swayfx.conf"
   note "vanilla sway: swayfx.conf withheld - rerun this script after installing swayfx"
 fi
-for s in idle.sh lock.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py screenshot.sh screenshot-toast.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
+for s in idle.sh lock.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
          volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
@@ -180,11 +180,27 @@ fi
 head_ "Dmon Lock, Dmon Launch (wofi)"
 put "$REPO/lock/hyprlock.conf"   "$CFG/sway/graphite/hyprlock.conf"
 put "$REPO/lock/lockinfo.sh"     "$CFG/sway/graphite/lockinfo.sh" 755
+# Animated lock: the SDDM greeter QML as a Quickshell session lock (falls back to hyprlock).
+for f in shell.qml Controller.qml Greeter.qml preview.qml Orbitron.ttf Orbitron-OFL.txt; do
+  put "$REPO/lock/quickshell/$f" "$CFG/quickshell/dmon-lock/$f"
+done
+[[ -f /usr/share/sddm/themes/dmon-lofi/wallpaper.png ]] &&
+  put /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$CFG/quickshell/dmon-lock/wallpaper.png"
+# The lock mirrors the SDDM dmon-lofi greeter: same Orbitron face and wallpaper.
+put "$REPO/session/sddm/dmon-lofi/Orbitron.ttf" "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/Orbitron.ttf"
+command -v fc-cache >/dev/null && fc-cache -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts" >/dev/null 2>&1 || :
+if [[ -f /usr/share/sddm/themes/dmon-lofi/wallpaper.png ]]; then
+  put /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$CFG/sway/graphite/lock-lofi.png"
+fi
+put "$REPO/lock/petals.sh" "$CFG/sway/graphite/petals.sh" 755
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/clipboard-config" "$CFG/wofi/clipboard-config"
 put "$REPO/wofi/power-config"     "$CFG/wofi/power-config"
 put "$REPO/wofi/style.css"       "$CFG/wofi/style.css"
 say "done"
+
+# Dmon New Tab for Firefox: helper + manifests (the add-on itself needs one sudo, see its output)
+[[ -f "$REPO/browser/install.sh" ]] && bash "$REPO/browser/install.sh" | sed 's/^/  /' || :
 
 # ---------------------------------------------------------------- kitty / btop
 head_ "kitty, btop"
@@ -249,6 +265,8 @@ cp "$REPO/boot/install-boot-splash.sh" "$DATA/boot/"
 cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
 put "$REPO/core/lib/dmon_theme.py" "$DATA/lib/dmon_theme.py"
 put "$REPO/core/lib/dmon_account.py" "$DATA/lib/dmon_account.py"
+put "$REPO/core/lib/dmon_cursor.py" "$DATA/lib/dmon_cursor.py"
+put "$REPO/core/lib/dmon_launch.py" "$DATA/lib/dmon_launch.py"
 put "$REPO/cli/dmon" "$HOME/.local/bin/dmon" 755
 put "$REPO/cli/completions/dmon.bash" "$HOME/.local/share/bash-completion/completions/dmon"
 put "$REPO/cli/completions/_dmon" "$HOME/.local/share/zsh/site-functions/_dmon"

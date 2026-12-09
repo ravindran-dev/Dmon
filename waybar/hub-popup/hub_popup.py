@@ -38,6 +38,11 @@ sys.path[:0] = [str(HERE.parent / "scripts"), str(LIB)]
 import bar_anchor
 import dmon_account
 from dmon_theme import VOID, tokens
+try:
+    from dmon_launch import announce
+except ImportError:
+    def announce(_app):
+        pass
 import hub_dashboard as dash
 from hub_model import Item, Preferences, load_json, normalized, search
 from hub_icons import SYMBOLS, symbol
@@ -1260,6 +1265,7 @@ class Hub(Gtk.Window):
         if key in self.apps:
             try:
                 self.apps[key].launch([], self.get_display().get_app_launch_context())
+                announce(self.apps[key])
             except GLib.Error as exc:
                 self.error(str(exc))
                 return

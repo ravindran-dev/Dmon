@@ -264,6 +264,7 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
     light = t["mode"] == "light"
     # Light terminals stay see-through but a bit less, so dark wallpaper areas do
     # not grey them out. The contrast floor rescues programs that draw pale text.
+    extra["wave_opacity"] = "0.92" if tid == "clay" else "0.14"
     extra["term_opacity"] = "0.88" if light else "0.90"
     extra["foot_alpha"] = "0.90" if light else "0.92"
     extra["term_contrast"] = "4.5 ratio" if light else "0"
@@ -296,6 +297,8 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
     else:
         mark = render_panel_mark(t)
         render_codex_icon(t)
+        render_cursor(t)
+        render_firefox(t, extra)
     written.append(mark)
     written.append(THEME_OUT / "panel-mark-active.svg")
     tokens = {"id": t["id"], "name": t["name"], "mode": t["mode"], "glass": t.get("glass", 0.8),
@@ -308,6 +311,59 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
         (THEME_OUT / "tokens.json").write_text(json.dumps(tokens, indent=2) + "\n")
         link_gtk_colors()
     return written
+
+
+CURSOR_THEME = "Dmon"
+CURSOR_SIZE = 24
+
+
+def render_cursor(theme: dict) -> None:
+    """Draw the Dmon cursor theme in the active theme's colours."""
+    try:
+        sys.path[:0] = [str(DATA / "core" / "lib"), str(DATA / "lib")]
+        import dmon_cursor
+        dmon_cursor.build(theme["colors"], theme["mode"], XDG_DATA / "icons" / CURSOR_THEME, CURSOR_THEME)
+    except Exception as e:  # the cursor is cosmetic: never fail a theme switch on it
+        info(f"cursor theme not rebuilt: {e}")
+
+
+def apply_cursor() -> str:
+    """Make sway and GTK use the (re)drawn cursor now; running apps keep the old
+    pointer until they restart."""
+    if not (XDG_DATA / "icons" / CURSOR_THEME / "cursors" / "left_ptr").exists():
+        return "not built"
+    if sway_running():
+        # sway keeps the loaded images while the theme name is unchanged, so
+        # switch away first to make it re-read the freshly drawn files
+        run(["swaymsg", "seat", "*", "xcursor_theme", "Adwaita", str(CURSOR_SIZE)])
+        run(["swaymsg", "seat", "*", "xcursor_theme", CURSOR_THEME, str(CURSOR_SIZE)])
+    for ver in ("gtk-3.0", "gtk-4.0"):
+        ini = XDG_CONFIG / ver / "settings.ini"
+        if ini.is_file():
+            write_rendered(ini, re.sub(r"(?m)^(gtk-cursor-theme-name=).*$", r"\g<1>" + CURSOR_THEME, ini.read_text()))
+    if have("gsettings"):
+        iface = "org.gnome.desktop.interface"
+        run(["gsettings", "set", iface, "cursor-theme", CURSOR_THEME])
+        run(["gsettings", "set", iface, "cursor-size", str(CURSOR_SIZE)])
+    return "reloaded"
+
+
+def firefox_profiles() -> list[Path]:
+    out = []
+    for root in (HOME / ".mozilla" / "firefox", XDG_CONFIG / "mozilla" / "firefox"):
+        out += [p.parent for p in root.glob("*/prefs.js")]
+    return out
+
+
+def render_firefox(theme: dict, extra: dict) -> int:
+    """Dmon styling for Firefox itself (toolbar, tabs, URL bar, menus, about: pages
+    and the built-in new tab) as userChrome.css / userContent.css in every profile."""
+    n = 0
+    for prof in firefox_profiles():
+        for tmpl, name in (("firefox-userChrome.css", "userChrome.css"), ("firefox-userContent.css", "userContent.css")):
+            write_rendered(prof / "chrome" / name, render((TEMPLATES / tmpl).read_text(), theme, extra))
+        n += 1
+    return n
 
 
 def gtk_style_dirs() -> list[Path]:
@@ -362,6 +418,7 @@ def reload_components(quiet: bool = False) -> dict:
             (ok if v in ("reloaded", "restarted") else info)(f"{k}: {v}")
     return res
 
+    res["cursor"] = apply_cursor()
 
 POPUPS = ["wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper",
           "notifications", "media", "power", "launcher"]
@@ -555,7 +612,14 @@ def match_firefox(dark: bool) -> None:
             user = prefs.parent / "user.js"
             keep = [ln for ln in (user.read_text().splitlines() if user.exists() else [])
                     if not ln.endswith(FIREFOX_MARK)]
-            mine = {"layout.css.prefers-color-scheme.content-override": 2}
+            mine = {"layout.css.prefers-color-scheme.content-override": 2,
+                    # let Firefox read chrome/userChrome.css + userContent.css (Dmon styling)
+                    "toolkit.legacyUserProfileCustomizations.stylesheets": "true",
+                    # a clean built-in new-tab page to style: no Pocket / sponsored tiles
+                    "browser.newtabpage.activity-stream.feeds.section.topstories": "false",
+                    "browser.newtabpage.activity-stream.feeds.system.topstories": "false",
+                    "browser.newtabpage.activity-stream.showSponsored": "false",
+                    "browser.newtabpage.activity-stream.showSponsoredTopSites": "false"}
             if stuck:
                 mine["ui.systemUsesDarkTheme"] = int(dark)
                 warn("firefox: close it and set the theme again so it can follow live")
