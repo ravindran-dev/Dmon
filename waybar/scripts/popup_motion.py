@@ -75,11 +75,11 @@ def _ease_out(t):
     return 1 - (1 - t) ** 5
 
 
-def _ensure_transparent(window, panel=None):
+def _ensure_transparent(window, panel=None, *, prefer_dark=True):
     """Clear the root layer-shell window to alpha=0 and realize CSS before mapping."""
     settings = Gtk.Settings.get_default()
     if settings is not None:
-        settings.set_property("gtk-application-prefer-dark-theme", True)
+        settings.set_property("gtk-application-prefer-dark-theme", prefer_dark)
 
     if not getattr(window, "_au_clear_hook", False):
         window._au_clear_hook = True

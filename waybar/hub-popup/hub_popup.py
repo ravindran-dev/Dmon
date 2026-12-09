@@ -38,7 +38,7 @@ sys.path[:0] = [str(HERE.parent / "scripts"), str(LIB)]
 
 import bar_anchor
 import dmon_account
-from dmon_theme import VOID, tokens
+from dmon_theme import VOID
 try:
     from dmon_launch import announce, announce_action, announce_cmd, announce_uri
 except ImportError:
@@ -47,7 +47,7 @@ except ImportError:
     announce_action = announce_cmd = announce_uri = announce
 import hub_dashboard as dash
 from hub_model import Item, Preferences, load_json, normalized, search
-from hub_icons import SYMBOLS, symbol
+from hub_icons import SYMBOLS, symbol_surface
 import popup_motion
 import popup_warm as warm
 
@@ -57,6 +57,7 @@ ICON_SCALE = 1
 PID = Path(warm.RUN) / "hub-popup.pid"
 OUTPUT = PID.with_name("dmon-hub-output")
 THEME = CONFIG / "dmon/theme"
+THEME_TOKENS = THEME / "tokens.json"
 WALLPAPER_STATE = CONFIG / "sway/graphite/wallpaper.json"
 WALLPAPER_FALLBACK = CONFIG / "sway/graphite/wallpaper.png"
 HUB_CACHE = CACHE / "dmon-hub"
@@ -128,15 +129,7 @@ def _resolve_wallpaper():
     return None
 
 
-def _build_blurred_bg(width, height, scale):
-    wp = _resolve_wallpaper()
-    if wp is None:
-        return None
-    try:
-        mtime = wp.stat().st_mtime_ns
-    except OSError:
-        return None
-
+def _build_blurred_bg(wp, mtime, width, height, scale):
     key = hashlib.sha1(f"{wp}:{mtime}:{width}x{height}@{scale}".encode()).hexdigest()[:16]
     cached = HUB_CACHE / f"bg-{key}.png"
     if cached.is_file():
@@ -208,9 +201,25 @@ def label(text, name=None, *, centered=False):
     return widget
 
 
+def themed_icon(name, size, tone=""):
+    widget = Gtk.Image.new_from_surface(symbol_surface(name, size, ICON_COLORS, tone, ICON_SCALE))
+    widget.dmon_symbol = (name, size, tone)
+    return widget
+
+
+def refresh_icons(widget, colors):
+    spec = getattr(widget, "dmon_symbol", None)
+    if spec:
+        name, size, tone = spec
+        widget.set_from_surface(symbol_surface(name, size, colors, tone, ICON_SCALE))
+    elif isinstance(widget, Gtk.Container):
+        for child in widget.get_children():
+            refresh_icons(child, colors)
+
+
 def icon(value, size=20, tone=""):
     if isinstance(value, str) and value in SYMBOLS:
-        return symbol(value, size, ICON_COLORS, tone, ICON_SCALE)
+        return themed_icon(value, size, tone)
     if isinstance(value, Gio.Icon):
         theme = Gtk.IconTheme.get_default()
         if theme is not None:
@@ -287,24 +296,37 @@ def add_defaults(apps, items):
     return aliases
 
 
+def read_palette():
+    data = load_json(THEME_TOKENS)
+    palette = data.get("colors")
+    if not isinstance(palette, dict) or data.get("mode") not in ("light", "dark"):
+        return None
+    colors = {key: value if isinstance(value := palette.get(key), str)
+              and re.fullmatch(r"#[\dA-Fa-f]{6}", value) else fallback
+              for key, fallback in VOID.items()}
+    return {"id": data.get("id", "void"), "name": data.get("name", "Dmon Void"),
+            "mode": data["mode"], "colors": colors}
+
+
 def stylesheet(window):
     global ICON_COLORS
-    palette = tokens()
-    colors = {key: palette[key] if isinstance(palette[key], str) and
-              re.fullmatch(r"#[\dA-Fa-f]{6}", palette[key]) else fallback
-              for key, fallback in VOID.items()}
-    ICON_COLORS = colors
+    palette = window.palette
+    colors = ICON_COLORS = palette["colors"]
+    settings = window.get_settings()
+    settings.set_property("gtk-application-prefer-dark-theme", palette["mode"] == "dark")
     definitions = "".join(f"@define-color {key} {color};\n" for key, color in colors.items())
-    if load_json(THEME / "tokens.json").get("id", "void") == "void":
-        definitions += "@define-color hub_bg #13171C;\n@define-color hub_border #303740;\n"
+    if palette["id"] == "void":
+        definitions += "@define-color hub_border #303740;\n"
     else:
-        definitions += "@define-color hub_bg mix(@bg1,@surface,0.35);\n@define-color hub_border mix(@border,@faint,0.18);\n"
-    provider = getattr(window, "theme_provider", None)
+        definitions += "@define-color hub_border mix(@border,@faint,0.18);\n"
+    css = (HERE / "styles.css").read_text().removeprefix('@import url("dmon-colors.css");\n')
+    provider = window.theme_provider
     if provider is None:
         provider = window.theme_provider = Gtk.CssProvider()
+        provider.load_from_data((definitions + css).encode())
         Gtk.StyleContext.add_provider_for_screen(window.get_screen(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-    css = (HERE / "styles.css").read_text().removeprefix('@import url("dmon-colors.css");\n')
-    provider.load_from_data((definitions + css).encode())
+    else:
+        provider.load_from_data((definitions + css).encode())
 
 
 def configure_layer(window, namespace, keyboard):
@@ -365,6 +387,13 @@ class Hub(Gtk.Window):
         self._sound_guard = False
         self.dismiss_windows = []
         self.bg_surface = None
+        self.wallpaper_key = None
+        self.palette = read_palette() or {"id": "void", "name": "Dmon Void", "mode": "dark", "colors": VOID}
+        self.theme_provider = None
+        self.theme_rows = {}
+        self.appearance_monitors = []
+        self.appearance_timer = 0
+        self.palette_timer = 0
         self.panel_w, self.panel_h = PANEL
         self.columns = 2
         self.files = None
@@ -390,7 +419,7 @@ class Hub(Gtk.Window):
         stylesheet(self)
         configure_layer(self, "dmon-command-hub", GtkLayerShell.KeyboardMode.EXCLUSIVE)
         self.connect("key-press-event", self.key_pressed)
-        self.connect("destroy", lambda *_: (self.stop_meters(), self.on_closed()))
+        self.connect("destroy", self.close_hub)
 
         overlay = Gtk.Overlay()
         target = Gtk.EventBox()
@@ -446,20 +475,13 @@ class Hub(Gtk.Window):
         frame.pack_start(body, True, True, 0)
 
         self.build_home()
+        self.watch_appearance()
 
     def build_header(self):
         header = box(False, 18)
-        mark = THEME / "panel-mark.svg"
-        if not mark.is_file():
-            mark = DATA / "assets/brand/svg/dmon-mark.svg"
-        try:
-            size = 58 * ICON_SCALE
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_size(str(mark), size, size)
-            logo = Gtk.Image.new_from_surface(
-                Gdk.cairo_surface_create_from_pixbuf(pixbuf, ICON_SCALE, None))
-            header.pack_start(logo, False, False, 6)
-        except GLib.Error:
-            pass
+        self.logo = Gtk.Image()
+        self.load_mark()
+        header.pack_start(self.logo, False, False, 6)
         titles = box(True, 2)
         titles.set_valign(Gtk.Align.CENTER)
         titles.pack_start(label("Dmon Hub", "brand"), False, False, 0)
@@ -470,7 +492,7 @@ class Hub(Gtk.Window):
         gear.set_valign(Gtk.Align.CENTER)
         header.pack_end(gear, False, False, 0)
         chip = box(False, 8, "super-chip")
-        chip.pack_start(symbol("dmon-super", 16, ICON_COLORS, "fg", ICON_SCALE), False, False, 0)
+        chip.pack_start(themed_icon("dmon-super", 16, "fg"), False, False, 0)
         chip.pack_start(label("Super"), False, False, 0)
         chip.set_valign(Gtk.Align.CENTER)
         header.pack_end(chip, False, False, 0)
@@ -478,6 +500,51 @@ class Hub(Gtk.Window):
         self.next_event.set_valign(Gtk.Align.CENTER)
         header.pack_end(self.next_event, False, False, 0)
         return header
+
+    def load_mark(self):
+        try:
+            master = DATA / "assets/brand/svg/dmon-mark-small.svg"
+            colors = self.palette["colors"]
+            svg = master.read_text().replace("#F4F6F8", colors["fg"]).replace("#B8F53D", colors["accent"])
+            loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+            size = 58 * ICON_SCALE
+            loader.set_size(size, size)
+            loader.write(svg.encode())
+            loader.close()
+            self.logo.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(loader.get_pixbuf(), ICON_SCALE, None))
+        except (OSError, GLib.Error):
+            self.logo.set_from_icon_name("view-grid-symbolic", Gtk.IconSize.DIALOG)
+
+    def watch_appearance(self):
+        paths = (THEME_TOKENS, WALLPAPER_STATE, WALLPAPER_FALLBACK)
+        for directory in {path.parent for path in paths}:
+            try:
+                monitor = Gio.File.new_for_path(str(directory)).monitor_directory(
+                    Gio.FileMonitorFlags.WATCH_MOVES, None)
+            except GLib.Error:
+                continue
+            monitor.connect("changed", self.appearance_changed)
+            self.appearance_monitors.append(monitor)
+
+    def appearance_changed(self, _monitor, file, other_file, _event):
+        watched = {str(THEME_TOKENS), str(WALLPAPER_STATE), str(WALLPAPER_FALLBACK)}
+        if any(item is not None and item.get_path() in watched for item in (file, other_file)):
+            if not self.appearance_timer:
+                self.appearance_timer = GLib.timeout_add(35, self.apply_queued_appearance)
+
+    def apply_queued_appearance(self):
+        self.appearance_timer = 0
+        self.refresh_appearance()
+        return GLib.SOURCE_REMOVE
+
+    def close_hub(self, _window):
+        for timer in (self.appearance_timer, self.palette_timer):
+            if timer:
+                GLib.source_remove(timer)
+        for monitor in self.appearance_monitors:
+            monitor.cancel()
+        self.stop_meters()
+        self.on_closed()
 
     def build_sidebar(self):
         sidebar = box(True, 6)
@@ -627,7 +694,7 @@ class Hub(Gtk.Window):
             (context.add_class if mode == active else context.remove_class)("is-active")
             for child in glyph.get_children():
                 child.destroy()
-            image = symbol(name, 20, ICON_COLORS, "on_accent" if mode == active else "fg", ICON_SCALE)
+            image = themed_icon(name, 20, "on_accent" if mode == active else "fg")
             glyph.pack_start(image, False, False, 0)
             image.show()
 
@@ -641,15 +708,13 @@ class Hub(Gtk.Window):
         _rounded_rect(cr, 0.5, 0.5, w - 1, h - 1, CARD_RADIUS)
         cr.clip()
 
+        colors = self.palette["colors"]
+        light = self.palette["mode"] == "light"
         if self.bg_surface is not None:
             cr.set_source_surface(self.bg_surface, 0, 0)
             cr.paint()
-        else:
-            cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("bg1", "#101419"), 0.96))
-            cr.paint()
-
-        light = load_json(THEME / "tokens.json").get("mode") == "light"
-        cr.set_source_rgba(*_hex_rgba(ICON_COLORS.get("bg0", "#090B0E"), 0.96 if light else 0.84))
+        opacity = (0.95 if light else 0.89) if self.bg_surface is not None else 1.0
+        cr.set_source_rgba(*_hex_rgba(colors["bg1" if light else "bg0"], opacity))
         cr.paint()
         cr.restore()
 
@@ -658,7 +723,7 @@ class Hub(Gtk.Window):
         _rounded_rect(cr, 0.75, 0.75, w - 1.5, h - 1.5, CARD_RADIUS - 0.5)
         edge = cairo.LinearGradient(0, 0, w, h)
         for stop, name, alpha in ((0, "accent", 0.9), (0.5, "border", 0.9), (1, "magenta", 0.7)):
-            edge.add_color_stop_rgba(stop, *_hex_rgba(ICON_COLORS[name], alpha))
+            edge.add_color_stop_rgba(stop, *_hex_rgba(colors[name], alpha))
         cr.set_source(edge)
         cr.set_line_width(1.5)
         cr.stroke()
@@ -712,9 +777,9 @@ class Hub(Gtk.Window):
         self.panel_w = max(720, min(PANEL[0], bounds.width - 48))
         self.panel_h = max(460, min(PANEL[1], bounds.height - 90))
         self.panel.set_size_request(self.panel_w, self.panel_h)
-        self.bg_surface = _build_blurred_bg(self.panel_w, self.panel_h, ICON_SCALE)
+        self.refresh_backdrop()
 
-        popup_motion._ensure_transparent(self, self.reveal)
+        popup_motion._ensure_transparent(self, self.reveal, prefer_dark=self.palette["mode"] == "dark")
         self.show_all()
         self.entry.grab_focus()
         self.reveal.set_reveal_child(True)
@@ -739,12 +804,13 @@ class Hub(Gtk.Window):
             GtkLayerShell.set_monitor(overlay, monitor)
             overlay.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
             overlay.connect("button-press-event", lambda *_: (self.destroy(), True)[1])
-            popup_motion._ensure_transparent(overlay)
+            popup_motion._ensure_transparent(overlay, prefer_dark=self.palette["mode"] == "dark")
             self.dismiss_windows.append(overlay)
             overlay.show()
 
     def reset_page(self, page):
         self.page = page
+        self.theme_rows.clear()
         self.results = []
         self.grid_entries = []
         self.selected_index = 0
@@ -852,7 +918,7 @@ class Hub(Gtk.Window):
     def card(self, title, name, action=None):
         card = box(True, 10, "card")
         head = box(False, 10)
-        head.pack_start(symbol(name, 18, ICON_COLORS, "lime", ICON_SCALE), False, False, 0)
+        head.pack_start(themed_icon(name, 18, "lime"), False, False, 0)
         head.pack_start(label(title, "card-title"), True, True, 0)
         if action:
             head.pack_end(action, False, False, 0)
@@ -872,7 +938,7 @@ class Hub(Gtk.Window):
 
     def pinned_card(self):
         edit_content = box(False, 6)
-        edit_content.pack_start(symbol("dmon-edit", 16, ICON_COLORS, "lime", ICON_SCALE), False, False, 0)
+        edit_content.pack_start(themed_icon("dmon-edit", 16, "lime"), False, False, 0)
         edit_content.pack_start(label("Edit"), False, False, 0)
         card = self.card("Pinned Applications", "dmon-pin",
                          button("Edit pinned applications", edit_content, self.show_pins, "link"))
@@ -892,7 +958,7 @@ class Hub(Gtk.Window):
                            lambda _, event, selected=item: self._on_item_button_press(event, selected))
             self.grid_entries.append((widget, item))
             grid.attach(widget, index % PIN_COLUMNS, index // PIN_COLUMNS, 1, 1)
-        add = self.tile("Add App", symbol("dmon-plus", 28, ICON_COLORS, "fg", ICON_SCALE),
+        add = self.tile("Add App", themed_icon("dmon-plus", 28, "fg"),
                         self.show_all_apps, "add")
         grid.attach(add, len(pinned) % PIN_COLUMNS, len(pinned) // PIN_COLUMNS, 1, 1)
         card.pack_start(grid, False, False, 0)
@@ -943,7 +1009,7 @@ class Hub(Gtk.Window):
         for key, title, name in (("cpu", "CPU", "computer-symbolic"), ("ram", "RAM", "dmon-ram"),
                                  ("disk", "Home", "dmon-disk")):
             row = box(False, 12)
-            row.pack_start(symbol(name, 24, ICON_COLORS, "fg", ICON_SCALE), False, False, 0)
+            row.pack_start(themed_icon(name, 24, "fg"), False, False, 0)
             title_label = label(title)
             title_label.set_size_request(38, -1)
             row.pack_start(title_label, False, False, 0)
@@ -1148,7 +1214,7 @@ class Hub(Gtk.Window):
         back = self.page_header("About Dmon")
         host = GLib.get_os_info("PRETTY_NAME") or "Linux"
         output_name = (self.output or {}).get("name", "Unavailable")
-        active_theme = load_json(THEME / "tokens.json").get("name", "Dmon Void")
+        active_theme = self.palette["name"]
         for title, value in (
             ("Dmon Desktop", self.version_number), ("Compositor", self.build_version),
             ("Session", "Wayland · Active" if self.output else "Wayland"),
@@ -1157,27 +1223,70 @@ class Hub(Gtk.Window):
             self.add_content(self.row_content(Item("", title, value, "dialog-information-symbolic")))
         back.grab_focus()
 
-    def refresh_theme(self):
-        tokens.cache_clear()
-        stylesheet(self)
-        self.show_themes()
+    def refresh_backdrop(self):
+        wallpaper = _resolve_wallpaper()
+        try:
+            key = (wallpaper, wallpaper.stat().st_mtime_ns, self.panel_w, self.panel_h, ICON_SCALE) if wallpaper else None
+        except OSError:
+            key = None
+        if key != self.wallpaper_key:
+            self.wallpaper_key = key
+            self.bg_surface = _build_blurred_bg(*key) if key else None
+            self.panel.queue_draw()
+
+    def refresh_appearance(self):
+        palette = read_palette()
+        if palette and palette != self.palette:
+            self.get_style_context().add_class("hub-palette-switch")
+            if self.palette_timer:
+                GLib.source_remove(self.palette_timer)
+            self.palette_timer = GLib.timeout_add(160, self.finish_palette_switch)
+            self.palette = palette
+            stylesheet(self)
+            self.load_mark()
+            refresh_icons(self.panel, palette["colors"])
+            self.update_theme_rows()
+            if self.page == "about":
+                self.show_about()
+            self.panel.queue_draw()
+        self.refresh_backdrop()
+
+    def finish_palette_switch(self):
+        self.palette_timer = 0
+        self.get_style_context().remove_class("hub-palette-switch")
+        return GLib.SOURCE_REMOVE
+
+    def update_theme_rows(self):
+        for theme_id, (row, state) in self.theme_rows.items():
+            active = theme_id == self.palette["id"]
+            context = row.get_style_context()
+            (context.add_class if active else context.remove_class)("theme-current")
+            state.set_visible_child_name("active" if active else "arrow")
 
     def show_themes(self):
         self.reset_page("themes")
         back = self.page_header("Themes")
-        current = load_json(THEME / "tokens.json").get("id")
         for path in sorted((DATA / "branding/themes").glob("*.json")):
             theme = load_json(path)
             theme_id = path.stem
-            selection = " · Active" if current == theme_id else ""
-            details = str(theme.get("description", "")) + selection
-            self.add_content(self.row(Item("", str(theme.get("name", theme_id)), details,
-                                   "object-select-symbolic" if selection else "applications-graphics-symbolic",
-                                   "lime" if selection else "violet"),
-                              callback=lambda selected=theme_id: self.run_checked(
-                                  [DMON, "theme", "set", selected],
-                                  applied=self.refresh_theme,
-                                  toast=("Applying theme", "applications-graphics-symbolic", "Applying"))))
+            item = Item("", str(theme.get("name", theme_id)), str(theme.get("description", "")),
+                        "applications-graphics-symbolic", "fg")
+            content = self.row_content(item)
+            badge = box(spacing=5, name="theme-badge")
+            badge.pack_start(themed_icon("object-select-symbolic", 13, "on_accent"), False, False, 0)
+            badge.pack_start(label("Active"), False, False, 0)
+            state = Gtk.Stack(valign=Gtk.Align.CENTER)
+            arrow = icon("go-next-symbolic", 14)
+            arrow.set_halign(Gtk.Align.END)
+            state.add_named(arrow, "arrow")
+            state.add_named(badge, "active")
+            content.pack_end(state, False, False, 0)
+            row = button(item.title, content, lambda selected=theme_id: self.run_checked(
+                [DMON, "theme", "set", selected], applied=self.refresh_appearance,
+                toast=("Applying theme", "applications-graphics-symbolic", "Applying")), "hub-row", "theme-row")
+            self.theme_rows[theme_id] = (row, state)
+            self.add_content(row)
+        self.update_theme_rows()
         back.grab_focus()
 
     def show_pins(self, selected=None):

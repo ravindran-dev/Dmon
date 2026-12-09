@@ -67,8 +67,12 @@ def surface(name, size, color, scale):
     return Gdk.cairo_surface_create_from_pixbuf(loader.get_pixbuf(), scale, None)
 
 
-def symbol(name, size, colors, tone="", scale=1):
+def symbol_surface(name, size, colors, tone="", scale=1):
     color = colors[{"lime": "accent", "amber": "warning", "blue": "info",
                     "violet": "magenta", "mint": "success", "danger": "error",
                     "fg": "fg", "on_accent": "on_accent"}.get(tone, "fg2")]
-    return Gtk.Image.new_from_surface(surface(name, size, color, scale))
+    return surface(name, size, color, scale)
+
+
+def symbol(name, size, colors, tone="", scale=1):
+    return Gtk.Image.new_from_surface(symbol_surface(name, size, colors, tone, scale))

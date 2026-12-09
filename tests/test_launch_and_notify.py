@@ -220,7 +220,13 @@ class FirefoxThemeTests(unittest.TestCase):
         chrome_css = (prof / "chrome/userChrome.css").read_text()
         self.assertIn("--dmon-bg0: #0A0A0B;", chrome_css)
         self.assertNotIn("@media (prefers-color-scheme:", chrome_css)
-        self.assertIn("var(--lwt-accent-color, var(--dmon-bg0))", chrome_css)
+        self.assertIn(":root[lwtheme]", chrome_css)
+        self.assertIn("--dmon-bg0: var(--lwt-accent-color, #0A0A0B);", chrome_css)
+        self.assertIn("--dmon-bg1: var(--toolbar-background-color, #111112);", chrome_css)
+        self.assertIn("--dmon-field-focus-text: var(--toolbar-field-text-color-focus,", chrome_css)
+        self.assertNotIn("var(--toolbar-bgcolor,", chrome_css)
+        self.assertNotIn("var(--toolbar-field-color,", chrome_css)
+        self.assertIn("#urlbar-input::placeholder", chrome_css)
 
     def test_browser_xpi_packs_live_theme_background_script(self):
         import json as _json
