@@ -61,6 +61,16 @@ class WindowTitleIcons(unittest.TestCase):
         self.assertIn("\U000F0239 ", payload["text"])
         self.assertEqual(payload["class"], "idle")
 
+    def test_title_icons_inherit_the_live_waybar_foreground(self):
+        for busy, title in ((False, ""), (False, "Focused"), (True, "Running")):
+            with self.subTest(busy=busy, title=title):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    WT.emit(busy, title, "kitty")
+                markup = json.loads(buf.getvalue())["text"]
+                self.assertIn("font_family='JetBrainsMono Nerd Font'", markup)
+                self.assertNotRegex(markup, r"color=|foreground=|fgalpha=")
+
 
 if __name__ == "__main__":
     unittest.main()

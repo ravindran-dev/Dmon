@@ -26,7 +26,6 @@
     { "type": "uptime", "key": "uptime" },
     "break",
     { "type": "cpu", "key": "cpu" },
-    { "type": "gpu", "key": "gpu", "hideType": "none" },
     { "type": "memory", "key": "memory" },
     { "type": "display", "key": "display" },
     { "type": "shell", "key": "shell" },

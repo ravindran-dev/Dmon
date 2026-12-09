@@ -4,7 +4,7 @@
 Replaces sway/window. Follows the focused window over sway's IPC event
 stream. When the title starts with a CLI spinner glyph (Claude Code cycles
 ◐/◑, others use braille or ✳✶✻ frames) those 1-char frames are stripped and
-replaced by our own 14 fps circular loader (a sweeping ring, theme grey). Fixed width while running, so the
+replaced by our own 14 fps circular loader (a sweeping ring, the theme’s text color). Fixed width while running, so the
 centred module never jitters.
 
 Prints one JSON object per line for waybar (return-type json).
@@ -16,16 +16,6 @@ import subprocess
 import sys
 import threading
 import time
-import sys as _sys, os as _os
-_sys.path.insert(0, _os.path.expanduser("~/.local/share/dmon/lib"))
-try:
-    from dmon_theme import hex_ as _tok, rgb as _rgb
-except ImportError:  # Dmon Core not installed: keep the Void defaults
-    _V = {"fg": "#F4F6F8", "fg2": "#A4ADB8", "fg3": "#747E8A", "accent": "#B8F53D", "bg1": "#101419", "surface": "#181D24", "faint": "#46505C"}
-    def _tok(n): return _V.get(n, "#F4F6F8")
-    def _rgb(n):
-        h = _tok(n).lstrip("#"); return tuple(int(h[i:i+2], 16) / 255 for i in (0, 2, 4))
-
 
 MAX_LEN = 26
 FPS = 14
@@ -139,7 +129,7 @@ FRAMES = [chr(c) for c in range(0xE3C8, 0xE3E4)]
 
 def loader(phase):
     i = int(phase * len(FRAMES)) % len(FRAMES)
-    return f"<span color='{_tok("accent")}' size='11264'>{FRAMES[i]}</span>"
+    return f"<span font_family='JetBrainsMono Nerd Font' size='11264'>{FRAMES[i]}</span>"
 
 
 def clip(s):
@@ -149,7 +139,7 @@ def clip(s):
 def emit(busy, rest, app_id="", phase=0.0):
     if not rest and not busy:
         out = {
-            "text": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂚</span>",
+            "text": "<span font_family='JetBrainsMono Nerd Font'>󰂚</span>",
             "class": "empty",
             "tooltip": "Notifications &amp; Active Window",
         }
@@ -159,7 +149,7 @@ def emit(busy, rest, app_id="", phase=0.0):
             text = loader(phase) + "  " + text
         else:
             icon = window_icon(app_id, rest)
-            text = f"<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon} </span>" + text
+            text = f"<span font_family='JetBrainsMono Nerd Font'>{icon} </span>" + text
         out = {"text": text, "class": "busy" if busy else "idle", "tooltip": html.escape(rest)}
     sys.stdout.write(json.dumps(out) + "\n")
     sys.stdout.flush()
