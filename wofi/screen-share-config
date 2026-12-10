@@ -1,0 +1,9 @@
+prompt=Share a screen or window
+location=center
+layer=overlay
+width=620
+insensitive=true
+no_custom_entry=true
+allow_images=false
+allow_markup=false
+dmenu-print_line_num=true

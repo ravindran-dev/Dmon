@@ -39,6 +39,13 @@ inactivity and suspends after twenty seconds. Input wakes the displays and
 restarts the idle timers. Unlocking or reconnecting power cancels the battery
 timers. The normal idle settings still apply on external power.
 
+## Screen sharing and calls
+
+On Sway, Dmon opens a themed picker for the screens and windows offered by
+the requesting app. Press Escape to cancel. Sharing is capped at 30 fps.
+Use the system microphone for calls and select Clean Mic explicitly when
+you want its extra noise processing for dictation.
+
 ## NVIDIA GPU power on hybrid laptops
 
 Install the dedicated NVIDIA helper once from the repository.

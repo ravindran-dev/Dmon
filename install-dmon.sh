@@ -201,7 +201,10 @@ fi
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/clipboard-config" "$CFG/wofi/clipboard-config"
 put "$REPO/wofi/power-config"     "$CFG/wofi/power-config"
+put "$REPO/wofi/screen-share-config" "$CFG/wofi/screen-share-config"
 put "$REPO/wofi/style.css"       "$CFG/wofi/style.css"
+put "$REPO/portal/wlr-sway.conf" "$CFG/xdg-desktop-portal-wlr/sway"
+put "$REPO/portal/share-picker.py" "$CFG/xdg-desktop-portal-wlr/dmon-share-picker.py"
 say "done"
 
 # Dmon New Tab for Firefox: helper + manifests (the add-on itself needs one sudo, see its output)
@@ -254,7 +257,7 @@ else
 fi
 
 # ---------------------------------------------------------------- pipewire clean mic
-# WebRTC echo-cancel/noise-suppress "Clean Mic" source (used by OpenWhispr)
+# Optional WebRTC noise-suppressed source for dictation and manual selection.
 put "$REPO/pipewire-clean-mic.conf" "$CFG/pipewire/pipewire.conf.d/60-graphite-clean-mic.conf"   # name kept: pipewire node ids depend on it
 
 # ---------------------------------------------------------------- Dmon Core: CLI, data, icons
