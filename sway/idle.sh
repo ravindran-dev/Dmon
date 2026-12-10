@@ -9,18 +9,16 @@ S="${XDG_CONFIG_HOME:-$HOME/.config}/sway"
 L="$S/lock.sh"
 B="$S/brightness.sh"
 
+export DMON_SWAY_DIR="$S" DMON_LOCK="$L" DMON_BRIGHTNESS="$B"
+
+set --
 if "$S/autolock-enabled.sh"; then
-  exec swayidle -w \
-    timeout 270 "$B dim" resume "$B undim" \
-    timeout 300 "$L && swaymsg \"output * power off\"" resume 'swaymsg "output * power on"' \
-    timeout 30 '(pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null || pgrep -f 'quickshell -c dmon-lock' >/dev/null) && swaymsg "output * power off"' \
-       resume 'swaymsg "output * power on"' \
-    before-sleep "$S/before-sleep.sh" \
-    lock "$L"
-else
-  exec swayidle -w \
-    timeout 30 '(pgrep -x hyprlock >/dev/null || pgrep -x swaylock >/dev/null || pgrep -f 'quickshell -c dmon-lock' >/dev/null) && swaymsg "output * power off"' \
-       resume 'swaymsg "output * power on"' \
-    before-sleep "$S/before-sleep.sh" \
-    lock "$L"
+  set -- timeout 270 '"$DMON_BRIGHTNESS" dim' resume '"$DMON_BRIGHTNESS" undim' \
+    timeout 300 '"$DMON_LOCK" && swaymsg "output * power off"' resume 'swaymsg "output * power on"'
 fi
+
+exec swayidle -w "$@" \
+  timeout 30 '"$DMON_LOCK" --ready && swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
+  before-sleep '"$DMON_SWAY_DIR/before-sleep.sh"' \
+  after-resume '"$DMON_SWAY_DIR/resume-fix.sh"' \
+  lock '"$DMON_LOCK"'

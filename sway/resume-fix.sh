@@ -8,13 +8,18 @@
 # already believes the output is "on" (it just never got the memo that the
 # panel's backlight power actually went off) - forcing power off, then on,
 # guarantees a real DPMS transition instead of a no-op.
+S="${XDG_CONFIG_HOME:-$HOME/.config}/sway"
+R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+exec 9>"$R/graphite-resume-${WAYLAND_DISPLAY##*/}.lock"
+flock -n 9 || exit 0
+
 swaymsg 'output * power off'
 sleep 0.3
 swaymsg 'output * power on'
 
 # Restore whatever brightness was active before sleep - some panels reset to a
 # low default across resume.
-/home/ravi/.config/sway/brightness.sh restore >/dev/null 2>&1
+"$S/brightness.sh" restore >/dev/null 2>&1
 
 # Re-apply saved wallpaper (awww-daemon --no-cache can reset to 000000 across DPMS/sleep).
-python3 "$HOME/.config/sway/wallpaper/wallpaper.py" restore >/dev/null 2>&1 &
+python3 "$S/wallpaper/wallpaper.py" restore >/dev/null 2>&1 9>&- &

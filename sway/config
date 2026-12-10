@@ -70,7 +70,7 @@ bindsym $mod+Shift+n exec makoctl dismiss --all
 # Restore with: exec nm-applet
 exec wl-paste --type text --watch cliphist store
 exec wl-paste --type image --watch cliphist store
-exec_always sh -c 'pkill -x swayidle || true; exec /home/ravi/.config/sway/idle.sh'
+exec_always sh -c 'pkill -u "$(id -u)" -f "^swayidle -w .*before-sleep" || true; exec "$HOME/.config/sway/idle.sh"'
 exec_always /home/ravi/.config/sway/power-mode.sh --watch
 # A reload re-applies swayfx.conf (blur/shadows on): put power-saver back.
 exec_always /home/ravi/.config/sway/power-mode.sh --reapply

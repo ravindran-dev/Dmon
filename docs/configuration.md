@@ -29,6 +29,13 @@ autolock = true     # true | false (idle, sleep, and lid auto-lock)
 the parse error, never silently replaced. Add a theme by copying a JSON file
 in `branding/themes/` (all 20 colour tokens are required; the tests enforce it).
 
+## Lock and sleep on battery
+
+After a confirmed lock, Dmon turns off the displays after four seconds of
+inactivity and suspends after twenty seconds. Input wakes the displays and
+restarts the idle timers. Unlocking or reconnecting power cancels the battery
+timers. The normal idle settings still apply on external power.
+
 ## NVIDIA GPU power on hybrid laptops
 
 Install the dedicated NVIDIA helper once from the repository.

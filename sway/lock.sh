@@ -5,11 +5,9 @@ config="${XDG_CONFIG_HOME:-$HOME/.config}"
 state="$R/graphite-lock-${WAYLAND_DISPLAY##*/}"
 log="$R/graphite-lock.log"
 umask 077
-exec 9>"$state.lock"
-flock -w 4 9 || exit 1
 
 locker_alive() {
-  read -r pid backend 2>/dev/null < "$state.pid" || return 1
+  [ -r "$state.pid" ] && read -r pid backend < "$state.pid" || return 1
   case "$backend" in quickshell|hyprlock|swaylock) ;; *) return 1 ;; esac
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
   [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "$backend" ]
@@ -23,6 +21,17 @@ lock_ready() {
     swaylock) [ -s "$state.ready" ] ;;
   esac
 }
+
+case "${1:-}" in
+  --ready)
+    lock_ready && { [ "$#" -eq 1 ] || [ "$pid" = "$2" ]; }
+    exit $? ;;
+  ''|--lock-only) ;;
+  *) exit 2 ;;
+esac
+
+exec 9>"$state.lock"
+flock -w 4 9 || exit 1
 
 if ! locker_alive; then
   : > "$log"
@@ -66,7 +75,12 @@ fi
 
 n=0
 while [ "$n" -lt 100 ]; do
-  lock_ready && exit 0
+  if lock_ready; then
+    if [ "${1:-}" != --lock-only ]; then
+      "$config/sway/lock-power.sh" watch "$pid" >>"$R/graphite-lock-power.log" 2>&1 9>&- &
+    fi
+    exit 0
+  fi
   sleep 0.05
   n=$((n + 1))
 done
