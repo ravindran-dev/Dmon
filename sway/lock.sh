@@ -44,11 +44,8 @@ if ! locker_alive; then
     swaymsg 'bindsym --locked space nop' >/dev/null 2>&1 || :
     trap 'swaymsg "unbindsym --locked space" >/dev/null 2>&1 || :' EXIT
 
-    # Experimental, OFF by default: the animated SDDM-style lock (Quickshell
-    # session lock). It misbehaved on the real lock (missing widgets, no
-    # unlock) with this system's Qt/Quickshell mismatch, so it only runs if you
-    # create ~/.config/dmon/lock-animated. If it cannot start or dies, the
-    # classic hyprlock below takes over.
+    # Experimental Quickshell alternative. The existing opt-in marker keeps
+    # selecting it; Hyprlock is the default on this session.
     if command -v quickshell >/dev/null && [ -f "$config/quickshell/dmon-lock/shell.qml" ] \
        && [ -e "$config/dmon/lock-animated" ]; then
       quickshell -c dmon-lock >>"$log" 2>&1 &

@@ -180,7 +180,7 @@ fi
 head_ "Dmon Lock, Dmon Launch (wofi)"
 put "$REPO/lock/hyprlock.conf"   "$CFG/sway/graphite/hyprlock.conf"
 put "$REPO/lock/lockinfo.sh"     "$CFG/sway/graphite/lockinfo.sh" 755
-# Animated lock: the SDDM greeter QML as a Quickshell session lock (falls back to hyprlock).
+# Optional Quickshell lock uses the same wallpaper and draws its own gradients.
 for f in shell.qml Controller.qml Greeter.qml preview.qml Orbitron.ttf Orbitron-OFL.txt; do
   put "$REPO/lock/quickshell/$f" "$CFG/quickshell/dmon-lock/$f"
 done
@@ -190,9 +190,14 @@ done
 put "$REPO/session/sddm/dmon-lofi/Orbitron.ttf" "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/Orbitron.ttf"
 command -v fc-cache >/dev/null && fc-cache -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts" >/dev/null 2>&1 || :
 if [[ -f /usr/share/sddm/themes/dmon-lofi/wallpaper.png ]]; then
-  put /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$CFG/sway/graphite/lock-lofi.png"
+  lock_wallpaper=$(mktemp)
+  if python3 "$REPO/lock/render-lofi.py" /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$lock_wallpaper"; then
+    put "$lock_wallpaper" "$CFG/sway/graphite/lock-lofi.png"
+  else
+    put /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$CFG/sway/graphite/lock-lofi.png"
+  fi
+  rm -f "$lock_wallpaper"
 fi
-put "$REPO/lock/petals.sh" "$CFG/sway/graphite/petals.sh" 755
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/clipboard-config" "$CFG/wofi/clipboard-config"
 put "$REPO/wofi/power-config"     "$CFG/wofi/power-config"

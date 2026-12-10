@@ -45,46 +45,6 @@ Item {
         }
     }
 
-    Repeater {
-        model: 26
-        Item {
-            id: petal
-            readonly property real size: (16 + Math.random() * 26) * root.s
-            readonly property real startX: Math.random() * root.width * 1.3
-            readonly property int duration: 9000 + Math.random() * 11000
-            property real progress: 0
-            x: startX - progress * root.width * 0.3
-            y: -60 + progress * (root.height + 120)
-            opacity: 0.35 + Math.random() * 0.45
-            rotation: -30 + progress * (240 + startX % 200)
-
-            Rectangle {
-                width: petal.size
-                height: petal.size * 0.42
-                radius: height / 2
-                topLeftRadius: 0
-                bottomRightRadius: 0
-                color: index % 3 === 0 ? root.accent : "#E5575F"
-                antialiasing: true
-            }
-
-            SequentialAnimation {
-                running: true
-                NumberAnimation {
-                    target: petal; property: "progress"
-                    from: index / 26; to: 1
-                    duration: petal.duration * (1 - index / 26)
-                }
-                NumberAnimation {
-                    target: petal; property: "progress"
-                    from: 0; to: 1
-                    duration: petal.duration
-                    loops: Animation.Infinite
-                }
-            }
-        }
-    }
-
     Column {
         x: 100 * root.s
         y: 112 * root.s
@@ -207,8 +167,8 @@ Item {
 
     Label {
         x: 100 * root.s
-        y: 985 * root.s
-        text: ctl.status
+        y: 955 * root.s
+        text: "LOCKED · SWAY    " + ctl.status
         font.pixelSize: 14 * root.s
         font.weight: Font.Bold
         font.letterSpacing: 1.5 * root.s

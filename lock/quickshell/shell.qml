@@ -1,6 +1,5 @@
 // Dmon Lock - the SDDM "dmon-lofi" greeter as a real ext-session-lock.
-// Same layout, Orbitron type, wallpaper and falling petals as
-// session/sddm/dmon-lofi/Main.qml (see Greeter.qml); PAM unlocks (Controller.qml).
+// Static backdrop, Orbitron type and layout from the Dmon Lofi greeter.
 // Run: quickshell -c dmon-lock   (lock.sh does this; hyprlock is the fallback)
 import QtQuick
 import Quickshell
