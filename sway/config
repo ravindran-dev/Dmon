@@ -106,7 +106,7 @@ exec_always python3 /home/ravi/.config/sway/waybar/scripts/openwhispr-ctl.py wat
 # popup without ~0.3 s of Python/GTK start-up (scripts/popup.sh; one lock each).
 # AI usage popup (Claude/Codex limits) pre-started for an instant open
 exec_always $HOME/.local/bin/ai-usage-popup --serve
-exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher gpu; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done' 
+exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power hub launcher gpu; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done'
 
 ### TERMINAL
 bindsym $mod+Return exec /home/ravi/.config/sway/launch.sh Terminal utilities-terminal kitty $term

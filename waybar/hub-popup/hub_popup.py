@@ -13,6 +13,7 @@ import re
 import shutil
 import signal
 import sys
+import threading
 import tomllib
 
 import cairo
@@ -172,10 +173,15 @@ def _build_blurred_bg(wp, mtime, width, height, scale):
 
         try:
             HUB_CACHE.mkdir(parents=True, exist_ok=True)
+            temporary = cached.with_suffix(f".{os.getpid()}.tmp")
+            try:
+                surf.write_to_png(str(temporary))
+                temporary.replace(cached)
+            finally:
+                temporary.unlink(missing_ok=True)
             for old in HUB_CACHE.glob("bg-*.png"):
                 if old != cached:
                     old.unlink(missing_ok=True)
-            surf.write_to_png(str(cached))
         except OSError:
             pass
 
@@ -388,6 +394,8 @@ class Hub(Gtk.Window):
         self.dismiss_windows = []
         self.bg_surface = None
         self.wallpaper_key = None
+        self.backdrop_loading = False
+        self.closed = False
         self.palette = read_palette() or {"id": "void", "name": "Dmon Void", "mode": "dark", "colors": VOID}
         self.theme_provider = None
         self.theme_rows = {}
@@ -397,6 +405,8 @@ class Hub(Gtk.Window):
         self.panel_w, self.panel_h = PANEL
         self.columns = 2
         self.files = None
+        self.recent_files = []
+        self.file_cards = []
         self.meters = {}
         self.cpu_previous = None
         self.meter_timer = 0
@@ -538,6 +548,7 @@ class Hub(Gtk.Window):
         return GLib.SOURCE_REMOVE
 
     def close_hub(self, _window):
+        self.closed = True
         for timer in (self.appearance_timer, self.palette_timer):
             if timer:
                 GLib.source_remove(timer)
@@ -784,10 +795,16 @@ class Hub(Gtk.Window):
         self.entry.grab_focus()
         self.reveal.set_reveal_child(True)
         self.enable_outside_dismissal()
+        self.load_file_index()
+        GLib.idle_add(self.refresh_metadata)
+
+    def refresh_metadata(self):
+        if self.closed:
+            return GLib.SOURCE_REMOVE
         self.metadata([DMON, "--version"], self.read_version)
-        self.fill_identity()
         self.sync_account()
         self.metadata(["swaymsg", "-rt", "get_version"], self.read_compositor)
+        return GLib.SOURCE_REMOVE
 
     def enable_outside_dismissal(self):
         display = self.get_display()
@@ -811,6 +828,7 @@ class Hub(Gtk.Window):
     def reset_page(self, page):
         self.page = page
         self.theme_rows.clear()
+        self.file_cards.clear()
         self.results = []
         self.grid_entries = []
         self.selected_index = 0
@@ -971,15 +989,42 @@ class Hub(Gtk.Window):
         self.populate_grid(sorted((item for key, item in self.items.items() if key in self.apps),
                                   key=lambda it: it.title.casefold()))
 
-    def all_files(self):
-        if self.files is None:
-            self.files = dash.user_files(Path.home())
-        return self.files
+    def load_file_index(self):
+        def work():
+            paths = dash.user_files(Path.home())
+            recent = dash.recent_files(paths, 6)
+            GLib.idle_add(self.file_index_ready, paths, recent)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def file_index_ready(self, paths, recent):
+        if self.closed:
+            return GLib.SOURCE_REMOVE
+        self.files = paths
+        self.recent_files = recent
+        for body, count in self.file_cards:
+            self.fill_files_card(body, count)
+        if self.page == "search" and self.entry.get_text().strip():
+            selected = self.results[self.selected_index].id if self.results else None
+            self.search_changed(self.entry)
+            for index, item in enumerate(self.results):
+                if item.id == selected:
+                    self.select_index(index)
+                    break
+        return GLib.SOURCE_REMOVE
 
     def files_card(self, title, count):
         card = self.card(title, "dmon-file")
-        found = dash.recent_files(self.all_files(), count)
-        for path, when in found:
+        body = box(True, 10)
+        card.pack_start(body, False, False, 0)
+        self.file_cards.append((body, count))
+        self.fill_files_card(body, count)
+        return card
+
+    def fill_files_card(self, body, count):
+        for child in body.get_children():
+            child.destroy()
+        for path, when in self.recent_files[:count]:
             row = box(False, 12)
             holder = box(False, 0, "file-icon")
             holder.set_center_widget(icon(self.app_icon(Item(f"@file:{path}", "", "", "")), 24))
@@ -997,11 +1042,12 @@ class Hub(Gtk.Window):
             stamp.set_ellipsize(Pango.EllipsizeMode.NONE)
             stamp.set_valign(Gtk.Align.START)
             row.pack_end(stamp, False, False, 0)
-            card.pack_start(button(path.name, row, lambda p=path: self.open_path(p), "file-row"),
+            body.pack_start(button(path.name, row, lambda p=path: self.open_path(p), "file-row"),
                             False, False, 0)
-        if not found:
-            card.pack_start(label("No files yet.", "secondary"), False, False, 0)
-        return card
+        if not self.recent_files:
+            text = "Loading recent files…" if self.files is None else "No files yet."
+            body.pack_start(label(text, "secondary"), False, False, 0)
+        body.show_all()
 
     def system_card(self):
         card = self.card("System", "dmon-screen")
@@ -1231,8 +1277,30 @@ class Hub(Gtk.Window):
             key = None
         if key != self.wallpaper_key:
             self.wallpaper_key = key
-            self.bg_surface = _build_blurred_bg(*key) if key else None
-            self.panel.queue_draw()
+            if not key:
+                self.bg_surface = None
+                self.panel.queue_draw()
+            elif not self.backdrop_loading:
+                self.load_backdrop(key)
+
+    def load_backdrop(self, key):
+        self.backdrop_loading = True
+
+        def work():
+            surface = _build_blurred_bg(*key)
+            GLib.idle_add(self.backdrop_ready, key, surface)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def backdrop_ready(self, key, surface):
+        self.backdrop_loading = False
+        if not self.closed:
+            if key == self.wallpaper_key:
+                self.bg_surface = surface
+                self.panel.queue_draw()
+            elif self.wallpaper_key:
+                self.load_backdrop(self.wallpaper_key)
+        return GLib.SOURCE_REMOVE
 
     def refresh_appearance(self):
         palette = read_palette()
@@ -1353,7 +1421,7 @@ class Hub(Gtk.Window):
         self.reset_page("search")
         words = normalized(query).split()
         files = [Item(f"@file:{path}", path.name, str(path.parent).replace(str(Path.home()), "~", 1), "")
-                 for path in self.all_files() if all(w in normalized(path.name) for w in words)]
+                 for path in self.files or () if all(w in normalized(path.name) for w in words)]
         # Literal app matches first, then files, then scattered-letter app matches.
         found = search(self.items.values(), query, 24)
         exact = [item for item in found if all(

@@ -339,7 +339,7 @@ for p in $(pgrep -f -- "_popup.py --serve" || true); do
   [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null || true
 done
 if [[ -n ${SWAYSOCK:-} ]]; then
-  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power launcher gpu; do
+  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power hub launcher gpu; do
     (setsid python3 "$W/$p-popup/${p}_popup.py" --serve >/dev/null 2>&1 &)
   done
   [[ -x $HOME/.local/bin/ai-usage-popup ]] && (setsid "$HOME/.local/bin/ai-usage-popup" --serve >/dev/null 2>&1 &)
