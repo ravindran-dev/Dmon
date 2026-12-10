@@ -1,0 +1,288 @@
+diff --git a/include/sway/click_ripple.h b/include/sway/click_ripple.h
+new file mode 100644
+index 0000000..2751b33
+--- /dev/null
++++ b/include/sway/click_ripple.h
+@@ -0,0 +1,10 @@
++#ifndef _SWAY_CLICK_RIPPLE_H
++#define _SWAY_CLICK_RIPPLE_H
++
++struct wl_event_loop;
++
++void click_ripple_init(struct wl_event_loop *loop);
++void click_ripple_finish(void);
++void click_ripple_show(double x, double y);
++
++#endif
+diff --git a/sway/click_ripple.c b/sway/click_ripple.c
+new file mode 100644
+index 0000000..9adbd4d
+--- /dev/null
++++ b/sway/click_ripple.c
+@@ -0,0 +1,202 @@
++#include <cairo.h>
++#include <drm_fourcc.h>
++#include <math.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <wlr/interfaces/wlr_buffer.h>
++#include "sway/click_ripple.h"
++#include "sway/tree/root.h"
++#include "util.h"
++
++enum {
++	FRAME_INTERVAL_MS = 16,
++	FRAME_COUNT = 16,
++	RIPPLE_SIZE = 104,
++	MAX_RIPPLES = 8,
++};
++
++struct ripple_frame {
++	struct wlr_buffer buffer;
++	cairo_surface_t *surface;
++};
++
++struct ripple {
++	struct wlr_scene_buffer *node;
++	uint32_t started;
++	unsigned int frame;
++};
++
++static struct wlr_buffer *frames[FRAME_COUNT];
++static struct ripple ripples[MAX_RIPPLES];
++static struct wl_event_source *timer;
++static unsigned int next_ripple;
++static bool timer_armed;
++
++static void destroy_frame(struct wlr_buffer *buffer) {
++	struct ripple_frame *frame = wl_container_of(buffer, frame, buffer);
++	cairo_surface_destroy(frame->surface);
++	free(frame);
++}
++
++static bool read_frame(struct wlr_buffer *buffer, uint32_t flags,
++		void **data, uint32_t *format, size_t *stride) {
++	struct ripple_frame *frame = wl_container_of(buffer, frame, buffer);
++	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE) {
++		return false;
++	}
++	*data = cairo_image_surface_get_data(frame->surface);
++	*format = DRM_FORMAT_ARGB8888;
++	*stride = cairo_image_surface_get_stride(frame->surface);
++	return true;
++}
++
++static void end_frame_access(struct wlr_buffer *buffer) {
++}
++
++static const struct wlr_buffer_impl frame_impl = {
++	.destroy = destroy_frame,
++	.begin_data_ptr_access = read_frame,
++	.end_data_ptr_access = end_frame_access,
++};
++
++static struct wlr_buffer *make_frame(unsigned int index) {
++	struct ripple_frame *frame = calloc(1, sizeof(*frame));
++	if (!frame) {
++		return NULL;
++	}
++
++	frame->surface = cairo_image_surface_create(
++		CAIRO_FORMAT_ARGB32, RIPPLE_SIZE, RIPPLE_SIZE);
++	cairo_t *cr = cairo_create(frame->surface);
++
++	double t = (double)index / FRAME_COUNT;
++	double remaining = 1 - t;
++	double radius = 7 + 37 * (1 - remaining * remaining);
++	double alpha = remaining * remaining;
++	double half = RIPPLE_SIZE / 2.0;
++	const double circle = 2 * acos(-1);
++	cairo_translate(cr, half, half);
++
++	// A thin dark edge keeps the bright ring visible over light windows.
++	cairo_arc(cr, 0, 0, radius, 0, circle);
++	cairo_set_source_rgba(cr, 0.08, 0.055, 0.18, 0.52 * alpha);
++	cairo_set_line_width(cr, 6 - 2 * t);
++	cairo_stroke_preserve(cr);
++
++	cairo_pattern_t *color = cairo_pattern_create_linear(-radius, -radius, radius, radius);
++	cairo_pattern_add_color_stop_rgba(color, 0, 0.25, 0.95, 1, alpha);
++	cairo_pattern_add_color_stop_rgba(color, 0.48, 0.44, 0.62, 1, alpha);
++	cairo_pattern_add_color_stop_rgba(color, 1, 0.95, 0.42, 1, alpha);
++	cairo_set_source(cr, color);
++	cairo_set_line_width(cr, 3.25 - 1.4 * t);
++	cairo_stroke(cr);
++	cairo_pattern_destroy(color);
++
++	cairo_arc(cr, 0, 0, radius * 0.59, 0, circle);
++	cairo_set_source_rgba(cr, 0.65, 0.98, 1, 0.74 * alpha);
++	cairo_set_line_width(cr, 1.65);
++	cairo_stroke(cr);
++
++	cairo_status_t status = cairo_status(cr);
++	cairo_destroy(cr);
++	cairo_surface_flush(frame->surface);
++	if (status != CAIRO_STATUS_SUCCESS) {
++		cairo_surface_destroy(frame->surface);
++		free(frame);
++		return NULL;
++	}
++	wlr_buffer_init(&frame->buffer, &frame_impl, RIPPLE_SIZE, RIPPLE_SIZE);
++	return &frame->buffer;
++}
++
++static void clear_ripple(struct ripple *ripple) {
++	if (ripple->node) {
++		wlr_scene_node_destroy(&ripple->node->node);
++		ripple->node = NULL;
++	}
++}
++
++static int update_ripples(void *data) {
++	uint32_t now = get_current_time_in_msec();
++	timer_armed = false;
++
++	for (unsigned int i = 0; i < MAX_RIPPLES; ++i) {
++		struct ripple *ripple = &ripples[i];
++		if (!ripple->node) {
++			continue;
++		}
++		unsigned int frame = (now - ripple->started) / FRAME_INTERVAL_MS;
++		if (frame >= FRAME_COUNT) {
++			clear_ripple(ripple);
++			continue;
++		}
++		if (frame != ripple->frame) {
++			wlr_scene_buffer_set_buffer(ripple->node, frames[frame]);
++			ripple->frame = frame;
++		}
++		timer_armed = true;
++	}
++	if (timer_armed) {
++		wl_event_source_timer_update(timer, FRAME_INTERVAL_MS);
++	}
++	return 0;
++}
++
++void click_ripple_init(struct wl_event_loop *loop) {
++	for (unsigned int i = 0; i < FRAME_COUNT; ++i) {
++		frames[i] = make_frame(i);
++		if (!frames[i]) {
++			click_ripple_finish();
++			return;
++		}
++	}
++	timer = wl_event_loop_add_timer(loop, update_ripples, NULL);
++	if (!timer) {
++		click_ripple_finish();
++	}
++}
++
++void click_ripple_finish(void) {
++	if (timer) {
++		wl_event_source_remove(timer);
++		timer = NULL;
++	}
++	timer_armed = false;
++	for (unsigned int i = 0; i < MAX_RIPPLES; ++i) {
++		clear_ripple(&ripples[i]);
++	}
++	for (unsigned int i = 0; i < FRAME_COUNT; ++i) {
++		if (frames[i]) {
++			wlr_buffer_drop(frames[i]);
++			frames[i] = NULL;
++		}
++	}
++}
++
++void click_ripple_show(double x, double y) {
++	if (!timer) {
++		return;
++	}
++
++	// The seat layer is excluded from pointer hit testing.
++	struct wlr_scene_buffer *node = wlr_scene_buffer_create(root->layers.seat, NULL);
++	if (!node) {
++		return;
++	}
++	wlr_scene_node_set_position(&node->node,
++		lround(x) - RIPPLE_SIZE / 2, lround(y) - RIPPLE_SIZE / 2);
++
++	struct ripple *ripple = &ripples[next_ripple];
++	next_ripple = (next_ripple + 1) % MAX_RIPPLES;
++	clear_ripple(ripple);
++	*ripple = (struct ripple){
++		.node = node,
++		.started = get_current_time_in_msec(),
++	};
++	wlr_scene_buffer_set_buffer(node, frames[0]);
++
++	if (!timer_armed) {
++		wl_event_source_timer_update(timer, FRAME_INTERVAL_MS);
++		timer_armed = true;
++	}
++}
+diff --git a/sway/input/cursor.c b/sway/input/cursor.c
+index fc0f11f..fb98139 100644
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -18,6 +18,7 @@
+ #include "config.h"
+ #include "log.h"
+ #include "util.h"
++#include "sway/click_ripple.h"
+ #include "sway/commands.h"
+ #include "sway/input/cursor.h"
+ #include "sway/input/keyboard.h"
+@@ -356,7 +357,12 @@ void dispatch_cursor_button(struct sway_cursor *cursor,
+ 		time_msec = get_current_time_in_msec();
+ 	}
+ 
++	double x = cursor->cursor->x;
++	double y = cursor->cursor->y;
+ 	seatop_button(cursor->seat, time_msec, device, button, state);
++	if (state == WL_POINTER_BUTTON_STATE_PRESSED && !server.session_lock.lock) {
++		click_ripple_show(x, y);
++	}
+ }
+ 
+ static void handle_pointer_button(struct wl_listener *listener, void *data) {
+diff --git a/sway/meson.build b/sway/meson.build
+index ecd2865..3eeba5c 100644
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -1,5 +1,6 @@
+ sway_sources = files(
+ 	'animation_manager.c',
++	'click_ripple.c',
+ 	'commands.c',
+ 	'config.c',
+ 	'criteria.c',
+diff --git a/sway/server.c b/sway/server.c
+index 8526b82..c358468 100644
+--- a/sway/server.c
++++ b/sway/server.c
+@@ -62,6 +62,7 @@
+ #include "sway/desktop/idle_inhibit_v1.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/output.h"
++#include "sway/click_ripple.h"
+ #include "sway/server.h"
+ #include "sway/input/cursor.h"
+ #include "sway/tree/root.h"
+@@ -718,6 +719,7 @@ bool server_init(struct sway_server *server) {
+ }
+ 
+ void server_fini(struct sway_server *server) {
++	click_ripple_finish();
+ 	// remove listeners
+ 	wl_list_remove(&server->renderer_lost.link);
+ 	wl_list_remove(&server->new_output.link);
+@@ -759,6 +761,7 @@ void server_fini(struct sway_server *server) {
+ }
+ 
+ bool server_start(struct sway_server *server) {
++	click_ripple_init(server->wl_event_loop);
+ #if WLR_HAS_XWAYLAND
+ 	if (config->xwayland != XWAYLAND_MODE_DISABLED) {
+ 		sway_log(SWAY_DEBUG, "Initializing Xwayland (lazy=%d)",

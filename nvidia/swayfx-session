@@ -44,4 +44,8 @@ export VDPAU_DRIVER=va_gl
 
 # --unsupported-gpu: sway refuses to start while the proprietary nvidia
 # module is loaded, even when it composites on Intel.
+ripple_sway="$HOME/.local/libexec/dmon/click-ripple/sway"
+if [ -x "$ripple_sway" ] && "$ripple_sway" --version >/dev/null 2>&1; then
+  exec "$ripple_sway" --unsupported-gpu "$@"
+fi
 exec sway --unsupported-gpu "$@"

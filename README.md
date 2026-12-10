@@ -63,6 +63,19 @@ theme: `dmon theme set mono`.
 Uninstall: `./install-dmon.sh --uninstall` (and `dmon boot uninstall --run` if
 you installed the splash). Backups are never deleted.
 
+### Optional click ripple
+
+The Dmon SwayFX session can show a cyan-to-violet ripple at each pointer press.
+The ripple fades in about 250 ms, and your cursor keeps its current theme and size.
+With the SwayFX 0.6.1 build dependencies installed, run these from the Dmon checkout.
+
+```bash
+python3 scripts/install-swayfx-click-ripple.py
+install -Dm755 nvidia/swayfx-session "$HOME/.local/bin/swayfx-session"
+```
+
+Select **Dmon Desktop (SwayFX · hybrid GPU)** at your next sign-in.
+
 ## Everyday use
 
 ```bash
