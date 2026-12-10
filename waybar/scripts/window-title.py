@@ -4,8 +4,8 @@
 Replaces sway/window. Follows the focused window over sway's IPC event
 stream. When the title starts with a CLI spinner glyph (Claude Code cycles
 ◐/◑, others use braille or ✳✶✻ frames) those 1-char frames are stripped and
-replaced by our own 14 fps circular loader (a sweeping ring, the theme’s text color). Fixed width while running, so the
-centred module never jitters.
+replaced by a circular loader using the theme's text color. The animation runs
+at a lower rate in power saver and stops if the app stops updating its spinner.
 
 Prints one JSON object per line for waybar (return-type json).
 """
@@ -19,6 +19,8 @@ import time
 
 MAX_LEN = 26
 FPS = 14
+SAVER_FPS = 7
+SPINNER_STALE_AFTER = 8.0
 SAVER_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
 SPINNER = set("◐◑◒◓◴◵◶◷✢✳✶✻✽·⋅∙●○◌◍◎⣾⣽⣻⢿⡿⣟⣯⣷⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏|/-\\")
 DEFAULT_ICON = "\U000F05AF"  # 󰖯
@@ -72,7 +74,7 @@ _SUBSTR_APP_ICONS = tuple(
     if len(name) >= 3
 )
 
-state = {"title": "", "app_id": "", "lock": threading.Lock(), "changed": threading.Event()}
+state = {"title": "", "app_id": "", "updated": 0.0, "lock": threading.Lock(), "changed": threading.Event()}
 
 
 def _normalize_app(raw):
@@ -157,8 +159,9 @@ def emit(busy, rest, app_id="", phase=0.0):
 
 def focused_window():
     try:
-        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout)
-    except (ValueError, OSError):
+        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True,
+                                         timeout=0.5).stdout)
+    except (ValueError, OSError, subprocess.TimeoutExpired):
         return None
     stack = [tree]
     while stack:
@@ -178,62 +181,64 @@ def event_window(line):
         ev = json.loads(line)
     except ValueError:
         return False
+    if not isinstance(ev, dict):
+        return False
     con = ev.get("container")
     if con and ev.get("change") in ("focus", "title"):
         return (con_app_id(con), con.get("name") or "") if con.get("focused") else None
     return False
 
 
+def set_window(win):
+    if win is None:
+        return
+    app_id, title = win
+    with state["lock"]:
+        if title != state["title"] or app_id != state["app_id"]:
+            state.update(app_id=app_id, title=title, updated=time.monotonic())
+            state["changed"].set()
+
+
 def watch():
-    """Re-read the focused window on every window/workspace event."""
+    """Follow focused window and workspace events, including after a reconnect."""
     while True:
-        proc = subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", '["window","workspace"]'],
-                                stdout=subprocess.PIPE, text=True)
-        for line in proc.stdout:
-            win = event_window(line)
-            if win is False:          # event doesn't carry it: ask sway
-                win = focused_window()
-            if win is None:
-                continue
-            app_id, title = win
-            with state["lock"]:
-                if title != state["title"] or app_id != state["app_id"]:
-                    state["app_id"] = app_id
-                    state["title"] = title
-                    state["changed"].set()
-        time.sleep(1)  # sway restarted / reloaded - resubscribe
+        try:
+            with subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", '["window","workspace"]'],
+                                  stdout=subprocess.PIPE, text=True) as proc:
+                set_window(focused_window())
+                for line in proc.stdout:
+                    win = event_window(line)
+                    set_window(focused_window() if win is False else win)
+        except OSError:
+            pass
+        time.sleep(1)
+
+
+def spinner_frame(title, updated, now, saver):
+    busy, rest = split_spinner(title)
+    fps = SAVER_FPS if saver else FPS
+    if busy and now - updated < SPINNER_STALE_AFTER:
+        frame = int(now * fps) % (2 * fps)
+        return rest, frame / (2 * fps), 1.0 / fps
+    return rest, None, 5.0
 
 
 def main():
-    initial = focused_window()
-    if initial is not None:
-        state["app_id"], state["title"] = initial
+    set_window(focused_window())
     threading.Thread(target=watch, daemon=True).start()
     last = None
-    phase = 0.0
     while True:
         with state["lock"]:
             app_id = state["app_id"]
             title = state["title"]
+            updated = state["updated"]
             state["changed"].clear()
-        busy, rest = split_spinner(title)
-        if busy and os.path.exists(SAVER_FLAG):
-            if (busy, rest, app_id) != last:        # power-saver: one still frame, no 14 fps redraw
-                emit(True, rest, app_id)
-            last = (busy, rest, app_id)
-            state["changed"].wait(5)
-            continue
-        if busy:
-            emit(True, rest, app_id, phase)
-            phase = (phase + 1.0 / (FPS * 2.0)) % 1.0   # one turn / 2 s
-            state["changed"].wait(1.0 / FPS)
-        else:
-            if (busy, rest, app_id) != last:
-                emit(False, rest, app_id)
-            last = (busy, rest, app_id)
-            state["changed"].wait(5)
-            continue
-        last = (busy, rest, app_id)
+        rest, phase, wait = spinner_frame(title, updated, time.monotonic(), os.path.exists(SAVER_FLAG))
+        shown = rest, app_id, phase
+        if shown != last:
+            emit(phase is not None, rest, app_id, phase or 0.0)
+            last = shown
+        state["changed"].wait(wait)
 
 
 if __name__ == "__main__":

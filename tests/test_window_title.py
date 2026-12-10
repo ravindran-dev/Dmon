@@ -71,6 +71,15 @@ class WindowTitleIcons(unittest.TestCase):
                 self.assertIn("font_family='JetBrainsMono Nerd Font'", markup)
                 self.assertNotRegex(markup, r"color=|foreground=|fgalpha=")
 
+    def test_power_saver_animates_active_title_but_clears_a_stale_spinner(self):
+        rest, first, interval = WT.spinner_frame("⠹ Removing temporary files", 100, 100, True)
+        _, second, _ = WT.spinner_frame("⠹ Removing temporary files", 100, 100.2, True)
+        self.assertEqual(rest, "Removing temporary files")
+        self.assertNotEqual(first, second)
+        self.assertEqual(interval, 1 / WT.SAVER_FPS)
+        self.assertEqual(WT.spinner_frame("⠹ Removing temporary files", 100, 108, True),
+                         (rest, None, 5.0))
+
 
 if __name__ == "__main__":
     unittest.main()
