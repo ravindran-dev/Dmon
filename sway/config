@@ -75,7 +75,7 @@ exec_always /home/ravi/.config/sway/power-mode.sh --watch
 # A reload re-applies swayfx.conf (blur/shadows on): put power-saver back.
 exec_always /home/ravi/.config/sway/power-mode.sh --reapply
 # Password prompts for polkit (hotspot start, nm-connection-editor, ...).
-exec /usr/lib/polkit-kde-authentication-agent-1
+exec sh -c 'agent="${XDG_CONFIG_HOME:-$HOME/.config}/sway/polkit-agent.sh"; if [ -x "$agent" ]; then exec "$agent"; fi; exec /usr/lib/polkit-kde-authentication-agent-1'
 # Stops this session's background scripts on logout so they can't linger and
 # block the next login's copies.
 exec_always /home/ravi/.config/sway/session-cleanup.sh
@@ -254,7 +254,8 @@ for_window [app_id="thunar" title="^(Confirm to replace files|Attention|Rename|C
 # Generic file transfers, pickers, auth prompts, and utility popups
 for_window [title="(?i)^(File Operation Progress|Copying .*|Moving .*|Deleting .*|Extracting .*|Compressing .*|Confirm .*|Open File.*|Save File.*|Save As.*|Choose File.*|Select Folder.*|Select File.*|Authentication Required)$"] floating enable, move position center
 for_window [app_id="^xdg-desktop-portal-"] floating enable, resize set 900 620, move position center
-for_window [app_id="^(pavucontrol|nm-connection-editor|blueman-manager|polkit-gnome-authentication-agent-1|lxqt-policykit-agent|org\.kde\.polkit-kde-authentication-agent-1)$"] floating enable, move position center
+for_window [app_id="^(pavucontrol|nm-connection-editor|blueman-manager|polkit-gnome-authentication-agent-1|lxqt-policykit-agent)$"] floating enable, move position center
+for_window [app_id="^org[.]kde[.]polkit-kde-authentication-agent-1$"] floating enable, move position center, exec /home/ravi/.config/sway/polkit-center.sh
 for_window [app_id="^(org\.gnome\.Calculator|gnome-calculator|galculator|qalculate-gtk)$"] floating enable, move position center
 for_window [title="^Picture-in-Picture$"] floating enable, sticky enable
 

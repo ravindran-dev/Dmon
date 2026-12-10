@@ -1,0 +1,33 @@
+# {{theme_name}} palette for the native KDE authentication dialog.
+[General]
+font=JetBrainsMono Nerd Font,10
+
+[Icons]
+Theme={{qt_icon_theme}}
+
+[Colors:Window]
+BackgroundNormal={{surface|rgb}}
+ForegroundNormal={{fg|rgb}}
+ForegroundInactive={{fg2|rgb}}
+ForegroundActive={{fg2|rgb}}
+ForegroundNegative={{error|rgb}}
+ForegroundNeutral={{warning|rgb}}
+ForegroundPositive={{success|rgb}}
+
+[Colors:View]
+BackgroundNormal={{bg1|rgb}}
+ForegroundNormal={{fg|rgb}}
+ForegroundInactive={{fg2|rgb}}
+DecorationFocus={{accent|rgb}}
+DecorationHover={{accent_hover|rgb}}
+
+[Colors:Button]
+BackgroundNormal={{elevated|rgb}}
+ForegroundNormal={{fg|rgb}}
+ForegroundInactive={{fg2|rgb}}
+DecorationFocus={{accent|rgb}}
+DecorationHover={{accent_hover|rgb}}
+
+[Colors:Selection]
+BackgroundNormal={{accent|rgb}}
+ForegroundNormal={{on_accent|rgb}}

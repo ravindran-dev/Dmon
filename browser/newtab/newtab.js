@@ -180,7 +180,128 @@ $("adder").addEventListener("submit", async (e) => {
 });
 $("a-cancel").addEventListener("click", () => { $("adder").hidden = true; $("q").focus(); });
 
+// ---------------------------------------------------------------- recent history
+const historyApi = api?.history;
+const RECENT_LIMIT = 10;
+let historyRequest = 0;
+
+async function recentPages() {
+  // Firefox returns one entry per URL, newest first. Search farther back if
+  // non-web entries take up space in the first batch.
+  let maxResults = RECENT_LIMIT * 2;
+  while (true) {
+    const items = await historyApi.search({ text: "", startTime: 0, maxResults });
+    const pages = items.filter((item) => /^https?:\/\//i.test(item.url));
+    if (pages.length >= RECENT_LIMIT || items.length < maxResults) {
+      return pages.slice(0, RECENT_LIMIT);
+    }
+    maxResults *= 2;
+  }
+}
+
+function recentFavicon(icon, sources) {
+  const fallbacks = [...new Set(sources.filter((url) => typeof url === "string" && /^(https?:\/\/|data:image\/)/i.test(url)))];
+  const img = document.createElement("img");
+  img.alt = "";
+  img.draggable = false;
+  img.referrerPolicy = "no-referrer";
+  function tryNext() {
+    const url = fallbacks.shift();
+    if (url) img.src = url;
+  }
+  img.addEventListener("load", () => {
+    icon.classList.add("has-icon");
+    icon.replaceChildren(img);
+  }, { once: true });
+  img.addEventListener("error", tryNext);
+  tryNext();
+}
+
+function recentLink(page, tabs, icons) {
+  const domain = host(page.url);
+  const title = page.title?.trim() || domain;
+  const link = document.createElement("a");
+  link.href = page.url;
+  link.title = title === domain ? page.url : title;
+
+  const icon = document.createElement("span");
+  icon.className = "recent-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = domain.charAt(0).toUpperCase();
+  const { origin } = new URL(link.href);
+  const openPage = tabs.find((tab) => tab.url === link.href);
+  const openSite = tabs.find((tab) => tab.url?.startsWith(`${origin}/`));
+  recentFavicon(icon, [openPage?.favIconUrl, openSite?.favIconUrl, icons[domain], `${origin}/favicon.ico`]);
+
+  const label = document.createElement("span");
+  label.className = "recent-label";
+  const name = document.createElement("span");
+  name.className = "recent-title";
+  name.textContent = title;
+  label.append(name);
+  if (title !== domain) {
+    const site = document.createElement("span");
+    site.className = "recent-domain";
+    site.textContent = domain;
+    label.append(site);
+  }
+
+  const item = document.createElement("li");
+  link.append(icon, label);
+  item.append(link);
+  return item;
+}
+
+function showRecentPages(pages, message, tabs = [], icons = {}) {
+  const list = $("recent-list");
+  const focusedUrl = list.contains(document.activeElement) ? document.activeElement.href : null;
+  list.replaceChildren(...pages.map((page) => recentLink(page, tabs, icons)));
+  list.hidden = pages.length === 0;
+  $("recent-status").textContent = message;
+  $("recent-status").hidden = !message;
+  if (focusedUrl) {
+    const link = Array.from(list.querySelectorAll("a")).find((item) => item.href === focusedUrl);
+    (link || $("q")).focus();
+  }
+}
+
+async function loadHistory() {
+  if (api?.extension?.inIncognitoContext) {
+    showRecentPages([], "History is hidden in private windows.");
+    return;
+  }
+  if (!historyApi) {
+    showRecentPages([], "Browsing history is unavailable.");
+    return;
+  }
+  const request = ++historyRequest;
+  try {
+    const [pages, tabs, icons] = await Promise.all([
+      recentPages(),
+      api.tabs.query({}).then((tabs) => tabs.filter((tab) => !tab.incognito && tab.favIconUrl)).catch(() => []),
+      get("icons", {}).catch(() => ({})),
+    ]);
+    if (request === historyRequest) showRecentPages(pages, pages.length ? "" : "No pages visited yet.", tabs, icons);
+  } catch (_) {
+    if (request === historyRequest) showRecentPages([], "Browsing history is unavailable.");
+  }
+}
+
+function refreshHistory() {
+  if (!document.hidden) loadHistory();
+}
+if (!api?.extension?.inIncognitoContext) {
+  historyApi?.onVisited.addListener(refreshHistory);
+  historyApi?.onTitleChanged?.addListener(refreshHistory);
+  historyApi?.onVisitRemoved.addListener(refreshHistory);
+  api?.tabs.onUpdated.addListener((_id, _change, tab) => {
+    if (!tab.incognito) refreshHistory();
+  }, { properties: ["favIconUrl"] });
+}
+
 // ---------------------------------------------------------------- start
-loadTheme(); weather(); loadEngines(); dock();
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadTheme(); $("q").focus(); } });
+loadTheme(); weather(); loadEngines(); dock(); loadHistory();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { loadTheme(); loadHistory(); $("q").focus(); }
+});
 window.addEventListener("focus", loadTheme);

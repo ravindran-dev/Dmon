@@ -132,7 +132,7 @@ else
 fi
 for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py device-monitor.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
-         volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py; do
+         volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py polkit-agent.sh polkit-center.sh; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
 done
 say "config, swayfx.conf, helper scripts"
@@ -368,7 +368,10 @@ if [[ -n ${SWAYSOCK:-} ]] && swaymsg -t get_version >/dev/null 2>&1; then
     note "config validation reported errors - NOT reloading:"
     sway --validate -c "$CFG/sway/config" 2>&1 | grep ERROR | sed 's/^/    /'
   else
-    swaymsg reload >/dev/null && say "sway reloaded"
+    if swaymsg reload >/dev/null; then
+      say "sway reloaded"
+      swaymsg exec '"${XDG_CONFIG_HOME:-$HOME/.config}/sway/polkit-agent.sh"' >/dev/null
+    fi
   fi
   if command -v mako >/dev/null; then
     pkill -x swaync 2>/dev/null || true

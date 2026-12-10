@@ -32,6 +32,7 @@ case "$mode" in
   full)
     file="$dir/screenshot-$ts.png"
     grim "$file" || exit 1
+    wl-copy --type image/png < "$file"
     shutter
     ;;
   area)

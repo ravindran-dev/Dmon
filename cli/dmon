@@ -15,6 +15,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -220,6 +221,8 @@ def targets() -> list[tuple[str, Path, str | None]]:
         ("gtk-colors.css", THEME_OUT / "colors.css", None),
         ("sway-theme.conf", sway / "dmon-theme.conf", "sway"),
         ("swayfx-theme.conf", sway / "dmon-theme-fx.conf", "sway"),
+        ("polkit-quick.conf", THEME_OUT / "polkit-quick.conf", None),
+        ("polkit-kdeglobals", THEME_OUT / "polkit-kde" / "kdeglobals", None),
         ("mako.conf", XDG_CONFIG / "mako" / "config", "mako"),
         ("kitty-theme.conf", XDG_CONFIG / "kitty" / "dmon-theme.conf", "kitty"),
         ("foot-theme.ini", XDG_CONFIG / "foot" / "dmon-theme.ini", "foot"),
@@ -271,6 +274,8 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
     }
     colors = t["colors"]
     light = t["mode"] == "light"
+    extra["qt_theme"] = "Light" if light else "Dark"
+    extra["qt_icon_theme"] = "breeze" if light else "breeze-dark"
     # Light terminals stay see-through but a bit less, so dark wallpaper areas do
     # not grey them out. The contrast floor rescues programs that draw pale text.
     extra["wave_opacity"] = "0.92" if tid == "clay" else "0.14"
@@ -556,6 +561,9 @@ def apply_theme_live(theme: dict) -> None:
     result = run(["swaymsg", "; ".join(commands)])
     if result.returncode != 0:
         warn("sway: some theme directives could not be applied")
+    agent = XDG_CONFIG / "sway/polkit-agent.sh"
+    if agent.is_file():
+        run(["swaymsg", "exec " + shlex.quote(str(agent))])
     uid = str(os.getuid())
     for command in (["makoctl", "reload"], ["pkill", "-u", uid, "-USR1", "-x", "kitty"],
                     ["pkill", "-u", uid, "-USR2", "-x", "btop"]):
