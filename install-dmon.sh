@@ -256,9 +256,12 @@ else
   note "skipped: $DOTFILES/openwhispr not found"
 fi
 
-# ---------------------------------------------------------------- pipewire clean mic
+# ---------------------------------------------------------------- PipeWire microphone profiles
 # Optional WebRTC noise-suppressed source for dictation and manual selection.
 put "$REPO/pipewire-clean-mic.conf" "$CFG/pipewire/pipewire.conf.d/60-graphite-clean-mic.conf"   # name kept: pipewire node ids depend on it
+# Optional voice EQ runs as a separate client when enabled by the user.
+put "$REPO/pipewire/voice-mic.conf" "$CFG/pipewire/dmon-voice-mic.conf"
+put "$REPO/pipewire/dmon-voice-mic.service" "$CFG/systemd/user/dmon-voice-mic.service"
 
 # ---------------------------------------------------------------- Dmon Core: CLI, data, icons
 head_ "Dmon Core (dmon CLI, themes, brand assets)"

@@ -46,6 +46,11 @@ the requesting app. Press Escape to cancel. Sharing is capped at 30 fps.
 Use the system microphone for calls and select Clean Mic explicitly when
 you want its extra noise processing for dictation.
 
+To try gentler voice processing, run `systemctl --user daemon-reload` and
+`systemctl --user enable --now dmon-voice-mic.service`, then select
+**Dmon Voice Mic** in the app. It uses the laptop's Digital Microphone with
+a low cut and mild EQ. The capture activates when an app uses the input.
+
 ## NVIDIA GPU power on hybrid laptops
 
 Install the dedicated NVIDIA helper once from the repository.

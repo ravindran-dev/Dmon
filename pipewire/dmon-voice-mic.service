@@ -1,0 +1,12 @@
+[Unit]
+Description=Dmon Voice Mic equalizer
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=/usr/bin/pipewire -c %E/pipewire/dmon-voice-mic.conf
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
