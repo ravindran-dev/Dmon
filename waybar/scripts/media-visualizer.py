@@ -26,20 +26,22 @@ import sys
 
 CAVA_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "media-visualizer-cava.conf")
 BARS = "▁▂▃▄▅▆▇█"
+BAR_COUNT = 8
 MAX_LABEL = 20
 FIELD_SEP = "\x1f"  # ASCII unit separator - won't collide with real track text
 # Resting-state glyph shown when no MPRIS player exists at all (app closed/
 # quit, not just paused) - level 1 rather than the flattest level 0 so it
 # still reads as a wave shape at rest, not a blank dash. No title text
 # alongside it: there's no track to name.
-STATIC_WAVE = BARS[1] * 8
+STATIC_WAVE = BARS[1] * BAR_COUNT
 
 state = {"status": None, "title": None, "artist": None}
 SAVER_FLAG = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
 BAR_CACHE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-bar-media.txt")
 _LAST_CACHE_KEY = None
-cava_proc = None
 cava_task = None
+saver_mode = False
+current_wave = ""
 
 
 def _publish_media_cache(text):
@@ -54,7 +56,7 @@ def _publish_media_cache(text):
             pass
 
 
-def render(wave=""):
+def render():
     status = state["status"]
     title = state["title"] or "Unknown"
     artist = state["artist"]
@@ -79,7 +81,7 @@ def render(wave=""):
     if len(label) > MAX_LABEL:
         label = label[:MAX_LABEL - 1] + "…"
 
-    text = f"{wave}  {label}" if wave else label
+    text = f"{current_wave or STATIC_WAVE}  {label}"
     _publish_media_cache(text)
     cls = "playing"
     tooltip = title + (f"\nby {artist}" if artist else "") + f"\n{status}"
@@ -87,48 +89,62 @@ def render(wave=""):
 
 
 async def stop_cava():
-    global cava_proc, cava_task
-    if cava_task is not None:
-        cava_task.cancel()
-        cava_task = None
-    if cava_proc is not None:
-        proc, cava_proc = cava_proc, None
-        proc.terminate()
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=1)
-        except asyncio.TimeoutError:
-            proc.kill()
+    global cava_task, current_wave
+    task, cava_task = cava_task, None
+    current_wave = ""
+    if task is not None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def run_cava():
-    global cava_proc
-    cava_proc = await asyncio.create_subprocess_exec(
-        "cava", "-p", CAVA_CONFIG,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    while True:
-        line = await cava_proc.stdout.readline()
-        if not line:
-            break
-        try:
-            levels = [int(v) for v in line.decode().strip().split(";") if v.strip()]
-        except ValueError:
-            continue
-        wave = "".join(BARS[max(0, min(v, 7))] for v in levels)
-        render(wave)
+    global current_wave
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "cava", "-p", CAVA_CONFIG,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+    except OSError:
+        return
+    clock = asyncio.get_running_loop().time
+    last_render = float("-inf")
+    try:
+        while line := await proc.stdout.readline():
+            try:
+                levels = [int(v) for v in line.strip().split(b";") if v]
+            except ValueError:
+                continue
+            if len(levels) != BAR_COUNT or state["status"] != "Playing":
+                continue
+            wave = "".join(BARS[max(0, min(v, len(BARS) - 1))] for v in levels)
+            now = clock()
+            if wave != current_wave and (not saver_mode or now - last_render >= 1 / 7):
+                current_wave = wave
+                last_render = now
+                render()
+    finally:
+        if proc.returncode is None:
+            try:
+                proc.terminate()
+                await asyncio.wait_for(proc.wait(), timeout=1)
+            except ProcessLookupError:
+                pass
+            except asyncio.TimeoutError:
+                if proc.returncode is None:
+                    proc.kill()
+                await proc.wait()
 
 
 async def sync_cava_to_status():
-    global cava_task
-    should_run = (state["status"] == "Playing" and shutil.which("cava") is not None
-                  and not os.path.exists(SAVER_FLAG))
+    global cava_task, saver_mode
+    saver_mode = os.path.exists(SAVER_FLAG)
+    should_run = state["status"] == "Playing" and shutil.which("cava") is not None
     running = cava_task is not None and not cava_task.done()
     if should_run and not running:
         cava_task = asyncio.create_task(run_cava())
-    elif not should_run and running:
+    elif not should_run and cava_task is not None:
         await stop_cava()
-        render()
 
 
 async def handle_playerctl_line(line):
@@ -140,12 +156,6 @@ async def handle_playerctl_line(line):
     state["title"] = title or None
     state["artist"] = artist or None
     await sync_cava_to_status()
-    # Always render immediately, even when entering Playing: cava's own
-    # loop will follow up with wave-bearing renders once its first frame
-    # arrives (usually within one frame period), but the title/artist
-    # shouldn't sit blank until then - confirmed live that skipping this
-    # for the Playing case left the module rendering nothing at all
-    # whenever cava's first frame was delayed or cava wasn't installed.
     render()
 
 
