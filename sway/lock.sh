@@ -44,14 +44,15 @@ if ! locker_alive; then
     swaymsg 'bindsym --locked space nop' >/dev/null 2>&1 || :
     trap 'swaymsg "unbindsym --locked space" >/dev/null 2>&1 || :' EXIT
 
-    # Experimental Quickshell alternative. The existing opt-in marker keeps
-    # selecting it; Hyprlock is the default on this session.
+    # The animated lock uses the greeter's exact QML. Fall back to Hyprlock
+    # if Quickshell cannot start or exits without completing an unlock.
     if command -v quickshell >/dev/null && [ -f "$config/quickshell/dmon-lock/shell.qml" ] \
-       && [ -e "$config/dmon/lock-animated" ]; then
-      quickshell -c dmon-lock >>"$log" 2>&1 &
+       && [ -r "$config/quickshell/dmon-lock/Petals.qml" ] && [ -r /etc/pam.d/hyprlock ]; then
+      quickshell --no-duplicate --path "$config/quickshell/dmon-lock/shell.qml" >>"$log" 2>&1 &
       child=$!
       printf '%s quickshell\n' "$child" > "$state.pid"
-      wait "$child" && exit 0
+      wait "$child"
+      grep -aq 'DMON_LOCK released' "$log" && exit 0
     fi
     if command -v hyprlock >/dev/null; then
       hyprlock --grace 0 --immediate-render --no-fade-in \

@@ -10,9 +10,6 @@ Item {
 
     readonly property color accent: "#F2A7A0"
     readonly property string user: Quickshell.env("USER") || ""
-    // Tests point these at a throwaway PAM service; real use is "hyprlock".
-    readonly property string pamDir: Quickshell.env("DMON_LOCK_PAM_DIR") || ""
-    readonly property string pamService: Quickshell.env("DMON_LOCK_PAM_SERVICE") || "hyprlock"
 
     property string message: ""
     property bool checking: false
@@ -27,15 +24,21 @@ Item {
         pending = text
         message = ""
         checking = true
-        pam.start()
+        if (!pam.start()) {
+            pending = ""
+            checking = false
+            message = "AUTH ERROR"
+            failed()
+        }
     }
 
     PamContext {
         id: pam
-        config: ctl.pamService
-        configDirectory: ctl.pamDir
+        config: "hyprlock"
         onPamMessage: {
-            if (responseRequired) respond(ctl.pending)
+            if (!responseRequired) return
+            if (responseVisible) abort()
+            else respond(ctl.pending)
         }
         onCompleted: result => {
             ctl.pending = ""
@@ -43,15 +46,9 @@ Item {
             if (result === PamResult.Success) {
                 ctl.unlocked()
             } else {
-                ctl.message = "ACCESS DENIED"
+                ctl.message = result === PamResult.Error ? "AUTH ERROR" : "ACCESS DENIED"
                 ctl.failed()
             }
-        }
-        onError: error => {
-            ctl.pending = ""
-            ctl.checking = false
-            ctl.message = "AUTH ERROR"
-            ctl.failed()
         }
     }
 

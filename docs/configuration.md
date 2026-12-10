@@ -31,6 +31,9 @@ in `branding/themes/` (all 20 colour tokens are required; the tests enforce it).
 
 ## Lock and sleep on battery
 
+Dmon Lock shares the Dmon Lofi sign-in screen's petal animation. Hyprlock
+provides the static fallback if the animated locker exits before unlocking.
+
 After a confirmed lock, Dmon turns off the displays after four seconds of
 inactivity and suspends after twenty seconds. Input wakes the displays and
 restarts the idle timers. Unlocking or reconnecting power cancels the battery

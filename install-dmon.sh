@@ -26,7 +26,7 @@ note() { printf '%s  %s%s\n' "$c_dim" "$*" "$c_off"; }
 head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 
 # ---------------------------------------------------------------- packages
-REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock awww kitty btop
+REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock quickshell awww kitty btop
            thunar tumbler gvfs hostapd iw nftables
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
            python-gobject gtk-layer-shell libnm networkmanager dnsmasq
@@ -180,8 +180,8 @@ fi
 head_ "Dmon Lock, Dmon Launch (wofi)"
 put "$REPO/lock/hyprlock.conf"   "$CFG/sway/graphite/hyprlock.conf"
 put "$REPO/lock/lockinfo.sh"     "$CFG/sway/graphite/lockinfo.sh" 755
-# Optional Quickshell lock uses the same wallpaper and draws its own gradients.
-for f in shell.qml Controller.qml Greeter.qml preview.qml Orbitron.ttf Orbitron-OFL.txt; do
+# Quickshell lock shares the greeter's native animation.
+for f in shell.qml Controller.qml Greeter.qml Petals.qml preview.qml Orbitron.ttf Orbitron-OFL.txt; do
   put "$REPO/lock/quickshell/$f" "$CFG/quickshell/dmon-lock/$f"
 done
 [[ -f /usr/share/sddm/themes/dmon-lofi/wallpaper.png ]] &&

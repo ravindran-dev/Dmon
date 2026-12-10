@@ -11,7 +11,7 @@ wallpaper="${1:-$home/Pictures/wallpapers/Lofi-Desktop-Man-Studying.png}"
 
 destination=/usr/share/sddm/themes/dmon-lofi
 install -d -m755 "$destination"
-install -m644 "$here"/{Main.qml,metadata.desktop,theme.conf,Orbitron.ttf,Orbitron-OFL.txt} "$destination/"
+install -m644 "$here"/{Main.qml,Petals.qml,metadata.desktop,theme.conf,Orbitron.ttf,Orbitron-OFL.txt} "$destination/"
 # The greeter user cannot read your home folder, so the theme keeps its own copy.
 install -m644 "$wallpaper" "$destination/wallpaper.png"
 

@@ -1,26 +1,28 @@
 // Dmon Lock - the SDDM "dmon-lofi" greeter as a real ext-session-lock.
-// Static backdrop, Orbitron type and layout from the Dmon Lofi greeter.
-// Run: quickshell -c dmon-lock   (lock.sh does this; hyprlock is the fallback)
+// Layout and petals from the Dmon Lofi greeter. Hyprlock is the fallback.
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
 ShellRoot {
+    id: root
+    property bool releasing: false
     FontLoader { id: orbitron; source: Qt.resolvedUrl("Orbitron.ttf") }
 
     Controller {
-        id: ctl
+        id: auth
         onUnlocked: {
+            root.releasing = true
             lock.locked = false
+            console.log("DMON_LOCK released")
             quitTimer.start()
         }
     }
     Timer { id: quitTimer; interval: 150; onTriggered: Qt.quit() }
-    // Test hook: DMON_LOCK_AUTOUNLOCK=<seconds> releases the lock by itself.
     Timer {
-        interval: (Number(Quickshell.env("DMON_LOCK_AUTOUNLOCK")) || 0) * 1000
-        running: interval > 0
-        onTriggered: ctl.unlocked()
+        interval: 2500
+        running: !lock.secure && !root.releasing
+        onTriggered: Qt.exit(1)
     }
 
     WlSessionLock {
@@ -30,7 +32,7 @@ ShellRoot {
 
         WlSessionLockSurface {
             color: "#0B0A0F"
-            Greeter { anchors.fill: parent; ctl: ctl; fontName: orbitron.name }
+            Greeter { anchors.fill: parent; ctl: auth; fontName: orbitron.name }
         }
     }
 }

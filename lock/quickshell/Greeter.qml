@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic as Controls
 
 Item {
     id: root
-    property var ctl
+    required property Controller ctl
     property string fontName: ""
     readonly property real s: Math.min(width / 1920, height / 1080)
     readonly property color accent: ctl.accent
@@ -43,6 +43,12 @@ Item {
             GradientStop { position: 0.6; color: "#0007060A" }
             GradientStop { position: 1.0; color: "#8C07060A" }
         }
+    }
+
+    Petals {
+        anchors.fill: parent
+        scaleFactor: root.s
+        accent: root.accent
     }
 
     Column {
