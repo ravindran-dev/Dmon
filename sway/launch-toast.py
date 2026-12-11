@@ -30,10 +30,13 @@ for _p in _lib_candidates:
     if os.path.isdir(_p) and _p not in sys.path:
         sys.path.insert(0, _p)
 try:
-    from dmon_theme import gtk_import as _gtk_import
+    from dmon_theme import gtk_import as _gtk_import, theme_dir
 except ImportError:
     def _gtk_import():
         return ""
+
+    def theme_dir():
+        return None
 
 W, H = 336, 84
 EDGE = 20          # gap to the screen edge
@@ -150,15 +153,18 @@ class Toast(Gtk.Window):
         self.state = "loading"          # loading -> ready -> leaving
         self.ready_at = 0.0
         self.leave_at = None
+        self.fraction = None
+        self.progress_text = args.sub
+        self.result_tone = args.tone
         self.slot = self.claim_slot()
 
         self.set_app_paintable(True)
         screen = self.get_screen()
         if screen.get_rgba_visual():
             self.set_visual(screen.get_rgba_visual())
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS.encode())
-        Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.css_provider = Gtk.CssProvider()
+        self.css_provider.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_screen(screen, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.get_style_context().add_class("launch-root")
 
         GtkLayerShell.init_for_window(self)
@@ -196,6 +202,8 @@ class Toast(Gtk.Window):
         self.title.set_max_width_chars(20)
         self.title.get_style_context().add_class("launch-title")
         self.sub = Gtk.Label(label=args.sub, xalign=0)
+        self.sub.set_ellipsize(3)
+        self.sub.set_max_width_chars(27)
         self.sub.get_style_context().add_class("launch-sub")
         col.pack_start(self.title, False, False, 0)
         col.pack_start(self.sub, False, False, 0)
@@ -212,7 +220,7 @@ class Toast(Gtk.Window):
         self.prog.connect("draw", self.draw_prog)
         body.pack_start(self.prog, False, False, 0)
 
-        self.initial_focus_id = _focused_window_id() if (self.tokens or not args.pid) else None
+        self.initial_focus_id = _focused_window_id() if not args.progress_stdin and (self.tokens or not args.pid) else None
         self.before_ids = (
             {int(x) for x in args.before_ids.split(",") if x.strip().isdigit()}
             if args.before_ids is not None else None
@@ -220,7 +228,16 @@ class Toast(Gtk.Window):
         self._fallback_timer = 0
         self.shown = False
         self.watch_pid_only = bool(args.pid and not self.tokens)
-        if args.instant:
+        if args.progress_stdin:
+            from gi.repository import GioUnix
+
+            self.progress_stream = Gio.DataInputStream.new(GioUnix.InputStream.new(0, False))
+            self.progress_stream.read_line_async(GLib.PRIORITY_DEFAULT, None, self.on_progress)
+            if (directory := theme_dir()) is not None and directory.is_dir():
+                theme = Gio.File.new_for_path(str(directory / "colors.css"))
+                self.theme_monitor = theme.monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                self.theme_monitor.connect("changed", self.reload_colors)
+        elif args.instant:
             GLib.timeout_add(220, lambda: (self.finish(), False)[1])
         else:
             if args.pid > 0:
@@ -230,7 +247,8 @@ class Toast(Gtk.Window):
                 if self.before_ids is not None:
                     GLib.idle_add(self.check_new_windows)
                     GLib.timeout_add(300, self.check_new_windows)
-        GLib.timeout_add(int(args.timeout * 1000), self.timed_out)
+        if not args.progress_stdin:
+            GLib.timeout_add(int(args.timeout * 1000), self.timed_out)
         if args.delay > 0:
             GLib.timeout_add(int(args.delay * 1000), self.reveal_toast)
         else:
@@ -243,8 +261,14 @@ class Toast(Gtk.Window):
         self.t0 = time.monotonic()
         Gtk.Widget.set_opacity(self, 0.0)
         self.show_all()
-        GLib.timeout_add(16, self.tick)
+        GLib.timeout_add(33 if self.args.progress_stdin else 16, self.tick)
         return False
+
+    def reload_colors(self, *_):
+        try:
+            self.css_provider.load_from_data(CSS.encode())
+        except GLib.Error:
+            pass
 
     # ---- stacking: each live toast takes the lowest free slot ----
     def claim_slot(self):
@@ -345,6 +369,32 @@ class Toast(Gtk.Window):
         if self.state == "loading":
             stream.read_line_async(GLib.PRIORITY_DEFAULT, None, self.on_line)
 
+    def on_progress(self, stream, result):
+        try:
+            line, _ = stream.read_line_finish_utf8(result)
+        except GLib.Error:
+            line = None
+        if line is None:
+            self.timed_out()
+            return
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if isinstance(event, dict):
+            outcome = event.get("result")
+            message = event.get("message")
+            if outcome in ("complete", "failed", "cancelled"):
+                labels = {"complete": "Complete", "failed": "Failed", "cancelled": "Cancelled"}
+                self.result_tone = "ok" if outcome == "complete" else "warn"
+                self.finish(str(message or labels[outcome])[:160])
+                return
+            fraction = event.get("fraction")
+            self.fraction = fraction if isinstance(fraction, (int, float)) and 0 <= fraction <= 1 else None
+            if isinstance(message, str):
+                self.progress_text = message[:160]
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, None, self.on_progress)
+
     def poll_pid(self):
         if self.state != "loading":
             return False
@@ -355,14 +405,14 @@ class Toast(Gtk.Window):
             return False
         return True
 
-    def finish(self):
+    def finish(self, message=None):
         if self.state == "loading":
             self.state = "ready"
             self.ready_at = time.monotonic()
             if not self.shown:
                 self.quit()
                 return
-            self.sub.set_text(self.args.done)
+            self.sub.set_text(message or self.args.done)
 
     def timed_out(self):
         if self.state == "loading":
@@ -380,7 +430,8 @@ class Toast(Gtk.Window):
         t = now - self.t0
         if self.state == "loading":
             dots = "." * (int(t * 2.5) % 4)
-            self.sub.set_text(self.args.sub + dots)
+            suffix = dots if self.fraction is None else f" · {self.fraction:.0%}"
+            self.sub.set_text(self.progress_text + suffix)
         if self.state == "ready" and self.leave_at is None and now - self.ready_at > self.args.hold and t > 1.1:
             self.leave_at = now
             self.state = "leaving"
@@ -460,13 +511,13 @@ class Toast(Gtk.Window):
             c.stroke()
         else:
             k = min(1, (time.monotonic() - self.ready_at) / 0.25)
-            ring = rgba(w, "warning", acc) if self.args.tone == "warn" else ok
+            ring = rgba(w, "warning", acc) if self.result_tone == "warn" else ok
             c.set_source_rgba(*ring, 1)
             c.arc(cx, cy, r, 0, 2 * math.pi * ease_out(k))
             c.stroke()
             if getattr(self, "timeout", False):
                 return False
-            if self.args.tone == "warn":
+            if self.result_tone == "warn":
                 c.move_to(9.5, 14.0)
                 c.line_to(18.5, 14.0)
             else:
@@ -488,6 +539,15 @@ class Toast(Gtk.Window):
         c.set_source_rgba(*dim, 0.8)
         c.fill()
         if self.state == "loading":
+            if self.fraction is not None:
+                c.save()
+                _pill(c, 0, 0, width, h)
+                c.clip()
+                c.rectangle(0, 0, width * self.fraction, h)
+                c.set_source_rgba(*acc, 1)
+                c.fill()
+                c.restore()
+                return False
             seg = width * 0.34
             x = -seg + ((t * 0.85) % 1.0) * (width + seg)
             c.save()
@@ -543,6 +603,7 @@ def main():
     ap.add_argument("--delay", type=float, default=0.0)
     ap.add_argument("--hold", type=float, default=0.8)
     ap.add_argument("--instant", action="store_true")
+    ap.add_argument("--progress-stdin", action="store_true")
     ap.add_argument("--tone", choices=("ok", "warn"), default="ok")
     ap.add_argument("--before-ids", default=None)
     ap.add_argument("--timeout", type=float, default=30.0)

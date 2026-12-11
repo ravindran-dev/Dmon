@@ -116,3 +116,18 @@ GNU Make, pkg-config, Python, libnl and OpenSSL.
 bash hotspot/build-p2p-hostapd.sh /tmp/graphite-hostapd-p2p
 sudo install -Dm755 /tmp/graphite-hostapd-p2p /usr/local/libexec/graphite-hostapd-p2p
 ```
+
+## File and download progress
+
+Dmon reuses the app launch popup and the active theme for file operations.
+The background listener reads Thunar's File Operation Progress window and
+compatible archive dialogs while they have a progress bar. It leaves the
+application's cancel button and file-conflict prompts available.
+
+Firefox downloads use the Dmon New Tab extension and its native progress
+helper. Update the extension with `bash browser/install.sh`, follow its
+installation instructions, then restart Firefox. The popup shows the file
+name and download percentage when Firefox knows the total size.
+
+Use `dmon progress "Creating archive" -- tar -czf backup.tar.gz project/`
+for a terminal job. The loader follows the command's real exit status.

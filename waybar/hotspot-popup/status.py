@@ -1,23 +1,52 @@
 #!/usr/bin/env python3
-"""Bar icon state for the hotspot. Kept apart from hotspot_popup.py so the
-periodic poll doesn't load GTK."""
+"""Publish hotspot state to Waybar without loading GTK."""
 import json
-import os
-import subprocess
+import sys
+
+import hotspot_ctl as ctl
 
 PROFILE = "Waybar-Hotspot"
-CONCURRENT = "/run/graphite-hotspot/active"
 
-concurrent = os.path.exists(CONCURRENT)
-on = concurrent
-if not on:
+
+def snapshot():
+    concurrent = ctl.concurrent_active()
+    on = concurrent or ctl.profile_active(PROFILE)
+    tip = ("Hotspot on" + (" · Wi-Fi stays connected" if concurrent else " · Uses the Wi-Fi adapter")
+           if on else "Hotspot off") + "\nLeft click: settings\nRight click: toggle"
+    css_class = "active" if on else "inactive"
+    return {"text": "on" if on else "off", "alt": css_class, "class": css_class, "tooltip": tip}
+
+
+def watch():
+    from gi.repository import GLib
+
+    previous = None
+    pending = 0
+
+    def refresh():
+        nonlocal pending, previous
+        pending = 0
+        current = snapshot()
+        if current != previous:
+            print(json.dumps(current), flush=True)
+            previous = current
+        return GLib.SOURCE_REMOVE
+
+    def changed():
+        nonlocal pending
+        if not pending:
+            pending = GLib.idle_add(refresh)
+
+    monitor = ctl.HotspotMonitor(changed)
     try:
-        out = subprocess.run(["nmcli", "-t", "-e", "no", "-f", "NAME", "connection", "show", "--active"],
-                             capture_output=True, text=True, timeout=5).stdout
-        on = PROFILE in out.splitlines()
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-tip = ("Hotspot on" + (" - Wi-Fi stays connected" if concurrent else " - laptop offline")
-       if on else "Hotspot off") + "\nLeft click: settings\nRight click: toggle"
-print(json.dumps({"text": "on" if on else "off", "alt": "active" if on else "inactive",
-                  "class": "active" if on else "inactive", "tooltip": tip}))
+        refresh()
+        GLib.MainLoop().run()
+    finally:
+        monitor.close()
+
+
+if __name__ == "__main__":
+    if "--watch" in sys.argv:
+        watch()
+    else:
+        print(json.dumps(snapshot()))

@@ -1,12 +1,12 @@
 {
   "manifest_version": 2,
   "name": "Dmon New Tab",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "The Dmon Desktop new-tab page and live browser theme. Adapts automatically to the active Dmon theme.",
   "browser_specific_settings": { "gecko": { "id": "dmon-newtab@dmon.local" } },
-  "background": { "scripts": ["bg.js"] },
+  "background": { "scripts": ["bg.js", "download-progress.js"] },
   "chrome_url_overrides": { "newtab": "newtab.html" },
-  "permissions": ["nativeMessaging", "theme", "tabs", "topSites", "history", "storage", "search",
+  "permissions": ["nativeMessaging", "downloads", "theme", "tabs", "topSites", "history", "storage", "search",
                   "https://api.open-meteo.com/*", "https://geocoding-api.open-meteo.com/*"],
   "icons": { "48": "icon.svg", "96": "icon.svg" }
 }

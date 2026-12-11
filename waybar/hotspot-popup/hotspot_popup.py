@@ -15,9 +15,9 @@ bar position instead of under the pointer (keyboard shortcut).
 """
 import datetime as dt
 import fcntl
-import json
 import importlib.util
 import ipaddress
+import json
 import os
 import signal
 import socket
@@ -39,6 +39,7 @@ from gi.repository import Gtk, Gdk, GLib, GtkLayerShell
 
 import animations
 import hotspot_ctl as ctl
+import status as hotspot_status
 
 RUN = warm.RUN
 LOCK_PATH = f"{RUN}/hotspot-popup.lock"
@@ -133,12 +134,13 @@ def _fmt_duration(seconds):
 
 def read_state():
     """Snapshot of everything the panel shows (runs in a worker thread)."""
+    concurrent = ctl.concurrent_active()
     st = {"exists": hs.exists(), "active": False, "ssid": "", "band": "", "channel": "",
           "clients": [], "recent": [], "paused": ctl.paused(), "plan": ctl.plan(),
-          "concurrent": ctl.concurrent_active()}
+          "concurrent": concurrent}
     if not st["exists"]:
         return st
-    st["active"] = ctl.is_active(hs)
+    st["active"] = concurrent or ctl.profile_active(hs.PROFILE)
     vals = hs.nm("-g", "802-11-wireless.ssid,802-11-wireless.band,802-11-wireless.channel,connection.uuid",
                  "connection", "show", hs.PROFILE).splitlines()
     st["ssid"], st["band"], st["channel"], st["uuid"] = (vals + ["", "", "", ""])[:4]
@@ -341,6 +343,11 @@ class HotspotPopup(Gtk.Window):
         self.busy = False
         self.expanded_mac = None
         self.editors = []
+        self._confirm_open = False
+        self._body_dirty = False
+        self._reading = False
+        self._refresh_pending = False
+        self._closed = False
 
         self.get_style_context().add_class("wifi-popup")
         self.set_decorated(False)
@@ -370,19 +377,11 @@ class HotspotPopup(Gtk.Window):
         self.add(self._root)
 
         self._build()
-        pre = _PREFETCH.get("state")
-        if pre is not None and time.time() - _PREFETCH.get("at", 0) < 30:
-            # warm start: render instantly from the prefetched state, refresh now
-            self.state = pre
-            GLib.idle_add(lambda: (self.reload(), False)[1])
-        else:
-            try:
-                self.state = read_state()
-            except Exception as e:  # noqa: BLE001 - show it in the panel
-                self.state = {"exists": False, "active": False, "clients": []}
-                self._show_error(str(e))
-        self.render()
-        GLib.timeout_add_seconds(REFRESH_S, self._tick)
+        self._set_loading()
+        self._monitor = ctl.HotspotMonitor(self.reload, leases=True)
+        self._refresh_timer = GLib.timeout_add_seconds(REFRESH_S, self._tick)
+        self.connect("destroy", self._on_destroy)
+        self.reload()
 
     # ---- chrome ---------------------------------------------------------
     def _load_css(self, *_):
@@ -473,6 +472,7 @@ class HotspotPopup(Gtk.Window):
         rev = Gtk.Revealer()
         rev.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
         rev.set_transition_duration(160)
+        rev.connect("notify::reveal-child", self._editor_changed)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.get_style_context().add_class("hs-editor")
         entry = Gtk.Entry()
@@ -537,22 +537,32 @@ class HotspotPopup(Gtk.Window):
         self._spin(True)
         self._switch.set_sensitive(False)
 
+    def _render_status(self):
+        if self.busy:
+            return
+        st = self.state
+        self._set_switch_quiet(st["active"])
+        self._switch.set_sensitive(True)
+        self._spin(False)
+        if not st["exists"]:
+            self._status.set_text("Not set up yet")
+        elif st["active"]:
+            count = len(st["clients"])
+            band = {"bg": "2.4 GHz", "a": "5 GHz"}.get(st["band"], st["band"] or "auto")
+            self._status.set_text(f"Sharing · {count} device{'s' if count != 1 else ''} · {band}")
+        else:
+            self._status.set_text("Off")
+
     def render(self):
         st = self.state
+        self._body_dirty = False
         for c in self._body.get_children():
             self._body.remove(c)
         self.editors = []
 
-        self._switch.handler_block(self._switch_handler)
-        self._switch.set_active(bool(st and st["active"]))
-        self._switch.set_state(bool(st and st["active"]))
-        self._switch.handler_unblock(self._switch_handler)
-        self._switch.set_sensitive(not self.busy)
-        if not self.busy:
-            self._spin(False)
+        self._render_status()
 
         if not st["exists"]:
-            self._status.set_text("Not set up yet")
             self._body.pack_start(_sep(), False, False, 0)
             msg = _label("Share this laptop's connection over Wi-Fi.\n"
                          "A WPA2 network is created with a random password.",
@@ -570,12 +580,6 @@ class HotspotPopup(Gtk.Window):
         self._impact_row(st)
         n = len(st["clients"])
         band = {"bg": "2.4 GHz", "a": "5 GHz"}.get(st["band"], st["band"] or "auto")
-        if self.busy:
-            pass
-        elif st["active"]:
-            self._status.set_text(f"Sharing · {n} device{'s' if n != 1 else ''} · {band}")
-        else:
-            self._status.set_text("Off")
 
         # ---- NETWORK
         self._body.pack_start(_sep(), False, False, 0)
@@ -791,23 +795,43 @@ class HotspotPopup(Gtk.Window):
         return rows
 
     # ---- data -------------------------------------------------------------
+    def _editor_changed(self, *_):
+        if self._body_dirty and not any(r.get_reveal_child() for r in self.editors):
+            self.reload()
+
     def reload(self):
+        if self._closed:
+            return
+        if self.busy or self._reading:
+            self._refresh_pending = True
+            return
+        self._refresh_pending = False
+        self._reading = True
+
         def done(st, err):
+            self._reading = False
+            if self._closed or self.busy:
+                return
+            if self._refresh_pending:
+                self.reload()
+                return
             if err:
                 self._show_error(err)
                 st = self.state or {"exists": False, "active": False, "clients": []}
             self.state = st
-            # don't rebuild under an open editor or the "will disconnect"
-            # box - render() replaces the body and would wipe them away
-            if not any(r.get_reveal_child() for r in self.editors) \
-                    and not getattr(self, "_confirm_open", False):
+            if st["active"]:
+                self._confirm_open = False
+            if self._confirm_open or any(r.get_reveal_child() for r in self.editors):
+                self._body_dirty = True
+                self._render_status()
+            else:
                 self.render()
         _run_bg(read_state, done)
 
     def _tick(self):
-        if not self.busy:
+        if self.state and self.state["active"] and not self.busy and not self._reading:
             self.reload()
-        return True
+        return GLib.SOURCE_CONTINUE
 
     def _show_error(self, msg):
         self._error.set_text(msg.strip()[:220])
@@ -971,6 +995,11 @@ class HotspotPopup(Gtk.Window):
         self.destroy()
         self.on_closed()
 
+    def _on_destroy(self, *_):
+        self._closed = True
+        self._monitor.close()
+        GLib.source_remove(self._refresh_timer)
+
 
 def cli_toggle():
     """Bar right-click: toggle without the panel - unless starting would cut
@@ -987,37 +1016,8 @@ def cli_toggle():
     return 0
 
 
-_PREFETCH = {}
-
-
-def _prewarm():
-    """--serve: read the hotspot state while waiting for a click, and keep it
-    fresh (every 25 s) so the panel renders instantly from it. Paused in
-    power-saver (the panel then reads state when opened)."""
-    import threading
-
-    def loop():
-        saver = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "graphite-saver")
-        while True:
-            if os.path.exists(saver):
-                time.sleep(30)
-                continue
-            try:
-                _PREFETCH["state"] = read_state()
-                _PREFETCH["at"] = time.time()
-            except Exception:
-                pass
-            time.sleep(25)
-    threading.Thread(target=loop, daemon=True).start()
-
-
 def cli_status():
-    on = ctl.is_active(hs)
-    mode = "concurrent" if ctl.concurrent_active() else "single"
-    tip = ("Hotspot on" + (" - Wi-Fi stays connected" if mode == "concurrent" else " - laptop offline")
-           if on else "Hotspot off") + "\nLeft click: settings\nRight click: toggle"
-    print(json.dumps({"text": "on" if on else "off", "alt": "active" if on else "inactive",
-                      "class": "active" if on else "inactive", "tooltip": tip}))
+    print(json.dumps(hotspot_status.snapshot()))
     return 0
 
 
@@ -1065,4 +1065,4 @@ def main():
 
 
 if __name__ == "__main__":
-    warm.serve_or_run(main, prewarm=_prewarm)
+    warm.serve_or_run(main)

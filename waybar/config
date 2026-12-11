@@ -105,9 +105,10 @@
   },
 
   "custom/hotspot": {
-    "exec": "python3 $HOME/.config/sway/waybar/hotspot-popup/status.py",
+    "exec": "python3 $HOME/.config/sway/waybar/hotspot-popup/status.py --watch",
     "return-type": "json",
-    "interval": 10,
+    "restart-interval": 2,
+    "exec-on-event": false,
     "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰀂 </span>{}",
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh hotspot",

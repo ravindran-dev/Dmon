@@ -21,6 +21,7 @@
 | `dmon autolock [status\|on\|off\|toggle] [--json]` | get, set or toggle automatic screen lock (idle, sleep, lid) |
 | `dmon gpu [status\|sleep\|wake]` | report or change NVIDIA runtime power and verify the resulting state |
 | `dmon fetch` | fastfetch with the Dmon logo (your own fastfetch config is untouched) |
+| `dmon progress "Title" -- command args…` | show the Dmon loader while a command runs and pass through its exit status |
 | `dmon completion bash\|zsh\|fish` | print completions (also installed by `install-dmon.sh`) |
 
 Not implemented on purpose (no meaningful behaviour yet): `start`, `restart`

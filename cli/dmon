@@ -1172,6 +1172,25 @@ def cmd_account(a) -> int:
     return 0
 
 
+def cmd_progress(a) -> int:
+    from dmon_progress import Progress
+
+    if not a.command:
+        fail("provide a command after the progress title", 2)
+    operation = Progress(a.title, "Working", icon="system-run-symbolic")
+    operation.update()
+    try:
+        result = subprocess.run(a.command, check=False).returncode
+    except KeyboardInterrupt:
+        operation.finish("cancelled")
+        return 130
+    except OSError as error:
+        operation.finish("failed")
+        fail(str(error), 127 if isinstance(error, FileNotFoundError) else 126)
+    operation.finish("complete" if result == 0 else "failed")
+    return result if result >= 0 else 128 - result
+
+
 # ------------------------------------------------------------------ distribution commands
 PROFILE_DIRS = (CONF_DIR / "profiles", DATA / "branding/profiles", SYSTEM_DATA / "branding/profiles")
 
@@ -1388,6 +1407,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("client", nargs="?", help="client JSON downloaded from Google (first connect)")
     sp.add_argument("--quiet", action="store_true")
     add("fetch", cmd_fetch, "system summary with the Dmon logo (fastfetch)")
+    sp = add("progress", cmd_progress, "run a command with a Dmon progress popup")
+    sp.add_argument("title", help="popup title")
+    sp.add_argument("command", nargs=argparse.REMAINDER, help="command and arguments")
     sp = add("profile", cmd_profile, "list or apply desktop profiles (theme, motion, lock presets)", True)
     sp.add_argument("action", nargs="?", choices=["list", "apply"])
     sp.add_argument("name", nargs="?")

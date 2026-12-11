@@ -237,9 +237,11 @@ class FirefoxThemeTests(unittest.TestCase):
             with _zipfile.ZipFile(out) as zf:
                 names = set(zf.namelist())
                 self.assertIn("bg.js", names)
+                self.assertIn("download-progress.js", names)
                 manifest = _json.loads(zf.read("manifest.json"))
                 self.assertIn("theme", manifest["permissions"])
-                self.assertEqual(manifest["background"]["scripts"], ["bg.js"])
+                self.assertIn("downloads", manifest["permissions"])
+                self.assertEqual(manifest["background"]["scripts"], ["bg.js", "download-progress.js"])
 
 
 class CliSchemeTests(unittest.TestCase):

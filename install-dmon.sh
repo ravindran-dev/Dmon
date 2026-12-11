@@ -130,7 +130,7 @@ else
   rm -f "$CFG/sway/swayfx.conf"
   note "vanilla sway: swayfx.conf withheld - rerun this script after installing swayfx"
 fi
-for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py device-monitor.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
+for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh power-mode.sh power-mode.py wifi-smart-switch.py device-monitor.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh file-progress.py exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
          volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py polkit-agent.sh polkit-center.sh; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
@@ -280,6 +280,7 @@ put "$REPO/core/lib/dmon_app_theme.py" "$DATA/lib/dmon_app_theme.py"
 put "$REPO/core/lib/dmon_account.py" "$DATA/lib/dmon_account.py"
 put "$REPO/core/lib/dmon_cursor.py" "$DATA/lib/dmon_cursor.py"
 put "$REPO/core/lib/dmon_launch.py" "$DATA/lib/dmon_launch.py"
+put "$REPO/core/lib/dmon_progress.py" "$DATA/lib/dmon_progress.py"
 put "$REPO/cli/dmon" "$HOME/.local/bin/dmon" 755
 put "$REPO/cli/completions/dmon.bash" "$HOME/.local/share/bash-completion/completions/dmon"
 put "$REPO/cli/completions/_dmon" "$HOME/.local/share/zsh/site-functions/_dmon"

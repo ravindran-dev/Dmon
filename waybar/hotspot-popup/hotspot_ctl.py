@@ -147,8 +147,80 @@ def concurrent_active():
     return (RUN_DIR / "active").exists()
 
 
+def profile_active(profile):
+    try:
+        active = run("nmcli", "-t", "-e", "no", "-f", "NAME", "connection", "show", "--active",
+                     timeout=5, check=False)
+        return profile in active.splitlines()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def is_active(hs):
-    return concurrent_active() or (hs.exists() and hs.active())
+    return concurrent_active() or profile_active(hs.PROFILE)
+
+
+class HotspotMonitor:
+    """Watch the concurrent helper's files and NetworkManager's connections."""
+
+    def __init__(self, changed, *, leases=False):
+        from gi.repository import Gio
+
+        self.changed = changed
+        self.names = {"active", "leases"} if leases else {"active"}
+        self._directory = Gio.File.new_for_path(str(RUN_DIR))
+        self._flags = Gio.FileMonitorFlags.WATCH_MOVES
+        self._monitor = None
+        # The helper creates its runtime directory on the first start after boot.
+        self._parent = self._directory.get_parent().monitor_directory(self._flags, None)
+        self._parent.connect("changed", self._directory_changed)
+        self._monitor_directory()
+
+        self._bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        self._subscription = self._bus.signal_subscribe(
+            "org.freedesktop.NetworkManager", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+            None, None, Gio.DBusSignalFlags.NONE, self._network_changed,
+        )
+        self._settings_subscription = self._bus.signal_subscribe(
+            "org.freedesktop.NetworkManager", "org.freedesktop.NetworkManager.Settings.Connection", None,
+            None, None, Gio.DBusSignalFlags.NONE, self._settings_changed,
+        )
+
+    def _monitor_directory(self):
+        if self._monitor is not None:
+            self._monitor.cancel()
+            self._monitor = None
+        if RUN_DIR.is_dir():
+            self._monitor = self._directory.monitor_directory(self._flags, None)
+            self._monitor.connect("changed", self._files_changed)
+
+    def _directory_changed(self, _monitor, file, other, _event):
+        if file.equal(self._directory) or (other is not None and other.equal(self._directory)):
+            self._monitor_directory()
+            self.changed()
+
+    def _files_changed(self, _monitor, file, other, _event):
+        if file.get_basename() in self.names or (other is not None and other.get_basename() in self.names):
+            self.changed()
+
+    def _network_changed(self, _bus, _sender, _path, _interface, _signal, params):
+        interface, properties, invalidated = params.unpack()
+        keys = properties.keys() | set(invalidated)
+        if ((interface == "org.freedesktop.NetworkManager" and "ActiveConnections" in keys)
+                or (interface == "org.freedesktop.NetworkManager.Connection.Active" and keys & {"State", "Id"})
+                or (interface == "org.freedesktop.NetworkManager.Device.Wireless" and "ActiveAccessPoint" in keys)):
+            self.changed()
+
+    def _settings_changed(self, _bus, _sender, _path, _interface, signal, _params):
+        if signal in {"Updated", "Removed"}:
+            self.changed()
+
+    def close(self):
+        self._bus.signal_unsubscribe(self._subscription)
+        self._bus.signal_unsubscribe(self._settings_subscription)
+        self._parent.cancel()
+        if self._monitor is not None:
+            self._monitor.cancel()
 
 
 def alt_network(link):
