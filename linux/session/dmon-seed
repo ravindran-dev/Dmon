@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""dmon-seed - give a user the Dmon Desktop defaults without clobbering theirs.
+
+Package-owned defaults live in /usr/share/dmon/desktop (MANIFEST.json lists
+every file with its sha256). This copies them into $XDG_CONFIG_HOME:
+
+  * a file the user does not have is created;
+  * a file the user has never edited (it still matches what dmon-seed last
+    wrote, recorded in ~/.local/state/dmon/desktop-seed.json) is updated when
+    the package ships a new version;
+  * a file the user has edited, or one dmon-seed did not create, is left alone;
+    the new default is saved under ~/.local/state/dmon/pending/ for review.
+
+    dmon-seed [--dry-run] [--quiet] [--status] [--json]
+    dmon-seed --reset [--yes]     back up the current Dmon-managed files, reseed
+
+Runs as the user, never as root, and never during package installation.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SCHEMA = 1
+DESKTOP = Path(os.environ.get("DMON_DESKTOP_DIR", "/usr/share/dmon/desktop"))
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "dmon"
+RECORD = STATE / "desktop-seed.json"
+PENDING = STATE / "pending"
+
+# Data files (not under ~/.config): manifest-relative source -> target base
+DATA_FILES = {"applications/thunar.desktop": DATA / "applications/thunar.desktop"}
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_record() -> dict:
+    try:
+        rec = json.loads(RECORD.read_text())
+    except (OSError, ValueError):
+        return {"schema": SCHEMA, "files": {}}
+    return migrate(rec)
+
+
+def migrate(rec: dict) -> dict:
+    """Upgrade an older record. Schema 1 is the first; future steps go here."""
+    rec.setdefault("files", {})
+    rec["schema"] = SCHEMA
+    return rec
+
+
+def rendered(src: Path, token: str) -> bytes:
+    data = src.read_bytes()
+    return data.replace(token.encode(), str(HOME).encode()) if token else data
+
+
+def plan(manifest: dict, record: dict) -> list[dict]:
+    token = manifest.get("home_token", "")
+    items = []
+    entries = [(rel, DESKTOP / "config" / rel, CONFIG / rel) for rel in manifest["files"]]
+    entries += [(f"data:{rel}", DESKTOP / "data" / rel, dst) for rel, dst in DATA_FILES.items()
+                if (DESKTOP / "data" / rel).is_file()]
+    for key, src, dst in entries:
+        new = rendered(src, token)
+        mode = 0o755 if os.access(src, os.X_OK) else 0o644
+        known = record["files"].get(key)
+        if not dst.exists() and not dst.is_symlink():
+            action = "create"
+        else:
+            try:
+                cur = sha(dst.read_bytes())
+            except OSError:
+                cur = None
+            if cur == sha(new):
+                action = "same"
+            elif known is not None and cur == known:
+                action = "update"     # user never edited it: safe to refresh
+            else:
+                action = "keep"       # user's own file: never overwritten
+        items.append({"key": key, "src": src, "dst": dst, "data": new, "mode": mode, "action": action})
+    return items
+
+
+def apply(items: list[dict], record: dict) -> dict:
+    counts = {"create": 0, "update": 0, "keep": 0, "same": 0, "pending": 0}
+    for it in items:
+        counts[it["action"]] += 1
+        dst: Path = it["dst"]
+        if it["action"] in ("create", "update"):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dst.with_name(f".{dst.name}.dmon-seed")
+            tmp.write_bytes(it["data"])
+            tmp.chmod(it["mode"])
+            os.replace(tmp, dst)
+            record["files"][it["key"]] = sha(it["data"])
+        elif it["action"] == "same":
+            record["files"][it["key"]] = sha(it["data"])
+        elif it["action"] == "keep":
+            pend = PENDING / it["key"].replace("data:", "data/")
+            if not pend.exists() or pend.read_bytes() != it["data"]:
+                pend.parent.mkdir(parents=True, exist_ok=True)
+                pend.write_bytes(it["data"])
+                counts["pending"] += 1
+    return counts
+
+
+def reset(items: list[dict], yes: bool) -> int:
+    targets = [it for it in items if it["dst"].exists()]
+    if not yes:
+        print(f"This moves {len(targets)} Dmon-managed files to a backup and restores the defaults.")
+        if not sys.stdin.isatty() or input("Continue? [y/N] ").strip().lower() != "y":
+            print("cancelled")
+            return 1
+    backup = STATE / "backups" / f"reset-{dt.datetime.now():%Y%m%d-%H%M%S}"
+    for it in targets:
+        rel = it["key"].replace("data:", "data/")
+        (backup / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(it["dst"]), backup / rel)
+    print(f"backup: {backup}")
+    return 0
+
+
+def link_data() -> str:
+    """Components look for Dmon data in ~/.local/share/dmon (the legacy per-user
+    install). For a package install, point that at /usr/share/dmon with
+    per-entry symlinks; an existing per-user install is left untouched."""
+    system = Path(os.environ.get("DMON_SYSTEM_DATA", "/usr/share/dmon"))
+    user = DATA / "dmon"
+    if not system.is_dir():
+        return "no-system-data"
+    marker = user / ".dmon-system-links"
+    if user.exists() and not marker.exists():
+        return "user-install"
+    user.mkdir(parents=True, exist_ok=True)
+    for entry in sorted(system.iterdir()):
+        if entry.name in ("desktop", "sway.d"):
+            continue
+        link = user / entry.name
+        if link.is_symlink() and os.readlink(link) == str(entry):
+            continue
+        if link.exists() and not link.is_symlink():
+            continue
+        if link.is_symlink():
+            link.unlink()
+        link.symlink_to(entry)
+    marker.write_text("managed by dmon-seed: symlinks into /usr/share/dmon\n")
+    return "linked"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="dmon-seed", description=__doc__.splitlines()[0])
+    ap.add_argument("-n", "--dry-run", action="store_true")
+    ap.add_argument("-q", "--quiet", action="store_true")
+    ap.add_argument("--status", action="store_true", help="show what a seed would do")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--reset", action="store_true", help="back up Dmon-managed files and reseed defaults")
+    ap.add_argument("-y", "--yes", action="store_true")
+    a = ap.parse_args(argv)
+    if os.geteuid() == 0 and not os.environ.get("DMON_SEED_ALLOW_ROOT"):
+        print("dmon-seed: run as the desktop user, not root", file=sys.stderr)
+        return 2
+    try:
+        manifest = json.loads((DESKTOP / "MANIFEST.json").read_text())
+    except (OSError, ValueError) as e:
+        print(f"dmon-seed: no Dmon desktop defaults ({e}); is dmon-shell installed?", file=sys.stderr)
+        return 1
+    record = load_record()
+    items = plan(manifest, record)
+    if a.reset:
+        rc = reset(items, a.yes)
+        if rc:
+            return rc
+        record = {"schema": SCHEMA, "files": {}}
+        items = plan(manifest, record)
+    if a.status or a.dry_run:
+        summary = {k: [str(i["dst"]) for i in items if i["action"] == k] for k in ("create", "update", "keep")}
+        if a.json:
+            print(json.dumps({"schema": SCHEMA, **summary}, indent=2))
+        else:
+            for k, v in summary.items():
+                print(f"{k:>6}: {len(v)}")
+                for p in v[:50]:
+                    print(f"        {p}")
+        return 0
+    counts = apply(items, record)
+    counts["data"] = link_data()
+    record["package_schema"] = manifest.get("schema")
+    record["seeded"] = dt.datetime.now().isoformat(timespec="seconds")
+    STATE.mkdir(parents=True, exist_ok=True)
+    RECORD.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
+    # Render the active theme once, so generated includes exist before sway starts.
+    tokens = CONFIG / "dmon/theme/tokens.json"
+    if (counts["create"] or not tokens.exists()) and shutil.which("dmon"):
+        subprocess.run(["dmon", "init"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if a.json:
+        print(json.dumps(counts))
+    elif not a.quiet or counts["pending"]:
+        print(f"dmon-seed: {counts['create']} created, {counts['update']} updated, "
+              f"{counts['keep']} kept (yours; new defaults in {PENDING}), {counts['same']} unchanged",
+              file=sys.stderr if a.quiet else sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

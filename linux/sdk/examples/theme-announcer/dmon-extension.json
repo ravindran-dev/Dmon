@@ -1,0 +1,13 @@
+{
+  "manifest_version": 1,
+  "id": "org.dmon.examples.themeannouncer",
+  "name": "Theme Announcer",
+  "version": "0.1.0",
+  "type": "service",
+  "api": ">=1.0",
+  "description": "A background Dmon extension.",
+  "author": "Dmon Project",
+  "license": "MIT",
+  "entry": "service.py",
+  "permissions": ["events", "notify"]
+}

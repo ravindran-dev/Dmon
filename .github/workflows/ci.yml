@@ -1,0 +1,26 @@
+name: Dmon Linux CI
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Toolchain
+        run: |
+          pacman -Syu --noconfirm --needed git python shellcheck librsvg imagemagick sway \
+            meson ninja scenefx wlroots0.20 wayland-protocols pcre2 json-c pango cairo gdk-pixbuf2 \
+            libevdev libinput libxkbcommon scdoc
+          useradd -m builder && echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+      - uses: actions/checkout@v4
+      - name: Fix ownership
+        run: chown -R builder:builder "$GITHUB_WORKSPACE"
+      - name: Lint and test
+        run: sudo -u builder make lint test
+      - name: Packages (ephemeral CI key; not for release)
+        run: sudo -u builder bash -c 'make keys packages repository'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmon-packages
+          path: linux/out/packages/*.pkg.tar.zst

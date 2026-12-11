@@ -1,0 +1,9 @@
+#!/bin/sh
+# Keep the copy of Dmon Genesis that GRUB reads from /boot in step with the
+# package. Only refreshes a copy the installer (or you) already placed there.
+set -eu
+src=/usr/share/grub/themes/dmon-genesis
+for dst in /boot/grub/themes/dmon-genesis /boot/grub2/themes/dmon-genesis; do
+  [ -d "$dst" ] || continue
+  cp -rT "$src" "$dst"
+done

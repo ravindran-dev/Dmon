@@ -1,0 +1,6 @@
+description = "Dmon defaults: Cyberpunk theme, full motion, automatic lock"
+[appearance]
+theme = "cyberpunk"
+motion = "full"
+[lock]
+autolock = true

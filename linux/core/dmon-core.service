@@ -1,0 +1,16 @@
+[Unit]
+Description=Dmon Core IPC service
+Documentation=file:///usr/share/doc/dmon-sdk/ipc.md
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/dmon/dmon-core
+Restart=on-failure
+RestartSec=2
+# Runs as the desktop user; no extra privileges.
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

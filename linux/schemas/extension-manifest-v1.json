@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dmon.invalid/schemas/extension-manifest-v1.json",
+  "title": "Dmon extension manifest (dmon-extension.json, v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifest_version",
+    "id",
+    "name",
+    "version",
+    "type",
+    "api",
+    "license"
+  ],
+  "properties": {
+    "manifest_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9][a-z0-9-]*)+$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "type": {
+      "enum": [
+        "theme",
+        "widget",
+        "service",
+        "app"
+      ]
+    },
+    "api": {
+      "type": "string",
+      "pattern": "^(>=)?1(\\.\\d+)?$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "license": {
+      "type": "string"
+    },
+    "homepage": {
+      "type": "string"
+    },
+    "entry": {
+      "type": "string"
+    },
+    "theme": {
+      "type": "string"
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "theme.read",
+          "theme.write",
+          "config.read",
+          "sway.read",
+          "sway.command",
+          "system.read",
+          "notify",
+          "task",
+          "events"
+        ]
+      }
+    },
+    "panel": {
+      "type": "object",
+      "properties": {
+        "interval": {
+          "oneOf": [
+            {
+              "const": "continuous"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          ]
+        }
+      }
+    },
+    "desktop": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "categories": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "widget",
+              "service",
+              "app"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "entry"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "theme"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "theme"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "widget"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "panel"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "app"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "desktop"
+        ]
+      }
+    }
+  ]
+}

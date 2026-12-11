@@ -1,0 +1,50 @@
+#!/bin/bash
+# Dmon session launcher (SDDM runs this through /usr/share/wayland-sessions/dmon.desktop).
+#
+#   1. seed the user's Dmon defaults (never overwrites edited files)
+#   2. pick safe graphics settings when the boot asked for them
+#   3. start SwayFX with the user's config, or with the Dmon fallback config
+#      when that config does not validate, so a broken theme or shell still
+#      gives a usable desktop with a terminal.
+set -u
+
+log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dmon"
+mkdir -p "$log_dir"
+exec 2>>"$log_dir/session.log"
+printf '\n--- dmon-session %s ---\n' "$(date -Is)" >&2
+
+/usr/lib/dmon/dmon-seed --quiet || echo "dmon-seed failed (continuing with existing config)" >&2
+
+export XDG_CURRENT_DESKTOP=sway:Dmon
+export XDG_SESSION_DESKTOP=dmon
+export DESKTOP_SESSION=dmon
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+export SDL_VIDEODRIVER="wayland,x11"
+export _JAVA_AWT_WM_NONREPARENTING=1
+
+cmdline="$(cat /proc/cmdline 2>/dev/null || true)"
+case " $cmdline " in
+  *" dmon.safe-graphics "*|*" nomodeset "*)
+    # software rendering: slow but works without a usable GPU driver
+    export WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 LIBGL_ALWAYS_SOFTWARE=1
+    echo "safe graphics mode (pixman renderer)" >&2 ;;
+esac
+# Proprietary NVIDIA needs this flag on sway; see /usr/share/doc/dmon/hardware.md.
+sway_args=()
+if [[ -e /sys/module/nvidia_drm ]]; then
+  sway_args+=(--unsupported-gpu)
+fi
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/sway/config"
+fallback=/usr/share/dmon/desktop/fallback.conf
+if [[ ! -f $config ]]; then
+  echo "no sway config at $config; using the Dmon fallback" >&2
+  config=$fallback
+elif ! sway "${sway_args[@]}" --validate --config "$config" >/dev/null 2>"$log_dir/validate.log"; then
+  echo "sway config failed validation (see validate.log); using the Dmon fallback" >&2
+  export DMON_FALLBACK_REASON="Your sway config has errors: $log_dir/validate.log"
+  config=$fallback
+fi
+exec sway "${sway_args[@]}" --config "$config"

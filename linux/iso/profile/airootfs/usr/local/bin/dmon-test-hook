@@ -1,0 +1,23 @@
+#!/bin/bash
+# VM TEST BUILDS ONLY (DMON_TEST_HOOKS=1): unattended install driven by a disk
+# labelled DMONTEST holding plan.json and secrets.json. Never present in
+# release ISOs. Results go to the serial console for linux/build/test-vm.sh.
+set -u
+log() { echo "DMON-TEST $*" | tee /dev/ttyS0; }
+dev=/dev/disk/by-label/DMONTEST
+for _ in $(seq 30); do [ -e "$dev" ] && break; sleep 1; done
+[ -e "$dev" ] || { log "no DMONTEST disk; idle"; exit 0; }
+mkdir -p /run/dmontest && mount -o ro "$dev" /run/dmontest || { log "FAIL mount"; exit 1; }
+grep -q '"dmon_test": true' /run/dmontest/plan.json 2>/dev/null || { log "plan lacks dmon_test marker; idle"; exit 0; }
+python3 - <<'PY' > /run/dmon/test-plan.json
+import json; p=json.load(open("/run/dmontest/plan.json"))
+for k in ("dmon_test", "fixture", "expect"): p.pop(k, None)
+print(json.dumps(p))
+PY
+log "START $(jq -r .storage_mode /run/dmon/test-plan.json)"
+if dmon-install --plan /run/dmon/test-plan.json --secrets-fd 3 3</run/dmontest/secrets.json >/dev/ttyS0 2>&1; then
+  log "INSTALL-OK"
+else
+  log "INSTALL-FAIL"; tail -40 /var/log/dmon-installer/install.log > /dev/ttyS0
+fi
+systemctl poweroff

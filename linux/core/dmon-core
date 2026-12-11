@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""dmon-core - Dmon Core IPC service (API 1).
+
+Serves desktop state to the CLI, panel, SDK tools and extensions over
+$XDG_RUNTIME_DIR/dmon/core.sock. Protocol: see dmon_ipc.py / docs/sdk/ipc.md.
+
+    dmon-core [--socket PATH] [--foreground] [-v]
+
+Runs as the desktop user (systemd user unit dmon-core.service). Backends are
+real: sway IPC through swaymsg, theme and config files written by `dmon`,
+/sys/class/power_supply, powerprofilesctl and notify-send.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import secrets
+import shutil
+import socket
+import struct
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+for _p in (os.environ.get("DMON_LIB"), "/usr/share/dmon/lib",
+           str(Path(__file__).resolve().parent),
+           str(Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "dmon/lib")):
+    if _p and Path(_p, "dmon_ipc.py").is_file():
+        sys.path.insert(0, _p)
+        break
+import dmon_ipc as ipc  # noqa: E402
+
+VERSION = "0.2.0"
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+TOKENS = CONFIG / "dmon/theme/tokens.json"
+CONF_FILE = CONFIG / "dmon/config.toml"
+EXT_DIRS = (DATA / "dmon/extensions", Path("/usr/share/dmon/extensions"))
+log = logging.getLogger("dmon-core")
+
+
+def theme_dirs() -> list[Path]:
+    out = []
+    for base in (os.environ.get("DMON_DATA"), str(DATA / "dmon"), "/usr/share/dmon"):
+        if base and (Path(base) / "branding/themes").is_dir():
+            out.append(Path(base) / "branding/themes")
+    user = CONFIG / "dmon/themes"     # user and SDK-installed themes
+    if user.is_dir():
+        out.insert(0, user)
+    return out
+
+
+async def run(*cmd: str, timeout: float = 5.0, stdin: bytes | None = None) -> tuple[int, str, str]:
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(stdin), timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return 124, "", f"{cmd[0]} timed out"
+    return proc.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
+
+
+class Fail(Exception):
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+class Core:
+    def __init__(self, sock_path: Path):
+        self.sock_path = sock_path
+        self.subscribers: dict[asyncio.StreamWriter, set[str]] = {}
+        self.tokens: dict[str, dict] = {}          # token -> {"extension": id, "scopes": set}
+        self.children: dict[str, asyncio.subprocess.Process] = {}
+        self.tasks: dict[str, dict] = {}
+        self.started = time.time()
+        self.methods = {
+            "core.version": (None, self.m_version),
+            "core.methods": (None, self.m_methods),
+            "theme.list": ("theme.read", self.m_theme_list),
+            "theme.get": ("theme.read", self.m_theme_get),
+            "theme.apply": ("theme.write", self.m_theme_apply),
+            "config.get": ("config.read", self.m_config_get),
+            "sway.workspaces": ("sway.read", lambda p: self.sway_get("get_workspaces")),
+            "sway.outputs": ("sway.read", lambda p: self.sway_get("get_outputs")),
+            "sway.tree": ("sway.read", lambda p: self.sway_get("get_tree")),
+            "sway.command": ("sway.command", self.m_sway_command),
+            "system.status": ("system.read", self.m_system_status),
+            "notify.send": ("notify", self.m_notify),
+            "task.begin": ("task", self.m_task_begin),
+            "task.update": ("task", self.m_task_update),
+            "task.end": ("task", self.m_task_end),
+            "task.list": ("task", lambda p: list(self.tasks.values())),
+            "extensions.list": (None, self.m_ext_list),
+            "extensions.start": (None, self.m_ext_start),
+            "extensions.stop": (None, self.m_ext_stop),
+            "events.subscribe": ("events", None),
+        }
+
+    # -------------------------------------------------------------- methods
+    async def m_version(self, p):
+        return {"api": ipc.API_VERSION, "dmon_core": VERSION, "pid": os.getpid(),
+                "uptime_s": round(time.time() - self.started, 1)}
+
+    async def m_methods(self, p):
+        return sorted(self.methods)
+
+    def _themes(self) -> dict[str, dict]:
+        found: dict[str, dict] = {}
+        for d in theme_dirs():
+            for f in sorted(d.glob("*.json")):
+                try:
+                    t = json.loads(f.read_text())
+                except (OSError, ValueError):
+                    continue
+                if isinstance(t, dict) and "id" in t and t["id"] not in found:
+                    found[t["id"]] = {**t, "source": str(f)}
+        return found
+
+    async def m_theme_list(self, p):
+        return [{"id": t["id"], "name": t.get("name", t["id"]), "mode": t.get("mode", "dark"),
+                 "description": t.get("description", "")} for t in self._themes().values()]
+
+    async def m_theme_get(self, p):
+        try:
+            return json.loads(TOKENS.read_text())
+        except (OSError, ValueError):
+            raise Fail(ipc.UNAVAILABLE, f"no rendered theme at {TOKENS}; run `dmon init`")
+
+    async def m_theme_apply(self, p):
+        tid = p.get("id")
+        if not isinstance(tid, str) or tid not in self._themes():
+            raise Fail(ipc.INVALID_PARAMS, f"unknown theme {tid!r}")
+        if not shutil.which("dmon"):
+            raise Fail(ipc.UNAVAILABLE, "the dmon CLI is not installed")
+        rc, out, err = await run("dmon", "theme", "set", tid, timeout=60)
+        if rc:
+            raise Fail(ipc.INTERNAL_ERROR, (err or out).strip()[-400:])
+        return {"applied": tid}
+
+    async def m_config_get(self, p):
+        try:
+            cfg = tomllib.loads(CONF_FILE.read_text())
+        except FileNotFoundError:
+            cfg = {}
+        except tomllib.TOMLDecodeError as e:
+            raise Fail(ipc.INTERNAL_ERROR, f"config.toml is invalid: {e}")
+        key = p.get("key")
+        if not key:
+            return cfg
+        node = cfg
+        for part in str(key).split("."):
+            if not isinstance(node, dict) or part not in node:
+                raise Fail(ipc.INVALID_PARAMS, f"no config key {key!r}")
+            node = node[part]
+        return node
+
+    async def sway_get(self, kind: str):
+        if not shutil.which("swaymsg"):
+            raise Fail(ipc.UNAVAILABLE, "swaymsg not installed")
+        rc, out, err = await run("swaymsg", "-r", "-t", kind)
+        if rc:
+            raise Fail(ipc.UNAVAILABLE, f"sway is not reachable: {err.strip() or rc}")
+        return json.loads(out)
+
+    async def m_sway_command(self, p):
+        cmd = p.get("command")
+        if not isinstance(cmd, str) or not cmd.strip() or "\n" in cmd:
+            raise Fail(ipc.INVALID_PARAMS, "command must be one line of sway commands")
+        rc, out, err = await run("swaymsg", "-r", "--", cmd)
+        try:
+            return json.loads(out)
+        except ValueError:
+            raise Fail(ipc.UNAVAILABLE, f"sway is not reachable: {err.strip() or rc}")
+
+    async def m_system_status(self, p):
+        bats = []
+        for supply in sorted(Path("/sys/class/power_supply").glob("*")):
+            try:
+                if (supply / "type").read_text().strip() != "Battery":
+                    continue
+                bats.append({"name": supply.name,
+                             "capacity": int((supply / "capacity").read_text()),
+                             "status": (supply / "status").read_text().strip()})
+            except (OSError, ValueError):
+                continue
+        profile = None
+        if shutil.which("powerprofilesctl"):
+            rc, out, _ = await run("powerprofilesctl", "get", timeout=2)
+            profile = out.strip() if rc == 0 else None
+        load = os.getloadavg()
+        return {"hostname": socket.gethostname(), "batteries": bats, "power_profile": profile,
+                "load": [round(x, 2) for x in load],
+                "uptime_s": float(Path("/proc/uptime").read_text().split()[0])}
+
+    async def m_notify(self, p):
+        summary = p.get("summary")
+        if not isinstance(summary, str) or not summary:
+            raise Fail(ipc.INVALID_PARAMS, "summary is required")
+        urgency = p.get("urgency", "normal")
+        if urgency not in ("low", "normal", "critical"):
+            raise Fail(ipc.INVALID_PARAMS, "urgency must be low, normal or critical")
+        if not shutil.which("notify-send"):
+            raise Fail(ipc.UNAVAILABLE, "notify-send (libnotify) not installed")
+        args = ["notify-send", "-a", str(p.get("app", "Dmon")), "-u", urgency, "--", summary]
+        if p.get("body"):
+            args.append(str(p["body"]))
+        rc, _, err = await run(*args)
+        if rc:
+            raise Fail(ipc.UNAVAILABLE, err.strip() or "notification failed")
+        return {"sent": True}
+
+    # Dmon Pulse task feed: real operations report progress; Pulse renders it.
+    async def m_task_begin(self, p):
+        title = p.get("title")
+        if not isinstance(title, str) or not title:
+            raise Fail(ipc.INVALID_PARAMS, "title is required")
+        tid = secrets.token_hex(6)
+        task = {"id": tid, "title": title, "icon": p.get("icon", ""), "detail": p.get("detail", ""),
+                "progress": None, "state": "running", "started": time.time()}
+        self.tasks[tid] = task
+        await self.emit("task", "task.begin", task)
+        return task
+
+    def _task(self, p) -> dict:
+        task = self.tasks.get(p.get("id"))
+        if not task:
+            raise Fail(ipc.INVALID_PARAMS, "unknown task id")
+        return task
+
+    async def m_task_update(self, p):
+        task = self._task(p)
+        if "progress" in p:
+            prog = p["progress"]
+            if prog is not None and not (isinstance(prog, (int, float)) and 0 <= prog <= 1):
+                raise Fail(ipc.INVALID_PARAMS, "progress is a fraction 0..1 or null (indeterminate)")
+            task["progress"] = prog
+        if "detail" in p:
+            task["detail"] = str(p["detail"])
+        await self.emit("task", "task.update", task)
+        return task
+
+    async def m_task_end(self, p):
+        task = self._task(p)
+        state = p.get("state", "done")
+        if state not in ("done", "error", "cancelled"):
+            raise Fail(ipc.INVALID_PARAMS, "state must be done, error or cancelled")
+        task.update(state=state, detail=str(p.get("detail", task["detail"])), ended=time.time())
+        del self.tasks[task["id"]]
+        await self.emit("task", "task.end", task)
+        return task
+
+    # Extensions -------------------------------------------------------------
+    def _extensions(self) -> dict[str, dict]:
+        found = {}
+        for base in EXT_DIRS:
+            for mf in sorted(base.glob("*/dmon-extension.json")):
+                try:
+                    m = json.loads(mf.read_text())
+                except (OSError, ValueError):
+                    continue
+                if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"] not in found:
+                    found[m["id"]] = {**m, "path": str(mf.parent)}
+        return found
+
+    async def m_ext_list(self, p):
+        return [{"id": m["id"], "name": m.get("name", m["id"]), "version": m.get("version"),
+                 "type": m.get("type"), "permissions": m.get("permissions", []),
+                 "running": m["id"] in self.children and self.children[m["id"]].returncode is None,
+                 "path": m["path"]} for m in self._extensions().values()]
+
+    async def m_ext_start(self, p):
+        ext = self._extensions().get(p.get("id"))
+        if not ext:
+            raise Fail(ipc.INVALID_PARAMS, "unknown extension")
+        if ext.get("type") != "service" or not ext.get("entry"):
+            raise Fail(ipc.INVALID_PARAMS, "only service extensions with an entry can be started")
+        cur = self.children.get(ext["id"])
+        if cur and cur.returncode is None:
+            return {"id": ext["id"], "pid": cur.pid, "already_running": True}
+        entry = (Path(ext["path"]) / ext["entry"]).resolve()
+        if Path(ext["path"]).resolve() not in entry.parents or not entry.is_file():
+            raise Fail(ipc.INVALID_PARAMS, "extension entry must be a file inside the extension")
+        token = secrets.token_urlsafe(24)
+        scopes = {s for s in ext.get("permissions", []) if s in ipc.SCOPES}
+        self.tokens[token] = {"extension": ext["id"], "scopes": scopes}
+        env = {**os.environ, "DMON_CORE_TOKEN": token, "DMON_CORE_SOCKET": str(self.sock_path),
+               "DMON_EXTENSION_ID": ext["id"]}
+        cmd = [sys.executable, str(entry)] if entry.suffix == ".py" else [str(entry)]
+        proc = await asyncio.create_subprocess_exec(*cmd, cwd=ext["path"], env=env,
+                                                    stdin=asyncio.subprocess.DEVNULL)
+        self.children[ext["id"]] = proc
+        return {"id": ext["id"], "pid": proc.pid}
+
+    async def m_ext_stop(self, p):
+        proc = self.children.get(p.get("id"))
+        if not proc or proc.returncode is not None:
+            raise Fail(ipc.INVALID_PARAMS, "extension is not running")
+        proc.terminate()
+        try:
+            await asyncio.wait_for(proc.wait(), 5)
+        except asyncio.TimeoutError:
+            proc.kill()
+        for tok, info in list(self.tokens.items()):
+            if info["extension"] == p.get("id"):
+                del self.tokens[tok]
+        return {"stopped": p.get("id")}
+
+    # -------------------------------------------------------------- events
+    async def emit(self, topic: str, event: str, data) -> None:
+        line = json.dumps({"event": event, "topic": topic, "data": data}, default=str).encode() + b"\n"
+        for w, topics in list(self.subscribers.items()):
+            if topic in topics:
+                try:
+                    w.write(line)
+                    await w.drain()
+                except (ConnectionError, RuntimeError):
+                    self.subscribers.pop(w, None)
+
+    async def watch_files(self) -> None:
+        last = {"theme": None, "config": None}
+        paths = {"theme": TOKENS, "config": CONF_FILE}
+        while True:
+            for topic, path in paths.items():
+                try:
+                    m = path.stat().st_mtime_ns
+                except OSError:
+                    m = None
+                if last[topic] is not None and m != last[topic]:
+                    data = {}
+                    if topic == "theme":
+                        try:
+                            t = json.loads(path.read_text())
+                            data = {"id": t.get("id"), "name": t.get("name"), "mode": t.get("mode")}
+                        except (OSError, ValueError):
+                            pass
+                    await self.emit(topic, f"{topic}.changed", data)
+                last[topic] = m
+            await asyncio.sleep(1.0)
+
+    async def watch_sway(self) -> None:
+        while True:
+            if not shutil.which("swaymsg") or not os.environ.get("SWAYSOCK"):
+                await asyncio.sleep(5)
+                continue
+            proc = await asyncio.create_subprocess_exec(
+                "swaymsg", "-r", "-m", "-t", "subscribe", '["workspace","window","output"]',
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            assert proc.stdout
+            dec = json.JSONDecoder()
+            buf = ""
+            async for raw in proc.stdout:
+                buf += raw.decode(errors="replace")
+                while buf.strip():
+                    try:
+                        obj, end = dec.raw_decode(buf.lstrip())
+                    except ValueError:
+                        break
+                    buf = buf.lstrip()[end:]
+                    if "change" not in obj:
+                        continue
+                    if "container" in obj:
+                        topic = "sway.window"
+                        c = obj["container"]
+                        data = {"change": obj["change"], "id": c.get("id"), "app_id": c.get("app_id"),
+                                "name": c.get("name"), "focused": c.get("focused")}
+                    elif "current" in obj or obj["change"] in ("focus", "init", "empty", "rename", "urgent", "move"):
+                        topic = "sway.workspace"
+                        cur = obj.get("current") or {}
+                        data = {"change": obj["change"], "name": cur.get("name"), "output": cur.get("output")}
+                    else:
+                        topic = "sway.output"
+                        data = {"change": obj["change"]}
+                    await self.emit(topic, topic + "." + obj["change"], data)
+            await proc.wait()
+            await asyncio.sleep(2)   # sway restarted or exited; retry
+
+    # -------------------------------------------------------------- server
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        sock = writer.get_extra_info("socket")
+        try:
+            creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+            _, uid, _ = struct.unpack("3i", creds)
+        except OSError:
+            uid = -1
+        if uid != os.getuid():
+            log.warning("refused connection from uid %s", uid)
+            writer.close()
+            return
+        try:
+            while line := await reader.readline():
+                reply = await self.dispatch(line, writer)
+                if reply is not None:
+                    writer.write(json.dumps(reply, default=str).encode() + b"\n")
+                    await writer.drain()
+        except (ConnectionError, asyncio.LimitOverrunError, ValueError):
+            pass
+        finally:
+            self.subscribers.pop(writer, None)
+            writer.close()
+
+    async def dispatch(self, line: bytes, writer) -> dict | None:
+        try:
+            req = json.loads(line)
+        except ValueError:
+            return {"id": None, "error": {"code": ipc.PARSE_ERROR, "message": "invalid JSON"}}
+        if not isinstance(req, dict) or not isinstance(req.get("method"), str):
+            return {"id": None, "error": {"code": ipc.INVALID_REQUEST, "message": "method is required"}}
+        rid, method = req.get("id"), req["method"]
+        params = req.get("params") or {}
+        if not isinstance(params, dict):
+            return {"id": rid, "error": {"code": ipc.INVALID_PARAMS, "message": "params must be an object"}}
+        entry = self.methods.get(method)
+        if entry is None:
+            return {"id": rid, "error": {"code": ipc.METHOD_NOT_FOUND, "message": f"unknown method {method}"}}
+        scope, fn = entry
+        token = req.get("token")
+        if token is not None:
+            info = self.tokens.get(token)
+            if info is None:
+                return {"id": rid, "error": {"code": ipc.PERMISSION_DENIED, "message": "unknown token"}}
+            if method.startswith("extensions.") or (scope and scope not in info["scopes"]):
+                return {"id": rid, "error": {"code": ipc.PERMISSION_DENIED,
+                                             "message": f"extension {info['extension']} lacks {scope or method}"}}
+        try:
+            if method == "events.subscribe":
+                topics = params.get("topics") or []
+                bad = [t for t in topics if t not in ipc.TOPICS]
+                if bad or not topics:
+                    raise Fail(ipc.INVALID_PARAMS, f"topics must be a non-empty subset of {list(ipc.TOPICS)}")
+                self.subscribers.setdefault(writer, set()).update(topics)
+                return {"id": rid, "result": {"subscribed": sorted(self.subscribers[writer])}}
+            result = fn(params)
+            if asyncio.iscoroutine(result):
+                result = await result
+            return {"id": rid, "result": result}
+        except Fail as e:
+            return {"id": rid, "error": {"code": e.code, "message": e.message}}
+        except Exception as e:   # never let one request kill the service
+            log.exception("method %s failed", method)
+            return {"id": rid, "error": {"code": ipc.INTERNAL_ERROR, "message": str(e)}}
+
+    async def serve(self) -> None:
+        self.sock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.sock_path.parent, 0o700)
+        if self.sock_path.exists() or self.sock_path.is_symlink():
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                probe.connect(str(self.sock_path))
+            except OSError:
+                self.sock_path.unlink()
+            else:
+                probe.close()
+                raise SystemExit(f"dmon-core: already running at {self.sock_path}")
+        server = await asyncio.start_unix_server(self.handle, path=str(self.sock_path), limit=1 << 20)
+        os.chmod(self.sock_path, 0o600)
+        log.info("listening on %s (API %s)", self.sock_path, ipc.API_VERSION)
+        bg = [asyncio.create_task(self.watch_files()), asyncio.create_task(self.watch_sway())]
+        try:
+            async with server:
+                await server.serve_forever()
+        finally:
+            for t in bg:
+                t.cancel()
+            for proc in self.children.values():
+                if proc.returncode is None:
+                    proc.terminate()
+            try:
+                self.sock_path.unlink()
+            except OSError:
+                pass
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="dmon-core", description=__doc__.splitlines()[0])
+    ap.add_argument("--socket", type=Path, default=ipc.socket_path())
+    ap.add_argument("-v", "--verbose", action="store_true")
+    ap.add_argument("--version", action="version", version=f"dmon-core {VERSION} (API {ipc.API_VERSION})")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
+                        format="%(name)s: %(message)s")
+    try:
+        asyncio.run(Core(a.socket).serve())
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,8 @@
+description = "Presenting: high-contrast Frost, no automatic screen lock, no capture sounds"
+[appearance]
+theme = "frost"
+motion = "reduced"
+[lock]
+autolock = false
+[sound]
+screenshot = false

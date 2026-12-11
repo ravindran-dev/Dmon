@@ -1,0 +1,12 @@
+{
+  "manifest_version": 1,
+  "id": "org.dmon.examples.neonnight",
+  "name": "Neon Night",
+  "version": "0.1.0",
+  "type": "theme",
+  "api": ">=1.0",
+  "description": "A Dmon theme.",
+  "author": "Dmon Project",
+  "license": "CC-BY-4.0",
+  "theme": "theme.json"
+}

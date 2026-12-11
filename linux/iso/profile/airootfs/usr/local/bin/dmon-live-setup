@@ -1,0 +1,33 @@
+#!/bin/bash
+# Prepare the Dmon live session for the boot mode chosen in the boot menu.
+#   dmon.mode=installer  live desktop, installer opens automatically (default)
+#   dmon.mode=live       live desktop only
+#   dmon.mode=recovery   text console with dmon-recovery (no desktop)
+# Runs once per boot, before the display manager. Everything it creates lives
+# only in the live system's RAM overlay and is never copied to an installation.
+set -eu
+mode=installer
+for arg in $(cat /proc/cmdline); do
+  case $arg in dmon.mode=*) mode=${arg#dmon.mode=} ;; esac
+done
+case $mode in installer|live|recovery) ;; *) mode=installer ;; esac
+mkdir -p /run/dmon
+echo "$mode" > /run/dmon/mode
+
+if ! id dmon-live >/dev/null 2>&1; then
+  useradd -m -G wheel,video,audio,input,network -s /bin/bash -c "Dmon Live" dmon-live
+  passwd -d dmon-live >/dev/null
+  install -d -o dmon-live -g dmon-live /home/dmon-live/.config/dmon
+  # the live session never locks itself
+  printf '[lock]\nautolock = false\n' > /home/dmon-live/.config/dmon/config.toml
+  chown dmon-live:dmon-live /home/dmon-live/.config/dmon/config.toml
+fi
+
+if [ "$mode" != recovery ]; then
+  install -d /etc/sddm.conf.d
+  printf '[Autologin]\nUser=dmon-live\nSession=dmon.desktop\n\n[Theme]\nCurrent=dmon-lofi\n' \
+    > /etc/sddm.conf.d/50-dmon-live.conf
+fi
+msg="DMON-LIVE-READY mode=$mode"
+echo "$msg"
+[ -w /dev/ttyS0 ] && echo "$msg" > /dev/ttyS0 2>/dev/null || true

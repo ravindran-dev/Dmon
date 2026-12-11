@@ -1,0 +1,25 @@
+{
+  "plan_version": 1,
+  "dmon_test": true,
+  "hostname": "dmonvm",
+  "timezone": "UTC",
+  "kernel_console": "ttyS0,115200",
+  "user": {
+    "username": "tester",
+    "full_name": "Dmon Test",
+    "admin": true
+  },
+  "profile": "minimal",
+  "swap": "zram",
+  "fixture": "empty.qcow2",
+  "storage_mode": "clean",
+  "disk": "/dev/vda",
+  "disk_identity": {
+    "path": "/dev/vda",
+    "size": 42949672960,
+    "serial": "",
+    "wwn": "",
+    "model": ""
+  },
+  "filesystem": "ext4"
+}

@@ -1,0 +1,172 @@
+# Maintainer: Dmon Linux <https://github.com/ravindran-dev/Dmon>
+#
+# Split package: every Dmon-owned package is built from one source tarball of
+# the Dmon repository. File ownership is decided by linux/build/stage.py, so
+# each package_*() only copies its staged tree.
+#
+# Built by linux/build/build-packages.sh, which creates the source tarball,
+# the keyring files and repo-url, and fills in the checksums below.
+
+pkgbase=dmon
+pkgname=(dmon-core dmon-shell dmon-wallpapers dmon-grub-theme dmon-plymouth dmon-sddm-theme
+         dmon-branding dmon-keyring dmon-mirrorlist dmon-installer dmon-recovery dmon-sdk
+         dmon-base dmon-desktop dmon-minimal dmon-developer)
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc="Dmon Linux - own your space"
+arch=('any')
+url="https://github.com/ravindran-dev/Dmon"
+license=('MIT')
+makedepends=('python' 'librsvg' 'python-cairo')
+source=("dmon-${pkgver}.tar.gz"
+        "dmon.gpg" "dmon-trusted" "dmon-revoked"
+        "repo-url")
+sha256sums=(@SHA256SUMS@)
+
+build() {
+  local url=""
+  url="$(<"$srcdir/repo-url")"
+  python3 -I "$srcdir/dmon-${pkgver}/linux/build/stage.py" "$srcdir/dmon-${pkgver}" "$srcdir/stage" \
+    --keyring "$srcdir" ${url:+--repo-url "$url"}
+}
+
+check() {
+  cd "$srcdir/dmon-${pkgver}"
+  python3 -I -m py_compile cli/dmon linux/core/dmon-core linux/session/dmon-seed
+  test -s "$srcdir/stage/dmon-shell/usr/share/dmon/desktop/MANIFEST.json"
+  ! grep -rq '/home/ravi' "$srcdir/stage/dmon-shell/usr/share/dmon/desktop/config"
+}
+
+_ship() { cp -a "$srcdir/stage/$1/." "$pkgdir/"; }
+
+package_dmon-core() {
+  pkgdesc="Dmon Core: dmon CLI, design tokens, themes, brand assets and the Dmon Core IPC service"
+  depends=('python' 'python-cairo' 'python-gobject' 'librsvg' 'hicolor-icon-theme' 'libnotify')
+  optdepends=('fastfetch: dmon fetch'
+              'plymouth: dmon boot (Dmon Awakening on an existing Arch system)'
+              'dmon-sdk: dmon sdk')
+  provides=('dmon-cli' 'dmon-themes' 'dmon-icons' 'dmon-cursors')
+  _ship dmon-core
+}
+
+package_dmon-shell() {
+  pkgdesc="Dmon Shell: the SwayFX session, Dmon Panel, Hub, Control Centre, Pulse, notifications and lock"
+  depends=('dmon-core' 'swayfx' 'waybar' 'mako' 'wofi' 'swayidle' 'swaylock' 'hyprlock' 'awww' 'kitty'
+           'foot' 'wl-clipboard' 'cliphist' 'grim' 'slurp' 'jq' 'playerctl' 'brightnessctl'
+           'python-gobject' 'gtk-layer-shell' 'gtk3' 'libnm' 'networkmanager' 'polkit-kde-agent'
+           'xdg-desktop-portal-wlr' 'xdg-desktop-portal-gtk' 'ttf-jetbrains-mono-nerd' 'xorg-xwayland')
+  optdepends=('quickshell: animated Dmon Lock'
+              'cava: panel media visualizer'
+              'btop: themed system monitor'
+              'thunar: file manager (Super+E)'
+              'bluez: Bluetooth panel controls'
+              'bluez-utils: Bluetooth panel controls'
+              'pavucontrol: advanced audio settings'
+              'imagemagick: blurred lock-screen wallpaper'
+              'power-profiles-daemon: power mode switching'
+              'upower: battery details'
+              'rofi: alternative launcher'
+              'firefox: default browser (Super+B)')
+  provides=('dmon-session' 'dmon-panel' 'dmon-hub' 'dmon-control' 'dmon-notify' 'dmon-pulse' 'dmon-lock')
+  install=dmon-shell.install
+  _ship dmon-shell
+}
+
+package_dmon-wallpapers() {
+  pkgdesc="Dmon wallpaper collection (original, generated)"
+  _ship dmon-wallpapers
+}
+
+package_dmon-grub-theme() {
+  pkgdesc="Dmon Genesis: GRUB boot menu theme"
+  depends=('grub')
+  license=('MIT' 'OFL-1.1')
+  _ship dmon-grub-theme
+}
+
+package_dmon-plymouth() {
+  pkgdesc="Dmon Awakening: Plymouth boot splash"
+  depends=('plymouth')
+  _ship dmon-plymouth
+}
+
+package_dmon-sddm-theme() {
+  pkgdesc="Dmon Gate login themes for SDDM (Dmon Lofi default, Dmon Gate)"
+  depends=('sddm' 'qt6-declarative')
+  optdepends=('plasma-workspace: battery and keyboard-layout widgets used by the Dmon Gate variant'
+              'qt6-virtualkeyboard: on-screen keyboard in Dmon Gate')
+  license=('MIT' 'OFL-1.1')
+  _ship dmon-sddm-theme
+}
+
+package_dmon-branding() {
+  pkgdesc="Dmon Linux distribution identity (os-release, logo, defaults); not for plain Arch systems"
+  backup=('etc/dmon/defaults.toml')
+  _ship dmon-branding
+}
+
+package_dmon-keyring() {
+  pkgdesc="Dmon Linux package signing keys"
+  depends=('pacman')
+  install=dmon-keyring.install
+  _ship dmon-keyring
+}
+
+package_dmon-mirrorlist() {
+  pkgdesc="Dmon Linux package repository server list"
+  backup=('etc/pacman.d/dmon-mirrorlist')
+  _ship dmon-mirrorlist
+}
+
+package_dmon-installer() {
+  pkgdesc="Dmon Installer: guided installation of Dmon Linux"
+  depends=('python' 'arch-install-scripts' 'util-linux' 'dosfstools' 'e2fsprogs' 'btrfs-progs'
+           'cryptsetup' 'grub' 'efibootmgr' 'pacman')
+  _ship dmon-installer
+}
+
+package_dmon-recovery() {
+  pkgdesc="Dmon Recovery: repair tools for an installed Dmon Linux"
+  depends=('python' 'arch-install-scripts' 'util-linux' 'cryptsetup' 'e2fsprogs' 'btrfs-progs'
+           'dosfstools' 'iputils' 'iproute2')
+  optdepends=('networkmanager: nmtui for network troubleshooting' 'pciutils: lspci in diagnostics')
+  _ship dmon-recovery
+}
+
+package_dmon-sdk() {
+  pkgdesc="Dmon SDK: build widgets, themes, services and apps for Dmon"
+  depends=('python' 'dmon-core')
+  optdepends=('pacman: makepkg for dmon sdk package' 'python-gobject: example app')
+  _ship dmon-sdk
+}
+
+package_dmon-base() {
+  pkgdesc="Dmon Linux base: distribution identity, signing keys and documentation"
+  depends=('base' 'dmon-branding' 'dmon-keyring')
+  optdepends=('dmon-mirrorlist: updates from the public Dmon repository')
+  _ship dmon-base
+}
+
+package_dmon-desktop() {
+  pkgdesc="Dmon Desktop: the complete desktop (metapackage)"
+  depends=('dmon-core' 'dmon-shell' 'dmon-wallpapers' 'dmon-sddm-theme' 'swayfx' 'sddm' 'xorg-server'
+           'quickshell' 'cava' 'btop' 'thunar' 'tumbler' 'gvfs' 'bluez' 'bluez-utils' 'pavucontrol'
+           'imagemagick' 'power-profiles-daemon' 'upower' 'pipewire' 'pipewire-pulse' 'wireplumber'
+           'noto-fonts' 'noto-fonts-emoji' 'inter-font' 'fastfetch')
+  optdepends=('dmon-grub-theme: Dmon Genesis boot menu'
+              'dmon-plymouth: Dmon Awakening boot splash'
+              'dmon-sdk: development tools'
+              'firefox: web browser')
+}
+
+package_dmon-minimal() {
+  pkgdesc="Dmon Minimal: SwayFX, terminal, panel, launcher and network controls (metapackage)"
+  depends=('dmon-core' 'dmon-shell' 'swayfx' 'sddm' 'xorg-server' 'dmon-sddm-theme' 'pipewire'
+           'wireplumber')
+}
+
+package_dmon-developer() {
+  pkgdesc="Dmon developer profile: Git, compilers, runtimes and containers (metapackage)"
+  depends=('dmon-sdk' 'git' 'base-devel' 'cmake' 'clang' 'gdb' 'python-pip' 'nodejs' 'npm' 'go'
+           'rustup' 'podman' 'podman-compose' 'jq' 'github-cli')
+}

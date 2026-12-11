@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dmon.invalid/schemas/config-v1.json",
+  "title": "~/.config/dmon/config.toml (v1)",
+  "type": "object",
+  "properties": {
+    "appearance": {
+      "type": "object",
+      "properties": {
+        "theme": {
+          "type": "string"
+        },
+        "motion": {
+          "enum": [
+            "full",
+            "reduced",
+            "off"
+          ]
+        }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "properties": {
+        "logo": {
+          "type": "boolean"
+        }
+      }
+    },
+    "lock": {
+      "type": "object",
+      "properties": {
+        "autolock": {
+          "type": "boolean"
+        }
+      }
+    },
+    "sound": {
+      "type": "object",
+      "properties": {
+        "screenshot": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

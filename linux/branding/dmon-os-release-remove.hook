@@ -1,0 +1,9 @@
+[Trigger]
+Type = Package
+Operation = Remove
+Target = dmon-branding
+
+[Action]
+Description = Restoring the Arch Linux os-release link...
+When = PreTransaction
+Exec = /usr/lib/dmon/dmon-os-release restore

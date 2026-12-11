@@ -23,7 +23,7 @@ import tarfile
 import tomllib
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 HOME = Path.home()
 XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 XDG_DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
@@ -38,6 +38,10 @@ STATE_DIR = XDG_STATE / "dmon"
 BACKUP_DIR = STATE_DIR / "backups"
 
 
+SYSTEM_DATA = Path("/usr/share/dmon")          # dmon-core package
+USER_THEMES = CONF_DIR / "themes"              # user / SDK-installed themes
+
+
 def _data_dir() -> Path:
     """Installed data (~/.local/share/dmon) or, when run from the repo, the repo."""
     env = os.environ.get("DMON_DATA")
@@ -46,7 +50,11 @@ def _data_dir() -> Path:
     here = Path(__file__).resolve().parent
     if (here.parent / "branding" / "themes").is_dir():
         return here.parent
-    return XDG_DATA / "dmon"
+    user = XDG_DATA / "dmon"
+    # a per-user install (./install-dmon.sh) wins; otherwise the dmon-core package
+    if (user / "branding" / "themes").is_dir() or not SYSTEM_DATA.is_dir():
+        return user
+    return SYSTEM_DATA
 
 
 DATA = _data_dir()
@@ -54,12 +62,12 @@ THEMES = DATA / "branding" / "themes"
 TEMPLATES = DATA / "branding" / "templates"
 runtime_lib = Path(__file__).resolve().parent.parent / "core/lib"
 if not runtime_lib.is_dir():
-    runtime_lib = XDG_DATA / "dmon/lib"
+    runtime_lib = DATA / "lib"
 sys.path.insert(0, str(runtime_lib))
 import dmon_app_theme
 
 DEFAULTS = {
-    "appearance": {"theme": "void", "motion": "full"},
+    "appearance": {"theme": "cyberpunk" if (Path("/etc/dmon/defaults.toml").exists()) else "void", "motion": "full"},
     "panel": {"logo": True},
     "lock": {"autolock": True},
     "sound": {"screenshot": True},
@@ -160,11 +168,18 @@ def validate_config(cfg: dict) -> list[str]:
 
 # ------------------------------------------------------------------ themes
 def theme_ids() -> list[str]:
-    return sorted(p.stem for p in THEMES.glob("*.json"))
+    ids = {p.stem for p in THEMES.glob("*.json")}
+    if USER_THEMES.is_dir():
+        ids |= {p.stem for p in USER_THEMES.glob("*.json") if re.match(r"^[a-z][a-z0-9-]{1,31}$", p.stem)}
+    return sorted(ids)
 
 
 def load_theme(tid: str) -> dict:
+    if not re.match(r"^[a-z][a-z0-9-]{1,31}$", tid or ""):
+        fail(f"invalid theme id {tid!r}", 2)
     p = THEMES / f"{tid}.json"
+    if not p.exists() and (USER_THEMES / f"{tid}.json").exists():
+        p = USER_THEMES / f"{tid}.json"
     if not p.exists():
         fail(f"unknown theme {tid!r}; available: {', '.join(theme_ids())}", 2)
     t = json.loads(p.read_text())
@@ -523,7 +538,7 @@ def cmd_theme(a) -> int:
             print(f"  {_swatch(v)}{_swatch(v)} {k:<13} {v}")
         print("  ansi " + "".join(_swatch(x) for x in ansi_palette(t["colors"], t["mode"])))
         return 0
-    if a.action == "set":
+    if a.action in ("set", "apply"):
         if not a.name:
             fail("usage: dmon theme set <id>", 2)
         t = load_theme(a.name)
@@ -813,7 +828,11 @@ def cmd_doctor(a) -> int:
     if have("sway"):
         v = run(["sway", "--validate", "-c", str(swc)])
         check("sway config validates", "ERROR" not in (v.stdout + v.stderr), "sway --validate to see errors")
-    check("dmon_theme library installed", (XDG_DATA / "dmon/lib/dmon_theme.py").exists(), "./install-dmon.sh")
+    check("dmon_theme library installed", (DATA / "lib/dmon_theme.py").exists() or
+          (XDG_DATA / "dmon/lib/dmon_theme.py").exists(), "sudo pacman -S dmon-core  (or ./install-dmon.sh)")
+    if Path("/usr/lib/dmon/dmon-core").exists():
+        sock = RUNTIME / "dmon/core.sock"
+        check("Dmon Core IPC running", sock.exists(), "systemctl --user start dmon-core", "warn")
     p = _plymouth()
     check("boot splash: plymouth installed", p["installed"], "dmon boot install", "warn")
     if p["installed"]:
@@ -1153,6 +1172,160 @@ def cmd_account(a) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ distribution commands
+PROFILE_DIRS = (CONF_DIR / "profiles", DATA / "branding/profiles", SYSTEM_DATA / "branding/profiles")
+
+
+def _profiles() -> dict[str, dict]:
+    found: dict[str, dict] = {}
+    for d in PROFILE_DIRS:
+        for f in sorted(d.glob("*.toml")) if d.is_dir() else []:
+            if f.stem in found:
+                continue
+            try:
+                found[f.stem] = {**tomllib.loads(f.read_text()), "_path": str(f)}
+            except tomllib.TOMLDecodeError as e:
+                warn(f"{f}: {e}")
+    return found
+
+
+def cmd_profile(a) -> int:
+    profiles = _profiles()
+    if a.action in (None, "list"):
+        if a.json:
+            emit_json([{"id": k, "description": v.get("description", ""), "path": v["_path"]}
+                       for k, v in profiles.items()])
+        else:
+            for k, v in profiles.items():
+                print(f"  {k:<14} {_c('2', v.get('description', ''))}")
+        return 0
+    prof = profiles.get(a.name or "")
+    if not prof:
+        fail(f"unknown profile {a.name!r}; available: {', '.join(profiles)}", 2)
+    cfg = load_config()
+    changes = {s: v for s, v in prof.items() if isinstance(v, dict)}
+    for sect, vals in changes.items():
+        cfg.setdefault(sect, {}).update(vals)
+    errs = validate_config(cfg)
+    if errs:
+        fail(f"profile {a.name} is invalid: {'; '.join(errs)}")
+    if a.dry_run:
+        emit_json(changes)
+        return 0
+    save_config(cfg)
+    ok(f"profile {a.name} applied to {CONF_FILE}")
+    theme = changes.get("appearance", {}).get("theme")
+    if theme:
+        return cmd_theme(argparse.Namespace(action="set", name=theme, dry_run=False, no_reload=a.no_reload,
+                                            json=False))
+    return 0
+
+
+def _packaged() -> bool:
+    return run(["pacman", "-Qq", "dmon-core"]).returncode == 0 if have("pacman") else False
+
+
+def cmd_update(a) -> int:
+    """System update through pacman, then the per-user config migration."""
+    head("Dmon update")
+    cmd = ["sudo", "pacman", "-Syu"]
+    if not a.run:
+        info("Dmon Linux updates with pacman (full system upgrade, never partial):")
+        print("    " + " ".join(cmd))
+        info("re-run with --run to execute it now; afterwards your Dmon defaults are migrated")
+        return 0
+    rc = subprocess.run(cmd).returncode
+    if rc:
+        warn(f"pacman exited with {rc}; nothing else was changed")
+        return rc
+    if Path("/usr/lib/dmon/dmon-seed").exists():
+        subprocess.run(["/usr/lib/dmon/dmon-seed"])
+    pacnew = run(["find", "/etc", "-name", "*.pacnew", "-newer", "/var/lib/pacman/local"]).stdout.split()
+    if pacnew:
+        warn("new default configs to review: " + " ".join(pacnew) + "  (pacdiff from pacman-contrib)")
+    cmd_init(argparse.Namespace())
+    return 0
+
+
+def cmd_repair(a) -> int:
+    head("Dmon repair")
+    seed = Path("/usr/lib/dmon/dmon-seed")
+    if a.reset_desktop:
+        if not seed.exists():
+            fail("desktop reset needs the dmon-shell package (dmon-seed)")
+        args = [str(seed), "--reset"] + (["--yes"] if a.yes else [])
+        return subprocess.run(args).returncode
+    if seed.exists():
+        subprocess.run([str(seed), "--status"])
+    swc = XDG_CONFIG / "sway" / "config"
+    if have("sway") and swc.exists():
+        v = run(["sway", "--validate", "-c", str(swc)])
+        errs = [ln for ln in (v.stdout + v.stderr).splitlines() if "ERROR" in ln]
+        (warn if errs else ok)(f"sway config: {len(errs)} error(s)" if errs else "sway config validates")
+        for e in errs[:10]:
+            print("    " + e)
+    files = render_theme(load_config()["appearance"]["theme"])
+    ok(f"theme re-rendered ({len(files)} files)")
+    info("still broken? `dmon repair --reset-desktop` backs up your config and restores the defaults;")
+    info("system-level problems: boot the Dmon ISO and choose Recovery (docs: recovery.md)")
+    return 0
+
+
+def cmd_uninstall(a) -> int:
+    head("Dmon uninstall")
+    if _packaged():
+        pkgs = run(["pacman", "-Qqs", "^(dmon-|swayfx$)"]).stdout.split()
+        info("Dmon Desktop was installed from packages. Remove it with pacman:")
+        print("    sudo pacman -Rns " + " ".join(p for p in pkgs if p not in ("dmon-base", "dmon-branding")))
+        info("swayfx replaces sway: install sway first if you want to keep a Sway session.")
+        info(f"your configuration is never removed by packages: {XDG_CONFIG / 'sway'}, {CONF_DIR}")
+        return 0
+    script = Path(__file__).resolve().parent.parent / "install-dmon.sh"
+    info("per-user install: run" + (f"  {script} --uninstall" if script.exists() else " install-dmon.sh --uninstall"))
+    return 0
+
+
+def cmd_hub(a) -> int:
+    popup = XDG_CONFIG / "sway/waybar/scripts/popup.sh"
+    if not popup.exists():
+        fail("Dmon Hub is not installed for this user (log into the Dmon session once, or run dmon repair)")
+    os.execv(str(popup), [str(popup), "hub"])
+
+
+def cmd_sdk(a) -> int:
+    for base in (Path(__file__).resolve().parent.parent / "linux/sdk", Path("/usr/lib/dmon/sdk")):
+        if (base / "dmon_sdk").is_dir():
+            sys.path.insert(0, str(base))
+            break
+    try:
+        from dmon_sdk.cli import main as sdk_main
+    except ImportError:
+        fail("the Dmon SDK is not installed: sudo pacman -S dmon-sdk")
+    return sdk_main(a.args)
+
+
+def cmd_ipc(a) -> int:
+    for base in (Path(__file__).resolve().parent.parent / "linux/core", DATA / "lib", SYSTEM_DATA / "lib"):
+        if (base / "dmon_ipc.py").is_file():
+            sys.path.insert(0, str(base))
+            break
+    import dmon_ipc
+    try:
+        with dmon_ipc.Client() as c:
+            if a.action == "watch":
+                topics = ([a.method] if a.method != "core.version" else []) + a.params
+                for ev in c.subscribe(topics or list(dmon_ipc.TOPICS)):
+                    print(json.dumps(ev), flush=True)
+                return 0
+            params = json.loads(a.params[0]) if a.params else {}
+            emit_json(c.call(a.method, params))
+    except dmon_ipc.IPCError as e:
+        fail(e.message)
+    except json.JSONDecodeError as e:
+        fail(f"params must be JSON: {e}", 2)
+    return 0
+
+
 # ------------------------------------------------------------------ parser
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
@@ -1173,7 +1346,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("doctor", cmd_doctor, "diagnose the installation (exit 3 on problems)", True)
     add("reload", cmd_reload, "re-render the theme and reload sway, panel, notifications", True)
     sp = add("theme", cmd_theme, "list, preview or switch themes", True)
-    sp.add_argument("action", nargs="?", choices=["list", "current", "set", "preview"])
+    sp.add_argument("action", nargs="?", choices=["list", "current", "set", "apply", "preview"])
     sp.add_argument("name", nargs="?")
     sp.add_argument("-n", "--dry-run", action="store_true", help="show what would change")
     sp.add_argument("--no-reload", action="store_true", help="render files only")
@@ -1215,19 +1388,40 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("client", nargs="?", help="client JSON downloaded from Google (first connect)")
     sp.add_argument("--quiet", action="store_true")
     add("fetch", cmd_fetch, "system summary with the Dmon logo (fastfetch)")
+    sp = add("profile", cmd_profile, "list or apply desktop profiles (theme, motion, lock presets)", True)
+    sp.add_argument("action", nargs="?", choices=["list", "apply"])
+    sp.add_argument("name", nargs="?")
+    sp.add_argument("-n", "--dry-run", action="store_true")
+    sp.add_argument("--no-reload", action="store_true")
+    sp = add("update", cmd_update, "full system update with pacman, then migrate Dmon defaults")
+    sp.add_argument("--run", action="store_true", help="run sudo pacman -Syu now")
+    sp = add("repair", cmd_repair, "check and repair the Dmon desktop for this user")
+    sp.add_argument("--reset-desktop", action="store_true", help="back up config and restore defaults")
+    sp.add_argument("-y", "--yes", action="store_true")
+    add("uninstall", cmd_uninstall, "how to remove Dmon Desktop (never deletes your config)")
+    add("hub", cmd_hub, "open Dmon Hub")
+    sp = add("sdk", cmd_sdk, "Dmon SDK: scaffold, validate, build and package extensions")
+    sp.add_argument("args", nargs=argparse.REMAINDER)
+    sp = add("ipc", cmd_ipc, "call Dmon Core IPC methods or watch events")
+    sp.add_argument("action", choices=["call", "watch"])
+    sp.add_argument("method", nargs="?", default="core.version")
+    sp.add_argument("params", nargs="*", help="call: one JSON object; watch: topics")
     sp = add("completion", cmd_completion, "print shell completion script")
     sp.add_argument("shell", choices=["bash", "zsh", "fish"])
     return p
 
 
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["sdk"]:          # pass every option through to the SDK unchanged
+        return cmd_sdk(argparse.Namespace(args=argv[1:])) or 0
     p = build_parser()
     a = p.parse_args(argv)
     if not getattr(a, "fn", None):
         p.print_help()
         return 0
-    if not THEMES.is_dir():
-        fail(f"Dmon data not found at {DATA} - run ./install-dmon.sh")
+    if not THEMES.is_dir() and a.fn not in (cmd_sdk, cmd_ipc, cmd_update, cmd_uninstall):
+        fail(f"Dmon data not found at {DATA} - install dmon-core (or run ./install-dmon.sh)")
     try:
         return a.fn(a) or 0
     except KeyboardInterrupt:

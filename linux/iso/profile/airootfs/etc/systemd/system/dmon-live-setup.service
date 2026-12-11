@@ -1,0 +1,13 @@
+[Unit]
+Description=Prepare the Dmon live session
+After=systemd-user-sessions.service pacman-init.service
+Before=display-manager.service getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/dmon-live-setup
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

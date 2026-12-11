@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Dmon Desktop
+Comment=Dmon Desktop on the SwayFX Wayland compositor
+Exec=/usr/bin/dmon-session
+TryExec=/usr/bin/dmon-session
+Type=Application
+DesktopNames=sway;Dmon
+Keywords=dmon;sway;swayfx;wayland;

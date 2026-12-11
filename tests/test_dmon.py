@@ -59,8 +59,9 @@ class ThemeTokens(unittest.TestCase):
                 "accent_hover", "on_accent", "success", "warning", "error", "info", "magenta", "cyan",
                 "overlay", "shadow"}
 
-    def test_seven_official_themes(self):
-        self.assertEqual(THEMES, ["amoled", "aurora", "carbon", "clay", "ember", "frost", "mono", "void"])
+    def test_official_themes(self):
+        self.assertEqual(THEMES, ["amoled", "aurora", "carbon", "clay", "cyberpunk", "ember", "frost",
+                                  "minimal", "mono", "void"])
 
     def test_tokens_complete_and_hex(self):
         for t in THEMES:

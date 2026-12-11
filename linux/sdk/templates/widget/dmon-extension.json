@@ -1,0 +1,14 @@
+{
+  "manifest_version": 1,
+  "id": "{{id}}",
+  "name": "{{name}}",
+  "version": "0.1.0",
+  "type": "widget",
+  "api": ">=1.0",
+  "description": "A Dmon Panel widget.",
+  "author": "{{author}}",
+  "license": "MIT",
+  "entry": "widget.py",
+  "permissions": ["theme.read", "system.read"],
+  "panel": {"interval": 10}
+}

@@ -1,0 +1,4 @@
+description = "Quiet and calm: Minimal theme, reduced motion"
+[appearance]
+theme = "minimal"
+motion = "reduced"

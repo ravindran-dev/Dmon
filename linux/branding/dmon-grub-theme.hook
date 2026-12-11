@@ -1,0 +1,10 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = dmon-grub-theme
+
+[Action]
+Description = Updating the Dmon Genesis theme in /boot...
+When = PostTransaction
+Exec = /usr/lib/dmon/dmon-grub-theme-sync

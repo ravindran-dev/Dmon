@@ -1,0 +1,24 @@
+#!/bin/sh
+# Keep /etc/os-release describing Dmon Linux (based on Arch Linux).
+#
+# The filesystem package owns /usr/lib/os-release (Arch) and the /etc/os-release
+# symlink to it. systemd reads /etc/os-release first, so Dmon Linux replaces
+# only that symlink with its own file and leaves Arch's file in place.
+# Installed only by dmon-branding, which only Dmon Linux (dmon-base) pulls in;
+# Dmon Desktop on a plain Arch system never changes the host identity.
+#   dmon-os-release install   write /etc/os-release (pacman hook, after filesystem)
+#   dmon-os-release restore   put back the symlink (pacman hook, before removal)
+set -eu
+src=/usr/share/dmon/branding/os-release
+case "${1:-install}" in
+  install)
+    tmp=/etc/.os-release.dmon
+    cp "$src" "$tmp"
+    chmod 644 "$tmp"
+    mv -f "$tmp" /etc/os-release ;;
+  restore)
+    if [ -f /etc/os-release ] && [ ! -L /etc/os-release ] && cmp -s "$src" /etc/os-release; then
+      ln -sf ../usr/lib/os-release /etc/os-release
+    fi ;;
+  *) echo "usage: $0 install|restore" >&2; exit 2 ;;
+esac

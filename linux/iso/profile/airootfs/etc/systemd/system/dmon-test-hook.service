@@ -1,0 +1,8 @@
+[Unit]
+Description=Dmon VM test hook (test builds only)
+After=dmon-live-setup.service pacman-init.service network-online.target
+ConditionPathExists=/etc/dmon/test-hooks
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dmon-test-hook

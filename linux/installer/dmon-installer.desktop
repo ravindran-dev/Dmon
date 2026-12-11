@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Dmon Linux
+Comment=Install Dmon Linux on this computer
+Exec=sh -c 'exec foot -T "Install Dmon Linux" -e sudo dmon-install || exec kitty -T "Install Dmon Linux" sudo dmon-install'
+Icon=dmon
+Terminal=false
+Categories=System;

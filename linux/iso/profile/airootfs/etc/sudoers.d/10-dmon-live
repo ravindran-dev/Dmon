@@ -1,0 +1,2 @@
+# Live user only: no password on the live medium.
+dmon-live ALL=(ALL:ALL) NOPASSWD: ALL

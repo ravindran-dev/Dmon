@@ -1,0 +1,8 @@
+#!/bin/sh
+# Started by the live Dmon session (/etc/dmon/sway.d/50-live.conf).
+mode="$(cat /run/dmon/mode 2>/dev/null || echo live)"
+if [ "$mode" = installer ]; then
+  exec foot -T "Install Dmon Linux" -e sudo dmon-install
+fi
+notify-send -a "Dmon Linux" "Welcome to Dmon Linux" \
+  "This is a live session: nothing on this computer changes. Open the launcher (Super+D) and choose Install Dmon Linux when you are ready."

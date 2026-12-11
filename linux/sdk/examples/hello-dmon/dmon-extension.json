@@ -1,0 +1,14 @@
+{
+  "manifest_version": 1,
+  "id": "org.dmon.examples.hellodmon",
+  "name": "Hello Dmon",
+  "version": "0.1.0",
+  "type": "app",
+  "api": ">=1.0",
+  "description": "A small app themed by Dmon.",
+  "author": "Dmon Project",
+  "license": "MIT",
+  "entry": "app.py",
+  "permissions": ["theme.read"],
+  "desktop": {"name": "Hello Dmon", "icon": "dmon", "categories": "Utility;"}
+}

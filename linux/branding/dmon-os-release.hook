@@ -1,0 +1,11 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = filesystem
+Target = dmon-branding
+
+[Action]
+Description = Writing Dmon Linux os-release...
+When = PostTransaction
+Exec = /usr/lib/dmon/dmon-os-release install

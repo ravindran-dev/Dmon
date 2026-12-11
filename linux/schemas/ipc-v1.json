@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dmon.invalid/schemas/ipc-v1.json",
+  "title": "Dmon Core IPC API 1.0",
+  "api": "1.0",
+  "transport": "unix stream socket $XDG_RUNTIME_DIR/dmon/core.sock, newline-delimited JSON",
+  "methods": {
+    "core.version": {
+      "scope": null
+    },
+    "core.methods": {
+      "scope": null
+    },
+    "theme.list": {
+      "scope": "theme.read"
+    },
+    "theme.get": {
+      "scope": "theme.read"
+    },
+    "theme.apply": {
+      "scope": "theme.write"
+    },
+    "config.get": {
+      "scope": "config.read"
+    },
+    "sway.workspaces": {
+      "scope": "sway.read"
+    },
+    "sway.outputs": {
+      "scope": "sway.read"
+    },
+    "sway.tree": {
+      "scope": "sway.read"
+    },
+    "sway.command": {
+      "scope": "sway.command"
+    },
+    "system.status": {
+      "scope": "system.read"
+    },
+    "notify.send": {
+      "scope": "notify"
+    },
+    "task.begin": {
+      "scope": "task"
+    },
+    "task.update": {
+      "scope": "task"
+    },
+    "task.end": {
+      "scope": "task"
+    },
+    "task.list": {
+      "scope": "task"
+    },
+    "extensions.list": {
+      "scope": null
+    },
+    "extensions.start": {
+      "scope": null
+    },
+    "extensions.stop": {
+      "scope": null
+    },
+    "events.subscribe": {
+      "scope": "events"
+    }
+  },
+  "topics": [
+    "theme",
+    "config",
+    "sway.workspace",
+    "sway.window",
+    "sway.output",
+    "task"
+  ],
+  "scopes": {
+    "theme.read": "read the active theme and theme list",
+    "theme.write": "switch the desktop theme",
+    "config.read": "read ~/.config/dmon/config.toml",
+    "sway.read": "read workspaces, outputs and windows",
+    "sway.command": "run sway commands (move, focus, exec, ...)",
+    "system.read": "read battery, power profile and host status",
+    "notify": "show desktop notifications",
+    "task": "report progress to Dmon Pulse",
+    "events": "subscribe to desktop events"
+  },
+  "errors": {
+    "-32700": "parse error",
+    "-32600": "invalid request",
+    "-32601": "method not found",
+    "-32602": "invalid params",
+    "-32603": "internal error",
+    "-32001": "permission denied",
+    "-32002": "unavailable"
+  },
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": [
+        "method"
+      ],
+      "properties": {
+        "id": {},
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        },
+        "token": {
+          "type": "string"
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {},
+        "result": {},
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ]
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": [
+        "event",
+        "topic",
+        "data"
+      ]
+    }
+  }
+}

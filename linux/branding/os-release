@@ -1,0 +1,11 @@
+NAME="Dmon Linux"
+PRETTY_NAME="Dmon Linux"
+ID=dmon
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;184;245;61"
+HOME_URL="https://github.com/ravindran-dev/Dmon"
+DOCUMENTATION_URL="https://github.com/ravindran-dev/Dmon/tree/main/linux/docs"
+SUPPORT_URL="https://github.com/ravindran-dev/Dmon/issues"
+BUG_REPORT_URL="https://github.com/ravindran-dev/Dmon/issues"
+LOGO=dmon-logo

@@ -19,13 +19,21 @@ _dmon() {
     'lock:lock the session now'
     'autolock:get, set or toggle automatic screen lock'
     'gpu:check or change NVIDIA runtime power'
+    'progress:run a command with a progress popup'
     'account:Google account, profile and calendar'
     'fetch:system summary with the Dmon logo'
+    'profile:list or apply desktop profiles'
+    'update:full system update, then migrate Dmon defaults'
+    'repair:check and repair the Dmon desktop'
+    'uninstall:how to remove Dmon Desktop'
+    'hub:open Dmon Hub'
+    'sdk:Dmon SDK for extensions'
+    'ipc:call Dmon Core IPC methods or watch events'
     'completion:print shell completion script'
   )
   if (( CURRENT == 2 )); then _describe command cmds; return; fi
   case $words[2] in
-    theme) if (( CURRENT == 3 )); then _values action list current set preview; else _dmon_themes; fi ;;
+    theme) if (( CURRENT == 3 )); then _values action list current set apply preview; else _dmon_themes; fi ;;
     motion) _values level full reduced off ;;
     config) if (( CURRENT == 3 )); then _values action show path get set reset; else _values key appearance.theme appearance.motion panel.logo lock.autolock; fi ;;
     autolock) _values action status on off toggle ;;
@@ -36,6 +44,11 @@ _dmon() {
     logs) _values log session lock ;;
     restore) _files ;;
     completion) _values shell bash zsh fish ;;
+    profile) if (( CURRENT == 3 )); then _values action list apply; else _values profile default focus battery presentation; fi ;;
+    update) _arguments '--run' ;;
+    repair) _arguments '--reset-desktop' ;;
+    sdk) if (( CURRENT == 3 )); then _values command init new validate build package test preview install list uninstall panel-snippet; elif [[ $words[3] == new ]]; then _values type widget theme service app; else _files; fi ;;
+    ipc) if (( CURRENT == 3 )); then _values action call watch; else _values method core.version core.methods theme.list theme.get theme.apply config.get sway.workspaces sway.outputs system.status notify.send task.list extensions.list; fi ;;
   esac
 }
 _dmon "$@"

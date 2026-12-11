@@ -1,0 +1,4 @@
+# Dmon Linux distribution defaults (dmon-branding). Present only on a full Dmon
+# Linux install; Dmon Desktop on an existing Arch system keeps Dmon Void.
+[appearance]
+theme = "cyberpunk"

@@ -1,0 +1,8 @@
+post_install() {
+  echo ":: Dmon Desktop: choose 'Dmon Desktop' at the login screen."
+  echo "   Your own ~/.config files are never overwritten; defaults are added on first login."
+}
+post_upgrade() {
+  echo ":: Dmon Shell updated: new defaults apply at your next login (files you edited are kept;"
+  echo "   new versions of them go to ~/.local/state/dmon/pending/)."
+}
