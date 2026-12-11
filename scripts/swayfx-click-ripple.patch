@@ -1,32 +1,37 @@
 diff --git a/include/sway/click_ripple.h b/include/sway/click_ripple.h
 new file mode 100644
-index 0000000..2751b33
+index 0000000..fbba882
 --- /dev/null
 +++ b/include/sway/click_ripple.h
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,13 @@
 +#ifndef _SWAY_CLICK_RIPPLE_H
 +#define _SWAY_CLICK_RIPPLE_H
++
++#define CLICK_RIPPLE_ACCENT_VAR "$dmon_ripple_accent"
 +
 +struct wl_event_loop;
 +
 +void click_ripple_init(struct wl_event_loop *loop);
++void click_ripple_refresh_theme(void);
 +void click_ripple_finish(void);
 +void click_ripple_show(double x, double y);
 +
 +#endif
 diff --git a/sway/click_ripple.c b/sway/click_ripple.c
 new file mode 100644
-index 0000000..9adbd4d
+index 0000000..d182083
 --- /dev/null
 +++ b/sway/click_ripple.c
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,240 @@
 +#include <cairo.h>
 +#include <drm_fourcc.h>
 +#include <math.h>
 +#include <stdint.h>
 +#include <stdlib.h>
++#include <string.h>
 +#include <wlr/interfaces/wlr_buffer.h>
 +#include "sway/click_ripple.h"
++#include "sway/config.h"
 +#include "sway/tree/root.h"
 +#include "util.h"
 +
@@ -49,6 +54,7 @@ index 0000000..9adbd4d
 +};
 +
 +static struct wlr_buffer *frames[FRAME_COUNT];
++static float frame_color[4];
 +static struct ripple ripples[MAX_RIPPLES];
 +static struct wl_event_source *timer;
 +static unsigned int next_ripple;
@@ -81,7 +87,7 @@ index 0000000..9adbd4d
 +	.end_data_ptr_access = end_frame_access,
 +};
 +
-+static struct wlr_buffer *make_frame(unsigned int index) {
++static struct wlr_buffer *make_frame(unsigned int index, const float color[static 4]) {
 +	struct ripple_frame *frame = calloc(1, sizeof(*frame));
 +	if (!frame) {
 +		return NULL;
@@ -99,23 +105,20 @@ index 0000000..9adbd4d
 +	const double circle = 2 * acos(-1);
 +	cairo_translate(cr, half, half);
 +
-+	// A thin dark edge keeps the bright ring visible over light windows.
++	// A neutral outline gives the accent contrast on light and dark windows.
++	double luma = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
++	double edge = luma < 0.5 ? 1.0 : 0.0;
 +	cairo_arc(cr, 0, 0, radius, 0, circle);
-+	cairo_set_source_rgba(cr, 0.08, 0.055, 0.18, 0.52 * alpha);
++	cairo_set_source_rgba(cr, edge, edge, edge, 0.55 * alpha);
 +	cairo_set_line_width(cr, 6 - 2 * t);
 +	cairo_stroke_preserve(cr);
 +
-+	cairo_pattern_t *color = cairo_pattern_create_linear(-radius, -radius, radius, radius);
-+	cairo_pattern_add_color_stop_rgba(color, 0, 0.25, 0.95, 1, alpha);
-+	cairo_pattern_add_color_stop_rgba(color, 0.48, 0.44, 0.62, 1, alpha);
-+	cairo_pattern_add_color_stop_rgba(color, 1, 0.95, 0.42, 1, alpha);
-+	cairo_set_source(cr, color);
++	cairo_set_source_rgba(cr, color[0], color[1], color[2], alpha);
 +	cairo_set_line_width(cr, 3.25 - 1.4 * t);
 +	cairo_stroke(cr);
-+	cairo_pattern_destroy(color);
 +
 +	cairo_arc(cr, 0, 0, radius * 0.59, 0, circle);
-+	cairo_set_source_rgba(cr, 0.65, 0.98, 1, 0.74 * alpha);
++	cairo_set_source_rgba(cr, color[0], color[1], color[2], 0.74 * alpha);
 +	cairo_set_line_width(cr, 1.65);
 +	cairo_stroke(cr);
 +
@@ -164,18 +167,61 @@ index 0000000..9adbd4d
 +	return 0;
 +}
 +
-+void click_ripple_init(struct wl_event_loop *loop) {
++static void drop_frames(struct wlr_buffer *buffers[static FRAME_COUNT]) {
 +	for (unsigned int i = 0; i < FRAME_COUNT; ++i) {
-+		frames[i] = make_frame(i);
-+		if (!frames[i]) {
-+			click_ripple_finish();
++		if (buffers[i]) {
++			wlr_buffer_drop(buffers[i]);
++			buffers[i] = NULL;
++		}
++	}
++}
++
++void click_ripple_refresh_theme(void) {
++	if (!timer) {
++		return;
++	}
++
++	float color[4];
++	memcpy(color, config->border_colors.focused.border, sizeof(color));
++	for (int i = 0; i < config->symbols->length; ++i) {
++		struct sway_variable *variable = config->symbols->items[i];
++		if (strcmp(variable->name, CLICK_RIPPLE_ACCENT_VAR) != 0) {
++			continue;
++		}
++		uint32_t accent;
++		if (variable->value && parse_color(variable->value, &accent)) {
++			color_to_rgba(color, accent);
++		}
++		break;
++	}
++	if (frames[0] && memcmp(color, frame_color, sizeof(color)) == 0) {
++		return;
++	}
++
++	struct wlr_buffer *new_frames[FRAME_COUNT] = {0};
++	for (unsigned int i = 0; i < FRAME_COUNT; ++i) {
++		new_frames[i] = make_frame(i, color);
++		if (!new_frames[i]) {
++			drop_frames(new_frames);
 +			return;
 +		}
 +	}
-+	timer = wl_event_loop_add_timer(loop, update_ripples, NULL);
-+	if (!timer) {
-+		click_ripple_finish();
++
++	for (unsigned int i = 0; i < MAX_RIPPLES; ++i) {
++		clear_ripple(&ripples[i]);
 +	}
++	if (timer_armed) {
++		wl_event_source_timer_update(timer, 0);
++		timer_armed = false;
++	}
++	drop_frames(frames);
++	memcpy(frames, new_frames, sizeof(frames));
++	memcpy(frame_color, color, sizeof(color));
++}
++
++void click_ripple_init(struct wl_event_loop *loop) {
++	timer = wl_event_loop_add_timer(loop, update_ripples, NULL);
++	click_ripple_refresh_theme();
 +}
 +
 +void click_ripple_finish(void) {
@@ -187,16 +233,11 @@ index 0000000..9adbd4d
 +	for (unsigned int i = 0; i < MAX_RIPPLES; ++i) {
 +		clear_ripple(&ripples[i]);
 +	}
-+	for (unsigned int i = 0; i < FRAME_COUNT; ++i) {
-+		if (frames[i]) {
-+			wlr_buffer_drop(frames[i]);
-+			frames[i] = NULL;
-+		}
-+	}
++	drop_frames(frames);
 +}
 +
 +void click_ripple_show(double x, double y) {
-+	if (!timer) {
++	if (!frames[0]) {
 +		return;
 +	}
 +
@@ -222,6 +263,47 @@ index 0000000..9adbd4d
 +		timer_armed = true;
 +	}
 +}
+diff --git a/sway/commands/set.c b/sway/commands/set.c
+index ba384c7..f493541 100644
+--- a/sway/commands/set.c
++++ b/sway/commands/set.c
+@@ -1,6 +1,7 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include <strings.h>
++#include "sway/click_ripple.h"
+ #include "sway/commands.h"
+ #include "sway/config.h"
+ #include "list.h"
+@@ -55,5 +56,8 @@ struct cmd_results *cmd_set(int argc, char **argv) {
+ 		list_qsort(config->symbols, compare_set_qsort);
+ 	}
+ 	var->value = join_args(argv + 1, argc - 1);
++	if (!config->reading && strcmp(var->name, CLICK_RIPPLE_ACCENT_VAR) == 0) {
++		click_ripple_refresh_theme();
++	}
+ 	return cmd_results_new(CMD_SUCCESS, NULL);
+ }
+diff --git a/sway/config.c b/sway/config.c
+index d5ee34c..a6072f3 100644
+--- a/sway/config.c
++++ b/sway/config.c
+@@ -19,6 +19,7 @@
+ #include "sway/input/input-manager.h"
+ #include "sway/input/seat.h"
+ #include "sway/input/switch.h"
++#include "sway/click_ripple.h"
+ #include "sway/commands.h"
+ #include "sway/config.h"
+ #include "sway/criteria.h"
+@@ -585,6 +586,7 @@ bool load_main_config(const char *file, bool is_active, bool validating) {
+ 		free_config(old_config);
+ 	}
+ 	config->reading = false;
++	click_ripple_refresh_theme();
+ 	return success;
+ }
+ 
 diff --git a/sway/input/cursor.c b/sway/input/cursor.c
 index fc0f11f..fb98139 100644
 --- a/sway/input/cursor.c

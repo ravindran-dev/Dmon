@@ -174,6 +174,14 @@ class Rendering(unittest.TestCase):
         conf = (e.cfg / "sway/dmon-theme.conf").read_text()
         self.assertRegex(conf, r"client\.focused\s+#B8F53D")
 
+    def test_sway_ripple_uses_the_active_theme_accent(self):
+        e = Env()
+        for theme, accent in (("mono", "#CFCFD2"), ("clay", "#A33D00")):
+            with self.subTest(theme=theme):
+                e.run("theme", "set", theme, "--no-reload")
+                conf = (e.cfg / "sway/dmon-theme.conf").read_text()
+                self.assertIn(f"set $dmon_ripple_accent {accent}", conf.splitlines())
+
 
 class Cli(unittest.TestCase):
     def test_version_and_help(self):

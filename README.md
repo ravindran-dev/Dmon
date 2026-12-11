@@ -65,9 +65,10 @@ you installed the splash). Backups are never deleted.
 
 ### Optional click ripple
 
-The Dmon SwayFX session can show a cyan-to-violet ripple at each pointer press.
-The ripple fades in about 250 ms, and your cursor keeps its current theme and size.
-With the SwayFX 0.6.1 build dependencies installed, run these from the Dmon checkout.
+The Dmon SwayFX session can show a ripple at each pointer press in the active
+theme's accent colour. It follows theme switches live and fades in about 250 ms.
+Deploy the current Dmon checkout first so it provides the accent. With the SwayFX
+0.6.1 build dependencies installed, run these from the checkout.
 
 ```bash
 python3 scripts/install-swayfx-click-ripple.py

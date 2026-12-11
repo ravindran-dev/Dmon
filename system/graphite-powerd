@@ -1,9 +1,9 @@
 #!/usr/bin/python3 -I
 """Dmon system power daemon: follows the power-profiles-daemon profile.
 
-power-saver            -> turbo off, audio codec sleep, NMI watchdog off,
-                          lazier disk writeback, CoolerControl stopped
-balanced / performance -> normal settings (turbo on, CoolerControl back)
+power-saver            -> allow NVIDIA GPU sleep, turbo off, audio codec sleep,
+                          NMI watchdog off, lazier disk writeback, CoolerControl stopped
+balanced / performance -> keep NVIDIA GPU awake, turbo on, CoolerControl back
 
 The profile is the only input, so the plug state never fights a manual choice
 (power-mode.py switches the profile on plug/unplug). Runs as root from
@@ -82,6 +82,20 @@ def recheck_gpu_audio():
             print(f"{dev.name}: {e.strerror}", flush=True)
 
 
+def apply_gpu_policy(saver):
+    policy = "auto" if saver else "on"
+    for dev in PCI.glob("*"):
+        try:
+            if ((dev / "vendor").read_text().strip() == "0x10de"
+                    and (dev / "class").read_text().startswith("0x03")
+                    and (dev / "driver").resolve().name == "nvidia"):
+                control = dev / "power/control"
+                if control.read_text().strip() != policy:
+                    write_setting(control, policy)
+        except OSError as error:
+            print(f"{dev.name}: {error.strerror}", flush=True)
+
+
 def dmon_gpu_sleep_requested():
     """Keep HDMI audio sleep enabled while Dmon has explicitly idled a GPU."""
     for dev in PCI.glob("*"):
@@ -109,6 +123,7 @@ def apply(profile):
     write_setting(HDA / "power_save_controller", "Y" if audio_sleep else "N")
     holders(saver)
     recheck_gpu_audio()
+    apply_gpu_policy(saver)
     print(f"applied {profile} settings (HDA idle sleep: {'on' if audio_sleep else 'off'})", flush=True)
 
 

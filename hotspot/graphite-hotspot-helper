@@ -12,7 +12,7 @@
 #   block   <mac>            pause a hotspot client's internet (nftables set)
 #   unblock <mac>            resume it
 #   kick    <iface> <mac>    deauthenticate a client (it may rejoin by itself)
-#   ap-start ap0 <uplink> <channel> <ssid-hex>      passphrase on stdin
+#   ap-start ap0 <uplink> <channel> <ssid-hex> [ap|p2p]  passphrase on stdin
 #                            concurrent hotspot: hostapd + dnsmasq + NAT
 #                            (NetworkManager can't: its wpa_supplicant must first
 #                            claim the AP interface as a 2nd client, which the
@@ -27,6 +27,7 @@ die() { echo "graphite-hotspot-helper: $*" >&2; exit 2; }
 RUN=/run/graphite-hotspot
 SUBNET=10.42.1
 AP_VIF=ap0
+P2P_HOSTAPD=/usr/local/libexec/graphite-hostapd-p2p
 iface() { [[ $1 =~ $IFACE_RE ]] || die "bad interface: $1"; }
 mac()   { [[ ${1,,} =~ $MAC_RE ]] || die "bad mac: $1"; }
 apvif() { [[ $1 == "$AP_VIF" ]] || die "only $AP_VIF may be managed, not: $1"; }
@@ -49,14 +50,39 @@ table inet graphite_hotspot {
 NFT
 }
 
+stop_ap() {
+    [[ -f $RUN/hostapd.pid ]] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null || true
+    [[ -f $RUN/dnsmasq.pid ]] && kill "$(cat "$RUN/dnsmasq.pid")" 2>/dev/null || true
+    nft delete table ip graphite_hotspot_nat 2>/dev/null || true
+    if [[ -f $RUN/active || -f $RUN/vif ]]; then
+      iw dev "$AP_VIF" del 2>/dev/null || true
+    fi
+    if [[ -f $RUN/ip_forward ]]; then
+      sysctl -qw "net.ipv4.ip_forward=$(cat "$RUN/ip_forward")" || true
+      rm -f "$RUN/ip_forward"
+    fi
+    rm -f "$RUN/active" "$RUN/vif" "$RUN/hostapd.pid" "$RUN/dnsmasq.pid" "$RUN/hostapd.conf"
+}
+
+case "${1:-}" in
+  ap-start|ap-stop)
+    mkdir -p -m 755 "$RUN"
+    exec 9> "$RUN/control.lock"
+    flock -x 9 ;;
+esac
+
 case "${1:-}" in
   vif-add)
     wifi "${2:-}"; apvif "${3:-}"
+    case "${4:-ap}" in
+      ap) type=__ap ;;
+      p2p) type=__p2pgo ;;
+      *) die "bad hotspot mode" ;;
+    esac
     if ! iw dev "$3" info >/dev/null 2>&1; then
-      iw dev "$2" interface add "$3" type __ap
       # distinct, locally administered MAC so NetworkManager treats it as its own device
       base="$(cat "/sys/class/net/$2/address")"
-      ip link set dev "$3" address "$(printf '%02x' $(( (0x${base:0:2} | 0x02) ^ 0x04 )))${base:2}"
+      iw dev "$2" interface add "$3" type "$type" addr "$(printf '%02x' $(( (0x${base:0:2} | 0x02) ^ 0x04 )))${base:2}"
     fi ;;
   vif-del)
     apvif "${2:-}"; iw dev "$2" del 2>/dev/null || true ;;
@@ -73,12 +99,24 @@ case "${1:-}" in
     [[ ${5:-} =~ ^([0-9a-f]{2}){1,32}$ ]] || die "bad ssid (hex)"
     IFS= read -r psk || true      # stdin: arguments end up in the journal and ps
     [[ ${psk:-} =~ ^[[:print:]]{8,63}$ ]] || die "bad passphrase (8-63 printable ASCII)"
-    command -v hostapd >/dev/null || die "hostapd not installed"
-    vif=$2 up=$3 ch=$((10#$4)) ssid=$5
-    mkdir -p -m 755 "$RUN"
-    "$0" ap-stop >/dev/null 2>&1 || true
-    "$0" vif-add "$up" "$vif"
-    echo "$vif" > "$RUN/vif"   # so ap-stop can remove it even if start fails
+    vif=$2 up=$3 ch=$((10#$4)) ssid=$5 mode=${6:-ap}
+    case "$mode" in
+      ap)
+        hostapd=$(command -v hostapd) || die "hostapd not installed"
+        regulatory=$'country_code=IN\nieee80211d=1' ;;
+      p2p)
+        [[ -x $P2P_HOSTAPD ]] || die "Wi-Fi Direct hotspot support is not installed"
+        [[ $ch == 1 || $ch == 6 || $ch == 11 ]] || die "bad Wi-Fi Direct hotspot channel"
+        hostapd=$P2P_HOSTAPD
+        # Leave the radio's regulatory domain in place on the active uplink.
+        regulatory= ;;
+      *) die "bad hotspot mode" ;;
+    esac
+    stop_ap
+    iw dev "$vif" info >/dev/null 2>&1 && die "$vif is already in use"
+    echo "$vif" > "$RUN/vif"
+    trap 'stop_ap' EXIT
+    "$0" vif-add "$up" "$vif" "$mode"
     nmcli device set "$vif" managed no 2>/dev/null || true
     ip addr flush dev "$vif"; ip addr add "$SUBNET.1/24" dev "$vif"; ip link set "$vif" up
     if (( ch > 14 )); then hw="hw_mode=a
@@ -91,8 +129,7 @@ ctrl_interface=$RUN/hostapd
 ssid2=$ssid
 $hw
 channel=$ch
-country_code=IN
-ieee80211d=1
+$regulatory
 ieee80211n=1
 wmm_enabled=1
 auth_algs=1
@@ -103,39 +140,31 @@ ieee80211w=1
 wpa_passphrase=$psk
 CONF
     umask 022
-    if ! hostapd -B -P "$RUN/hostapd.pid" -f "$RUN/hostapd.log" "$RUN/hostapd.conf"; then
-      "$0" ap-stop >/dev/null 2>&1 || true
+    if ! "$hostapd" -B -P "$RUN/hostapd.pid" -f "$RUN/hostapd.log" "$RUN/hostapd.conf" 9>&-; then
       die "hostapd failed: $(tail -3 "$RUN/hostapd.log" 2>/dev/null | tr '\n' ' ')"
+    fi
+    if [[ $mode == p2p ]]; then
+      info=$(iw dev "$vif" info)
+      [[ $info == *"type P2P-GO"* && $info == *"channel $ch ("* ]] ||
+        die "Wi-Fi Direct hotspot did not start on channel $ch"
     fi
     dnsmasq --conf-file=/dev/null --interface="$vif" --bind-interfaces --except-interface=lo \
       --listen-address="$SUBNET.1" --dhcp-range="$SUBNET.10,$SUBNET.250,12h" \
       --dhcp-option=option:router,"$SUBNET.1" --dhcp-option=option:dns-server,"$SUBNET.1" \
-      --dhcp-leasefile="$RUN/leases" --pid-file="$RUN/dnsmasq.pid"
+      --dhcp-leasefile="$RUN/leases" --pid-file="$RUN/dnsmasq.pid" 9>&-
     chmod 644 "$RUN/leases" 2>/dev/null || true
     cat /proc/sys/net/ipv4/ip_forward > "$RUN/ip_forward"   # ap-stop puts it back
     sysctl -qw net.ipv4.ip_forward=1
     nft -f - <<NFT
 table ip graphite_hotspot_nat {
-  chain postrouting { type nat hook postrouting priority 100; ip saddr $SUBNET.0/24 oifname "$up" masquerade; }
+  chain postrouting { type nat hook postrouting priority 100; iifname "$vif" ip saddr $SUBNET.0/24 oifname "$up" masquerade; }
 }
 NFT
-    echo "$vif $up $ch" > "$RUN/active" ;;
+    echo "$vif $up $ch" > "$RUN/active"
+    trap - EXIT ;;
   ap-stop)
-    [[ -f $RUN/hostapd.pid ]] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null || true
-    [[ -f $RUN/dnsmasq.pid ]] && kill "$(cat "$RUN/dnsmasq.pid")" 2>/dev/null || true
-    nft delete table ip graphite_hotspot_nat 2>/dev/null || true
-    for f in "$RUN/active" "$RUN/vif"; do
-      [[ -f $f ]] || continue
-      read -r vif _ < "$f"
-      [[ $vif =~ $IFACE_RE ]] || continue
-      ip addr flush dev "$vif" 2>/dev/null || true; iw dev "$vif" del 2>/dev/null || true
-    done
-    if [[ -f $RUN/ip_forward ]]; then
-      sysctl -qw "net.ipv4.ip_forward=$(cat "$RUN/ip_forward")" || true
-      rm -f "$RUN/ip_forward"
-    fi
-    rm -f "$RUN/active" "$RUN/vif" "$RUN/hostapd.pid" "$RUN/dnsmasq.pid" "$RUN/hostapd.conf" ;;
+    stop_ap ;;
   ap-log)
     tail -20 "$RUN/hostapd.log" 2>/dev/null || true ;;
-  *) die "usage: vif-add <parent> <vif> | vif-del <vif> | block <mac> | unblock <mac> | kick <iface> <mac> | ap-start ap0 <uplink> <ch> <ssid-hex> (passphrase on stdin) | ap-stop | ap-log" ;;
+  *) die "usage: vif-add <parent> <vif> | vif-del <vif> | block <mac> | unblock <mac> | kick <iface> <mac> | ap-start ap0 <uplink> <ch> <ssid-hex> [ap|p2p] (passphrase on stdin) | ap-stop | ap-log" ;;
 esac

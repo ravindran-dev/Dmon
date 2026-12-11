@@ -135,13 +135,20 @@ def read_state():
     """Snapshot of everything the panel shows (runs in a worker thread)."""
     st = {"exists": hs.exists(), "active": False, "ssid": "", "band": "", "channel": "",
           "clients": [], "recent": [], "paused": ctl.paused(), "plan": ctl.plan(),
-          "concurrent": ctl.iface_exists(ctl.VIF)}
+          "concurrent": ctl.concurrent_active()}
     if not st["exists"]:
         return st
     st["active"] = ctl.is_active(hs)
     vals = hs.nm("-g", "802-11-wireless.ssid,802-11-wireless.band,802-11-wireless.channel,connection.uuid",
                  "connection", "show", hs.PROFILE).splitlines()
     st["ssid"], st["band"], st["channel"], st["uuid"] = (vals + ["", "", "", ""])[:4]
+    if st["concurrent"]:
+        try:
+            _, _, channel = (ctl.RUN_DIR / "active").read_text().split()
+            st["channel"] = channel
+            st["band"] = "bg" if int(channel) <= 14 else "a"
+        except (OSError, ValueError):
+            pass
     if st["active"]:
         st["clients"] = read_clients()
     st["recent"] = read_recent({c["mac"] for c in st["clients"]})
@@ -251,7 +258,7 @@ def _dnsmasq_ptr(ip: str, server: str) -> str | None:
 def read_clients():
     """Associated stations - no privileged lease-file read (that would raise a
     polkit prompt every few seconds); IPs come from the neighbour table."""
-    iface = hs.hotspot_interface()
+    iface = ctl.ap_iface(hs)
     clients = {}
     dump = subprocess.run(["iw", "dev", iface, "station", "dump"], text=True, capture_output=True).stdout
     cur = None
@@ -636,10 +643,10 @@ class HotspotPopup(Gtk.Window):
             text = (f"{ICON_LINK}  Keeps Wi-Fi: {link['ssid']}" if st.get("concurrent") and link
                     else f"{ICON_WARN}  Using the Wi-Fi card - laptop offline while sharing")
             warn = not st.get("concurrent")
-        elif p.get("uplink"):
-            text, warn = f"{ICON_LINK}  Online via {p['uplink']} · Wi-Fi card will share", False
         elif link and p.get("disconnects"):
             text, warn = f"{ICON_WARN}  Starting will disconnect {link['ssid']}", True
+        elif link and p.get("p2p"):
+            text, warn = f"{ICON_LINK}  Keeps Wi-Fi: {link['ssid']} · Hotspot ch {p['channel']}", False
         elif link:
             text, warn = f"{ICON_LINK}  Stays online via {link['ssid']} (ch {link['channel']})", False
         else:

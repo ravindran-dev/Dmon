@@ -1,15 +1,9 @@
 """Hotspot start/stop + client controls that keep this laptop online.
 
-The Wi-Fi chip (iwlwifi) allows one client + one AP at once, on ONE shared
-channel, and only on channels where it may initiate radiation (no "No IR").
-So:
-  * client connected on an AP-capable channel + helper installed
-      -> concurrent mode: AP on a virtual `ap0` interface, same channel;
-         the laptop stays online.
-  * client connected on a No-IR channel (e.g. 5 GHz ch 36)
-      -> starting would take over wlo1 and drop the internet: callers must
-         ask first (plan()["disconnects"] is True).
-  * not connected -> single-interface hotspot on wlo1, as before.
+Use a virtual interface alongside the Wi-Fi connection when possible. Intel
+iwlwifi can run a standard AP on a shared channel, or a Wi-Fi Direct group
+owner on a second channel on adapters that advertise that combination. If
+neither can work, callers must ask before taking over a connected interface.
 Root work goes through pkexec: starting an AP asks for a password; stopping
 and client controls don't.
 """
@@ -22,6 +16,7 @@ from pathlib import Path
 
 HELPER = "/usr/local/bin/graphite-hotspot-helper"      # no password
 AP_HELPER = "/usr/local/bin/graphite-hotspot-ap"       # asks for one
+P2P_HOSTAPD = "/usr/local/libexec/graphite-hostapd-p2p"
 RUN_DIR = Path("/run/graphite-hotspot")
 BAD_CHANNELS = Path.home() / ".local/share/waybar-hotspot/no-concurrent-channels.json"
 POLICY = "/usr/share/polkit-1/actions/org.graphite.hotspot.policy"
@@ -135,23 +130,25 @@ def hostapd_ready():
     return any(os.access(os.path.join(d, "hostapd"), os.X_OK) for d in ("/usr/bin", "/usr/sbin"))
 
 
+def p2p_channel():
+    """Pick a 2.4 GHz channel if the radio supports concurrent STA + P2P-GO."""
+    if not os.access(P2P_HOSTAPD, os.X_OK):
+        return None
+    details = run("iw", "phy", "phy0", "info", check=False)
+    combos = details.partition("valid interface combinations:")[2]
+    candidates = re.findall(r"^\s*\*\s*(#\{[^*]+?#channels\s*<=\s*\d+)", combos, re.M)
+    if not any("managed" in combo and "P2P-GO" in combo
+               and int(combo.rsplit("<=", 1)[1]) >= 2 for combo in candidates):
+        return None
+    return next((channel for channel in (6, 1, 11) if ap_allowed(2407 + 5 * channel)), None)
+
+
 def concurrent_active():
     return (RUN_DIR / "active").exists()
 
 
 def is_active(hs):
     return concurrent_active() or (hs.exists() and hs.active())
-
-
-def other_uplink():
-    """A default route that is NOT the Wi-Fi card (Ethernet, USB tether ...).
-    With one, taking wlo1 over for the hotspot doesn't cut the internet."""
-    out = run("ip", "route", "show", "default", check=False)
-    for line in out.splitlines():
-        m = re.search(r"\bdev (\S+)", line)
-        if m and m.group(1) not in (PARENT, VIF):
-            return m.group(1)
-    return None
 
 
 def alt_network(link):
@@ -189,22 +186,19 @@ def plan():
     link = client_link()
     if not link:
         return {"mode": "single", "disconnects": False, "link": None, "reason": ""}
-    uplink = other_uplink()
-    if not ap_allowed(link["freq"], concurrent=True) and uplink:
-        # Wi-Fi can't share alongside, but the laptop stays online via uplink
-        return {"mode": "single", "disconnects": False, "link": link, "reason": "", "uplink": uplink}
-    if not ap_allowed(link["freq"], concurrent=True):
-        band = "5 GHz" if link["freq"] > 3000 else "2.4 GHz"
-        return {"mode": "single", "disconnects": True, "link": link,
-                "alt": alt_network(link) if helper_ready() and hostapd_ready() else None,
-                "reason": (f"{link['ssid']} is on {band} channel {link['channel']}, where this Wi-Fi chip "
-                           f"can't host a hotspot at the same time."
-                           + (" Set the router's 5 GHz channel to 149-161 to share on 5G and stay online."
-                              if link["freq"] > 3000 else ""))}
-    if not helper_ready() or not hostapd_ready():
-        return {"mode": "single", "disconnects": True, "link": link,
-                "reason": "Install hostapd and the hotspot helper to keep Wi-Fi connected while sharing."}
-    return {"mode": "concurrent", "disconnects": False, "link": link, "reason": ""}
+    ready = helper_ready()
+    standard_ap = ready and hostapd_ready()
+    if standard_ap and ap_allowed(link["freq"], concurrent=True):
+        return {"mode": "concurrent", "disconnects": False, "link": link,
+                "channel": link["channel"], "p2p": False, "reason": ""}
+    if ready and (channel := p2p_channel()) is not None:
+        return {"mode": "concurrent", "disconnects": False, "link": link,
+                "channel": channel, "p2p": True, "reason": ""}
+    reason = (f"{link['ssid']} is on channel {link['channel']}, where this Wi-Fi adapter "
+              "cannot start a hotspot alongside the current connection." if standard_ap else
+              "Install hostapd and the hotspot helper to keep Wi-Fi connected while sharing.")
+    return {"mode": "single", "disconnects": True, "link": link, "reason": reason,
+            "alt": alt_network(link) if standard_ap else None}
 
 
 def _nm(*args, check=True):
@@ -236,14 +230,12 @@ def start(hs, allow_disconnect=False, via_alt=False):
         link = p["link"]
         ssid = _nm("-g", "802-11-wireless.ssid", "connection", "show", hs.PROFILE)
         psk = _nm("--show-secrets", "-g", "802-11-wireless-security.psk", "connection", "show", hs.PROFILE)
+        mode = "p2p" if p["p2p"] else "ap"
         try:
-            start_ap(psk, VIF, PARENT, str(link["channel"]), ssid.encode().hex())
+            start_ap(psk, VIF, PARENT, str(p["channel"]), ssid.encode().hex(), mode)
         except RuntimeError as e:
-            if "hostapd failed" in str(e):
-                _mark_bad(link["freq"])   # kernel refused an AP here - never retry silently
-                raise RuntimeError(f"Channel {link['channel']} can't host a hotspot next to "
-                                   f"{link['ssid']} (hostapd: NO-IR). Router on 5 GHz channel "
-                                   f"149-161 fixes this; or turn it on again for single mode.") from e
+            if not p["p2p"] and re.search(r"no.ir|not allowed for ap", str(e), re.I):
+                _mark_bad(link["freq"])
             raise
         for mac in paused():
             try:
@@ -254,7 +246,10 @@ def start(hs, allow_disconnect=False, via_alt=False):
     else:
         # remember which client connection wlo1 is on before the AP takes it
         current = _nm("-g", "GENERAL.CONNECTION", "device", "show", PARENT, check=False).strip()
-        if current and current != hs.PROFILE:
+        if (current and current not in ("--", hs.PROFILE)) or client_link():
+            if not allow_disconnect:
+                raise PermissionError("Wi-Fi is connected. Starting the hotspot would take over the adapter.")
+        if current and current not in ("--", hs.PROFILE):
             RESUME_FILE.write_text(current)
         _nm("connection", "modify", hs.PROFILE,
             "connection.interface-name", PARENT,

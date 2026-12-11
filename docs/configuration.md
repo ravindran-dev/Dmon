@@ -100,3 +100,19 @@ To roll back the installation, first select Automatic sleep, then restore the
 backed-up files and remove files that were new in that installation. Reload
 systemd and restart `graphite-powerd.service` if its files changed. The
 installer prints the exact backup directory.
+
+## Wi-Fi hotspot on a second channel
+
+The hotspot keeps an existing Wi-Fi connection when it can share the same
+channel. On Intel adapters that advertise two-channel Wi-Fi Direct support,
+it can also use 2.4 GHz when the connected network is on a channel such as
+5 GHz DFS, where the adapter cannot start a standard access point.
+
+After installing the hotspot helpers, build and install the optional hostapd
+binary. The build uses the hostapd source release and needs a C compiler,
+GNU Make, pkg-config, Python, libnl and OpenSSL.
+
+```bash
+bash hotspot/build-p2p-hostapd.sh /tmp/graphite-hostapd-p2p
+sudo install -Dm755 /tmp/graphite-hostapd-p2p /usr/local/libexec/graphite-hostapd-p2p
+```
