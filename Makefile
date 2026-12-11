@@ -1,7 +1,8 @@
 # Dmon Linux build entry point. See linux/docs/building.md.
 SHELL := /bin/bash
 B := linux/build
-ISO ?= $(shell ls -t linux/out/iso/*.iso 2>/dev/null | head -1)
+ISO ?= $(shell ls -t $(or $(DMON_OUT),linux/out)/iso/*-test.iso 2>/dev/null | head -1)
+RELEASE_ISO ?=
 
 .PHONY: deps lint test packages repository iso iso-full iso-net test-vm clean release keys
 
@@ -32,17 +33,17 @@ repository:
 iso: iso-full iso-net
 
 iso-full:
-	sudo -E $(B)/build-iso.sh full
+	$(B)/build-iso.sh full
 
 iso-net:
-	sudo -E $(B)/build-iso.sh net
+	$(B)/build-iso.sh net
 
 test-vm:
 	@test -n "$(ISO)" || { echo "no ISO: build one with DMON_TEST_HOOKS=1 make iso-net"; exit 1; }
 	$(B)/test-vm.sh all "$(ISO)"
 
-release: lint test packages repository
-	$(B)/repo.sh promote
+release: lint test
+	$(B)/repo.sh promote "$(RELEASE_ISO)"
 
 clean:
 	rm -rf linux/out/build linux/out/packages linux/out/repo linux/out/iso linux/out/src linux/out/vm linux/out/test-results

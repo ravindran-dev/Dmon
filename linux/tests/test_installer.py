@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "installer"))
@@ -271,6 +272,47 @@ class RealPartitioningOnImages(unittest.TestCase):
         if not executor.in_live_environment():
             with self.assertRaisesRegex(executor.InstallError, "live environment"):
                 ex.preflight()
+
+    def test_package_failure_happens_before_partitioning_or_cleanup(self):
+        disk = hardware.read_image(make_image(self.tmp, "empty.img", "64G"))
+        plan = plan_for(disk, storage_mode="clean")
+        sp = storage.plan_storage(plan, disk, "uefi")
+        runner = Mock()
+        ex = executor.Executor(plan, sp, Secrets("pw"), hw(), runner=runner)
+        ex.preflight = Mock()
+        ex.check_packages = Mock(side_effect=executor.InstallError("offline package is missing"))
+        with self.assertRaisesRegex(executor.InstallError, "offline package"):
+            ex.run()
+        runner.run.assert_not_called()
+
+    def test_cleanup_only_unmounts_resources_the_installer_opened(self):
+        disk = hardware.read_image(make_image(self.tmp, "empty.img", "64G"))
+        plan = plan_for(disk, storage_mode="clean")
+        sp = storage.plan_storage(plan, disk, "uefi")
+        runner = Mock()
+        ex = executor.Executor(plan, sp, Secrets("pw"), hw(), runner=runner, target=self.tmp / "target")
+        ex.active_swaps = ["/dev/dmon-test-swap"]
+        ex.mounted_target = True
+        ex.unmount()
+        ex.unmount()
+        self.assertEqual([item.args[0] for item in runner.run.call_args_list],
+                         [["swapoff", "/dev/dmon-test-swap"], ["umount", "-R", str(ex.t)]])
+
+    def test_final_validation_resets_machine_id_created_by_package_hooks(self):
+        disk = hardware.read_image(make_image(self.tmp, "empty.img", "64G"))
+        plan = plan_for(disk, storage_mode="clean")
+        sp = storage.plan_storage(plan, disk, "uefi")
+        ex = executor.Executor(plan, sp, Secrets("pw"), hw(), target=self.tmp / "target")
+        machine_id = ex.t / "etc/machine-id"
+        machine_id.parent.mkdir(parents=True)
+        machine_id.write_text("a" * 32 + "\n")
+
+        def check_machine_id(*_):
+            self.assertEqual(machine_id.read_text(), "")
+            return []
+
+        with patch.object(executor.validate, "check", side_effect=check_machine_id):
+            ex.check_target()
 
 
 class PlanAndSecrets(unittest.TestCase):

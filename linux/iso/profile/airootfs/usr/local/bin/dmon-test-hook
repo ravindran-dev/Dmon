@@ -2,22 +2,49 @@
 # VM TEST BUILDS ONLY (DMON_TEST_HOOKS=1): unattended install driven by a disk
 # labelled DMONTEST holding plan.json and secrets.json. Never present in
 # release ISOs. Results go to the serial console for linux/build/test-vm.sh.
-set -u
-log() { echo "DMON-TEST $*" | tee /dev/ttyS0; }
+set -eu
+log() { printf 'DMON-TEST %s\n' "$*" | tee /dev/ttyS0 || true; }
 dev=/dev/disk/by-label/DMONTEST
 for _ in $(seq 30); do [ -e "$dev" ] && break; sleep 1; done
 [ -e "$dev" ] || { log "no DMONTEST disk; idle"; exit 0; }
 mkdir -p /run/dmontest && mount -o ro "$dev" /run/dmontest || { log "FAIL mount"; exit 1; }
-grep -q '"dmon_test": true' /run/dmontest/plan.json 2>/dev/null || { log "plan lacks dmon_test marker; idle"; exit 0; }
-python3 - <<'PY' > /run/dmon/test-plan.json
-import json; p=json.load(open("/run/dmontest/plan.json"))
-for k in ("dmon_test", "fixture", "expect"): p.pop(k, None)
-print(json.dumps(p))
+if ! python3 - <<'PY' > /run/dmon/test-plan.json
+import json
+import subprocess
+from pathlib import Path
+
+plan = json.loads(Path("/run/dmontest/plan.json").read_text())
+if plan.pop("dmon_test", False) is not True:
+    raise SystemExit("test plan marker is missing")
+for field in ("fixture", "expect"):
+    plan.pop(field, None)
+disks = json.loads(subprocess.check_output(["dmon-install", "--list-disks", "--json"]))
+matches = [disk for disk in disks if disk["serial"] == "DMON-VM-TARGET"]
+if len(matches) != 1 or matches[0]["live_medium"] or matches[0]["readonly"]:
+    raise SystemExit("expected one writable Dmon VM target")
+target = matches[0]
+if plan["disk_identity"]["size"] != target["size"]:
+    raise SystemExit("VM target size does not match test plan")
+plan["disk"] = target["path"]
+plan["disk_identity"] = {key: target[key] for key in ("path", "size", "serial", "wwn", "model")}
+print(json.dumps(plan))
 PY
-log "START $(jq -r .storage_mode /run/dmon/test-plan.json)"
-if dmon-install --plan /run/dmon/test-plan.json --secrets-fd 3 3</run/dmontest/secrets.json >/dev/ttyS0 2>&1; then
+then
+  log "HARNESS-FAIL invalid test plan or VM disk"
+  systemctl poweroff
+  exit 1
+fi
+log "START"
+output=/run/dmon/test-install.log
+status=0
+# A serial login prompt can reset the terminal during installation. Keep the
+# installer's output on disk until it has finished so a reset cannot abort it.
+dmon-install --plan /run/dmon/test-plan.json --secrets-fd 3 3</run/dmontest/secrets.json >"$output" 2>&1 || status=$?
+cat "$output" > /dev/ttyS0 || true
+if [ "$status" -eq 0 ]; then
   log "INSTALL-OK"
 else
-  log "INSTALL-FAIL"; tail -40 /var/log/dmon-installer/install.log > /dev/ttyS0
+  log "INSTALL-FAIL"
+  tail -40 /var/log/dmon-installer/install.log > /dev/ttyS0 || true
 fi
 systemctl poweroff

@@ -143,7 +143,9 @@ package_dmon-sdk() {
 package_dmon-base() {
   pkgdesc="Dmon Linux base: distribution identity, signing keys and documentation"
   depends=('base' 'dmon-branding' 'dmon-keyring')
-  optdepends=('dmon-mirrorlist: updates from the public Dmon repository')
+  if [[ -s $srcdir/repo-url ]]; then
+    depends+=('dmon-mirrorlist')
+  fi
   _ship dmon-base
 }
 

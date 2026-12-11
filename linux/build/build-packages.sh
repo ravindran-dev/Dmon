@@ -12,7 +12,8 @@ build_dir() { # build_dir <dir>
   local dir=$1
   if [[ -n ${DMON_CHROOT:-} ]]; then
     command -v makechrootpkg >/dev/null || die "DMON_CHROOT is set but devtools (makechrootpkg) is missing"
-    (cd "$dir" && makechrootpkg -c -r "$DMON_CHROOT" -- PKGDEST="$pkgout")
+    [[ -d $DMON_CHROOT/root ]] || die "initialize $DMON_CHROOT/root with mkarchroot first"
+    (cd "$dir" && PKGDEST="$pkgout" SRCDEST="$DMON_OUT/srcdest" makechrootpkg -c -u -r "$DMON_CHROOT")
   else
     note "host build (no clean chroot): not suitable for release artifacts"
     (cd "$dir" && PKGDEST="$pkgout" SRCDEST="$DMON_OUT/srcdest" makepkg -f --cleanbuild --noconfirm)
@@ -38,7 +39,7 @@ for t in "${targets[@]}"; do
       build_dir "$b" ;;
     swayfx)
       b="$DMON_OUT/build/swayfx"; rm -rf "$b"; mkdir -p "$b"
-      cp -r "$DMON_ROOT"/linux/packages/swayfx/. "$b/"
+      cp -a "$DMON_ROOT"/linux/packages/swayfx/. "$b/"
       say "building SwayFX (third party, pinned source)"
       build_dir "$b" ;;
     *) die "unknown target $t (dmon, swayfx)" ;;

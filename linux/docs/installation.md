@@ -11,6 +11,11 @@ locale → user and passwords → profile (standard, minimal, developer, creator
 kernel → GPU driver → optional software → bootloader → **review** → install →
 finish.
 
+The Full ISO supports Standard and Minimal installations with Mesa without a
+network connection. Use the Net ISO with an internet connection for Developer,
+Creator, Gaming or the optional NVIDIA driver. The installer checks package
+availability before writing the partition table.
+
 ## Storage modes
 
 | Mode | What happens | Keeps existing data |

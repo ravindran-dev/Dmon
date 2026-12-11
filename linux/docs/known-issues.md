@@ -2,22 +2,22 @@
 
 ## Verified
 
-- Desktop unit tests: 80/81 pass (one pre-existing failure:
-  `test_clock_anchor_uses_live_bar_extent_without_probes`).
-- Installer: 31 tests pass, including real `sfdisk` partitioning of disk images
-  that keeps Windows partitions byte-identical, aborts on a changed disk, and
-  refuses real disks outside the live environment.
+- Desktop unit tests and Linux tests pass. Installer coverage includes real
+  `sfdisk` partitioning of disk images, preserving existing partition entries
+  and data, aborting on a changed disk, and refusing real disks outside the
+  live environment.
 - All Dmon packages and SwayFX 0.6.1 build with `makepkg` (host build, not a
   clean chroot).
 - Dmon Core IPC against a live SwayFX session (read-only methods).
 - SDK: scaffold, validate, test, preview, build, package and install.
 
-## Not yet verified
+## Release validation
 
-- ISO build (`mkarchiso` needs root), ISO boot and VM installs
-  (`make test-vm`). Until `linux/out/test-results/vm-passed` exists, nothing
-  is promoted to `stable`.
-- Clean-chroot package builds (`DMON_CHROOT=1`).
+- Staging promotion requires the VM install and ISO boot reports for the
+  candidate, a release signing key, and the public package repository URL.
+  See [building.md](building.md) for the test sequence.
+- Clean-chroot package builds still need verification. Set `DMON_CHROOT` to an
+  initialized chroot directory.
 - Installs on real hardware.
 
 ## Limitations

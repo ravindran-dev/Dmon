@@ -13,11 +13,12 @@ done
 case $mode in installer|live|recovery) ;; *) mode=installer ;; esac
 mkdir -p /run/dmon
 echo "$mode" > /run/dmon/mode
+pacman-key --populate dmon
 
 if ! id dmon-live >/dev/null 2>&1; then
   useradd -m -G wheel,video,audio,input,network -s /bin/bash -c "Dmon Live" dmon-live
   passwd -d dmon-live >/dev/null
-  install -d -o dmon-live -g dmon-live /home/dmon-live/.config/dmon
+  install -d -o dmon-live -g dmon-live /home/dmon-live/.config /home/dmon-live/.config/dmon
   # the live session never locks itself
   printf '[lock]\nautolock = false\n' > /home/dmon-live/.config/dmon/config.toml
   chown dmon-live:dmon-live /home/dmon-live/.config/dmon/config.toml

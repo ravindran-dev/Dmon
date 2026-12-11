@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -123,12 +124,16 @@ class Executor:
         self.raw: dict[str, str] = {}        # role -> partition device
         self.luks: list[tuple[str, str, str]] = []   # (role, uuid, mapper name)
         self.packages: list[str] = []
+        self.install_conf: Path | None = None
+        self.mounted_target = False
+        self.active_swaps: list[str] = []
         self.started = dt.datetime.now()
 
     # ------------------------------------------------------------ steps
     def steps(self) -> list[tuple[str, Callable[[], None]]]:
         return [
             ("Checking the target disk", self.preflight),
+            ("Checking package availability", self.check_packages),
             ("Backing up the partition table", self.backup_table),
             ("Partitioning", self.partition),
             ("Setting up encryption", self.encrypt),
@@ -141,16 +146,19 @@ class Executor:
             ("Configuring package updates", self.pacman_config),
             ("Building the boot image", self.initramfs),
             ("Installing the bootloader", self.bootloader),
-            ("Checking the installed system", self.check_target),
+            ("Preparing and checking the installed system", self.check_target),
             ("Finishing", self.finish),
         ]
 
     def run(self) -> None:
         steps = self.steps()
-        for i, (title, fn) in enumerate(steps, 1):
-            self.progress(i, len(steps), title)
-            log.info("== [%d/%d] %s", i, len(steps), title)
-            fn()
+        try:
+            for i, (title, fn) in enumerate(steps, 1):
+                self.progress(i, len(steps), title)
+                log.info("== [%d/%d] %s", i, len(steps), title)
+                fn()
+        finally:
+            self.unmount()
 
     # ------------------------------------------------------------ 1 preflight
     def preflight(self) -> None:
@@ -167,6 +175,20 @@ class Executor:
         self.verify_disk()
         if not self.r.dry_run and self.t.exists() and os.path.ismount(self.t):
             raise InstallError(f"{self.t} is already mounted; unmount it first")
+        errors = targetconf.validate_identity(self.plan)
+        if errors:
+            raise InstallError("; ".join(errors))
+        if not self.secrets.user:
+            raise InstallError("a user password is required")
+        if self.plan.root_password and not self.secrets.root:
+            raise InstallError("a root password was selected but not supplied")
+        if not self.plan.root_password and not self.plan.user.admin:
+            raise InstallError("with the root account locked, the user must be an administrator")
+        if any(op.encrypt for op in self.sp.formats()) and not self.secrets.luks:
+            raise InstallError("an encryption passphrase is required")
+        if any(not isinstance(s, str) or any(ch in s for ch in ("\r", "\n", "\0"))
+               for s in self.secrets.values()):
+            raise InstallError("passwords and passphrases must be text without line breaks or NUL bytes")
         self.packages = packages.select(self.plan, cpu_vendor=self.hw.cpu_vendor, gpu_vendors=self.hw.gpu_vendors,
                                         firmware=self.hw.firmware, bluetooth=self.hw.bluetooth,
                                         laptop=self.hw.battery)
@@ -253,8 +275,8 @@ class Executor:
             name = "cryptroot" if op.role == "root" else f"crypt{op.role}"
             self.r.run(["cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--key-file=-", raw],
                        input=self.secrets.luks)
-            self.r.run(["cryptsetup", "open", "--key-file=-", raw, name], input=self.secrets.luks)
             uuid = self.blkid(raw, "UUID")
+            self.r.run(["cryptsetup", "open", "--key-file=-", raw, name], input=self.secrets.luks)
             self.luks.append((op.role, uuid, name))
             self.dev[op.role] = f"/dev/mapper/{name}"
 
@@ -288,11 +310,14 @@ class Executor:
         btrfs = self.sp.btrfs_subvols and self.sp.by_role("root").fstype == "btrfs"
         if btrfs:
             self.r.run(["mount", root, str(t)])
+            self.mounted_target = True
             for sub, _ in self.sp.btrfs_subvols:
                 self.r.run(["btrfs", "subvolume", "create", str(t / sub)])
             self.r.run(["umount", str(t)])
+            self.mounted_target = False
             opts = f"noatime,compress={self.plan.btrfs_compress}" if self.plan.btrfs_compress else "noatime"
             self.r.run(["mount", "-o", f"subvol=@,{opts}", root, str(t)])
+            self.mounted_target = True
             for sub, mp in self.sp.btrfs_subvols:
                 if sub == "@":
                     continue
@@ -301,6 +326,7 @@ class Executor:
                 self.r.run(["mount", "-o", f"subvol={sub},{sub_opts}", root, str(t / mp.lstrip("/"))])
         else:
             self.r.run(["mount", root, str(t)])
+            self.mounted_target = True
         # parents before children: /boot before /boot/efi
         for op in sorted(self.sp.ops, key=lambda o: o.mountpoint.count("/")):
             if op.role == "root" or not op.mountpoint or op.mountpoint == "swap":
@@ -313,7 +339,9 @@ class Executor:
             self.r.run([*args, self.dev[op.role], str(target)])
         for op in self.sp.ops:
             if op.mountpoint == "swap":
-                self.r.run(["swapon", self.dev[op.role]], check=False)
+                device = self.dev[op.role]
+                if self.r.run(["swapon", device], check=False).returncode == 0:
+                    self.active_swaps.append(device)
 
     # ------------------------------------------------------------ 7 pacstrap
     def pacman_conf_for_install(self) -> Path:
@@ -328,20 +356,21 @@ class Executor:
         log.info("package source: %s (%s)", source, conf)
         return conf
 
-    def pacstrap(self) -> None:
-        conf = self.pacman_conf_for_install()
-        pkgs = list(self.packages)
-        if packages.needs_multilib(pkgs):
-            log.info("profile needs multilib (enabled in the installer's pacman config)")
+    def check_packages(self) -> None:
+        self.install_conf = self.pacman_conf_for_install()
         if not self.r.dry_run:
-            # every package must resolve before anything is downloaded or installed
-            probe = self.r.run(["pacman", "--config", str(conf), "-Sp", "--print-format", "%n", *pkgs],
-                               check=False, capture=True)
-            if probe.returncode:
-                raise InstallError("packages are not available from the selected source: "
-                                   + (probe.stderr or "").strip()[-600:])
+            # Use an empty database so a package installed on the live image
+            # cannot hide a missing target dependency.
+            with tempfile.TemporaryDirectory(prefix="dmon-package-check-") as db:
+                args = ["pacman", "--config", str(self.install_conf), "--dbpath", db]
+                self.r.run([*args, "-Sy", "--noconfirm"])
+                self.r.run([*args, "-Sp", "--print-format", "%n", *self.packages])
+
+    def pacstrap(self) -> None:
+        if self.install_conf is None:
+            raise InstallError("package availability was not checked")
         # -G: do not copy the live keyring (it holds the live system's local key)
-        self.r.run(["pacstrap", "-C", str(conf), "-G", str(self.t), *pkgs], timeout=None)
+        self.r.run(["pacstrap", "-C", str(self.install_conf), "-G", str(self.t), *self.packages])
 
     # ------------------------------------------------------------ 8 fstab
     def fstab(self) -> None:
@@ -468,6 +497,9 @@ class Executor:
     def check_target(self) -> None:
         if self.r.dry_run:
             return
+        # Package hooks can initialize this file during pacstrap. An empty file
+        # lets systemd assign a new identity while preserving installed presets.
+        self.r.write(self.t / "etc/machine-id", "", 0o444)
         problems = validate.check(self.t, self.plan, self.sp, self.luks)
         for p in problems:
             log.error("target check: %s", p)
@@ -484,13 +516,17 @@ class Executor:
         for f in sorted(LOG_DIR.glob("*")) if LOG_DIR.is_dir() else []:
             if f.is_file():
                 self.r.run(["install", "-m600", str(f), str(dest / f.name)])
-        self.unmount()
 
     def unmount(self) -> None:
-        self.r.run(["swapoff", "-a"], check=False)
-        self.r.run(["umount", "-R", str(self.t)], check=False)
+        for device in reversed(self.active_swaps):
+            self.r.run(["swapoff", device], check=False)
+        self.active_swaps.clear()
+        if self.mounted_target:
+            self.r.run(["umount", "-R", str(self.t)], check=False)
+            self.mounted_target = False
         for _, _, name in reversed(self.luks):
             self.r.run(["cryptsetup", "close", name], check=False)
+        self.luks.clear()
 
 
 def summary_json(plan: InstallPlan, sp: StoragePlan, pkgs: list[str]) -> str:

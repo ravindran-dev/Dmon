@@ -11,7 +11,8 @@ jobs:
         run: |
           pacman -Syu --noconfirm --needed git python shellcheck librsvg imagemagick sway \
             meson ninja scenefx wlroots0.20 wayland-protocols pcre2 json-c pango cairo gdk-pixbuf2 \
-            libevdev libinput libxkbcommon scdoc
+            libevdev libinput libxkbcommon scdoc python-cairo python-gobject gtk3 gtk-layer-shell \
+            sound-theme-freedesktop dosfstools openssh
           useradd -m builder && echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
       - uses: actions/checkout@v4
       - name: Fix ownership

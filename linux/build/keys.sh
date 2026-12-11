@@ -12,9 +12,11 @@ mkdir -p "$GNUPGHOME" "$DMON_OUT/keys/keyring"; chmod 700 "$GNUPGHOME"
 case "${1:-show}" in
   dev)
     if [[ -s $DMON_OUT/keys/fingerprint ]]; then note "development key exists: $(<"$DMON_OUT/keys/fingerprint")"; else
-      gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
-        "Dmon Linux Development Key (NOT FOR RELEASE) <dev@dmon.invalid>" ed25519 sign 1y
-      gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}' > "$DMON_OUT/keys/fingerprint"
+      fpr=$(gpg --batch --status-fd 1 --pinentry-mode loopback --passphrase '' --quick-generate-key \
+        "Dmon Linux Development Key (NOT FOR RELEASE) <dev@dmon.invalid>" ed25519 sign 1y |
+        awk '$2 == "KEY_CREATED" {print $4}')
+      [[ $fpr =~ ^[A-F0-9]{40}$ ]] || die "could not identify the generated development key"
+      printf '%s\n' "$fpr" > "$DMON_OUT/keys/fingerprint"
       say "created development key $(<"$DMON_OUT/keys/fingerprint")"
     fi
     "$0" export ;;

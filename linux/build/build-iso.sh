@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
 # Build a Dmon Linux ISO with mkarchiso.
-#   sudo linux/build/build-iso.sh net    smaller ISO; Arch packages download during install
-#   sudo linux/build/build-iso.sh full   complete offline package repository on the medium
-# Needs: root (mkarchiso mounts and chroots), archiso, a built repository
+#   linux/build/build-iso.sh net    smaller ISO; Arch packages download during install
+#   linux/build/build-iso.sh full   includes Standard and Minimal offline packages
+# Needs: archiso, a built repository, and root or working user namespaces
 # (make packages repository, as your normal user, first).
 # Environment: DMON_TEST_HOOKS=1 adds the unattended VM-test hook (never for releases).
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 variant="${1:-net}"
 [[ $variant == net || $variant == full ]] || die "usage: build-iso.sh net|full"
-((EUID == 0)) || die "mkarchiso needs root: sudo $0 $variant"
 command -v mkarchiso >/dev/null || die "archiso is not installed (sudo pacman -S archiso)"
+key_command=()
+if ((EUID != 0)); then
+  key_command=(unshare --map-auto --map-root-user --)
+  "${key_command[@]}" true || die "mkarchiso needs root or working user namespaces"
+fi
 releng=/usr/share/archiso/configs/releng
 [[ -d $releng ]] || die "$releng missing"
 repo="$DMON_OUT/repo/$DMON_CHANNEL/$ARCH"
 [[ -f $repo/dmon.db.tar.zst ]] || die "no repository at $repo (run: make packages repository)"
 
-work="$DMON_OUT/iso/work-$variant"; prof="$DMON_OUT/iso/profile-$variant"; isodir="$DMON_OUT/iso"
+kind="$variant"
+if [[ ${DMON_TEST_HOOKS:-0} == 1 ]]; then kind="$variant-test"; fi
+work="$DMON_OUT/iso/work-$kind"; prof="$DMON_OUT/iso/profile-$kind"; isodir="$DMON_OUT/iso"
 rm -rf "$work" "$prof"; mkdir -p "$isodir"
 
 say "assembling profile from releng + linux/iso/profile ($variant)"
@@ -35,7 +41,9 @@ rm -f "$prof"/airootfs/etc/systemd/system/{choose-mirror,livecd-talk,livecd-alsa
       "$prof"/airootfs/etc/systemd/system/sound.target.wants/livecd-alsa-unmuter.service \
       "$prof"/airootfs/etc/systemd/system/sockets.target.wants/systemd-networkd.socket \
       "$prof"/airootfs/etc/systemd/system/network-online.target.wants/systemd-networkd-wait-online.service \
-      "$prof"/airootfs/etc/systemd/system/dbus-org.freedesktop.{network1,resolve1}.service
+      "$prof"/airootfs/etc/systemd/system/dbus-org.freedesktop.{network1,resolve1}.service \
+      "$prof"/airootfs/etc/systemd/system/sysinit.target.wants/systemd-time-wait-sync.service \
+      "$prof"/airootfs/etc/resolv.conf
 sed -i '/choose-mirror\|Installation_guide\|livecd-sound\|automated_script/d' "$prof/profiledef.sh"
 cp -a "$DMON_ROOT/linux/iso/profile/." "$prof/"
 
@@ -43,11 +51,12 @@ say "embedding the Dmon repository"
 install -d "$prof/airootfs/opt/dmon/repo/dmon"
 cp -a "$repo"/. "$prof/airootfs/opt/dmon/repo/dmon/"
 gpgdir="$work/gnupg"; install -d -m700 "$gpgdir"
-pacman-key --gpgdir "$gpgdir" --init >/dev/null
-pacman-key --gpgdir "$gpgdir" --populate archlinux >/dev/null
-pacman-key --gpgdir "$gpgdir" --add "$DMON_OUT/keys/keyring/dmon.gpg" >/dev/null
-pacman-key --gpgdir "$gpgdir" --lsign-key "$(cut -d: -f1 "$DMON_OUT/keys/keyring/dmon-trusted")" >/dev/null
-sed -i "s|@DMON_REPO@|$repo|; s|@GPGDIR@|$gpgdir|" "$prof/pacman.conf"
+"${key_command[@]}" pacman-key --gpgdir "$gpgdir" --init >/dev/null
+"${key_command[@]}" pacman-key --gpgdir "$gpgdir" --populate archlinux >/dev/null
+"${key_command[@]}" pacman-key --gpgdir "$gpgdir" --add "$DMON_OUT/keys/keyring/dmon.gpg" >/dev/null
+"${key_command[@]}" pacman-key --gpgdir "$gpgdir" --lsign-key "$(cut -d: -f1 "$DMON_OUT/keys/keyring/dmon-trusted")" >/dev/null
+install -d "$DMON_OUT/iso-cache"
+sed -i "s|@DMON_REPO@|$repo|; s|@GPGDIR@|$gpgdir|; s|@CACHE@|$DMON_OUT/iso-cache|" "$prof/pacman.conf"
 
 if [[ -n $DMON_REPO_URL ]]; then
   note "public repository: $DMON_REPO_URL"
@@ -56,19 +65,52 @@ if [[ ${DMON_TEST_HOOKS:-0} == 1 ]]; then
   note "TEST BUILD: unattended VM-test hook enabled"
   echo "test build" > "$prof/airootfs/etc/dmon/test-hooks"
   ln -sf ../dmon-test-hook.service "$prof/airootfs/etc/systemd/system/multi-user.target.wants/dmon-test-hook.service"
-  printf 'jq\n' >> "$prof/packages.x86_64"
+else
+  rm -f "$prof/airootfs/usr/local/bin/dmon-test-hook" \
+        "$prof/airootfs/etc/systemd/system/dmon-test-hook.service"
+  sed -i '\|/usr/local/bin/dmon-test-hook|d' "$prof/profiledef.sh"
 fi
 
 if [[ $variant == full ]]; then
-  say "resolving the offline dependency closure"
-  "$DMON_ROOT/linux/build/offline-repo.sh" "$prof/airootfs/opt/dmon/repo/offline" "$gpgdir"
+  offline="$prof/airootfs/opt/dmon/repo/offline"
+  if [[ -n ${DMON_OFFLINE_REPO:-} ]]; then
+    db="$DMON_OFFLINE_REPO/dmon-offline.db.tar.zst"
+    gpgv --keyring "$DMON_OUT/keys/keyring/dmon.gpg" "$db.sig" "$db" ||
+      die "the supplied offline repository database failed signature verification"
+    for pkg in "$DMON_OFFLINE_REPO"/dmon-*.pkg.tar.zst "$DMON_OFFLINE_REPO"/swayfx-*.pkg.tar.zst; do
+      cmp -s "$pkg" "$repo/${pkg##*/}" ||
+        die "offline package differs from staging: ${pkg##*/}"
+    done
+    say "reusing the signed offline repository"
+    cp -al "$DMON_OFFLINE_REPO" "$offline" || {
+      rm -rf "$offline"
+      cp -a "$DMON_OFFLINE_REPO" "$offline"
+    }
+  else
+    say "resolving the offline dependency closure"
+    "$DMON_ROOT/linux/build/offline-repo.sh" "$offline" "$gpgdir"
+  fi
 fi
 
 say "running mkarchiso"
-mkarchiso -v -w "$work" -o "$isodir" "$prof"
-built="$(ls -t "$isodir"/dmon-linux-*-x86_64.iso | head -1)"
-final="$isodir/dmon-linux-$(date +%Y.%m.%d)-x86_64-$variant.iso"
+mkdir -p "$work/output"
+mkarchiso -v -w "$work" -o "$work/output" "$prof"
+shopt -s nullglob
+images=("$work"/output/dmon-linux-*-x86_64.iso)
+((${#images[@]} == 1)) || die "expected exactly one Dmon ISO from mkarchiso"
+built="${images[0]}"
+final="$isodir/${built##*/}"
+final="${final%.iso}-$kind.iso"
 mv -f "$built" "$final"
-(cd "$isodir" && sha256sum "$(basename "$final")" > "$(basename "$final").sha256")
-[[ -n ${SUDO_UID:-} ]] && chown "$SUDO_UID:$SUDO_GID" "$final" "$final.sha256"
+checksum=$(mktemp "$final.sha256.XXXXXXXX")
+(cd "$isodir" && sha256sum "$(basename "$final")") > "$checksum"
+chmod 644 "$checksum"
+mv -f "$checksum" "$final.sha256"
+outputs=("$final" "$final.sha256")
+if [[ $kind == "$variant" && -n $DMON_SIGN_KEY ]]; then
+  gpg --homedir "$DMON_GNUPGHOME" --batch --yes --local-user "$DMON_SIGN_KEY" \
+      --detach-sign --output "$final.sig" "$final"
+  outputs+=("$final.sig")
+fi
+[[ -n ${SUDO_UID:-} ]] && chown "$SUDO_UID:$SUDO_GID" "${outputs[@]}"
 say "ISO: $final ($(du -h "$final" | cut -f1))"
