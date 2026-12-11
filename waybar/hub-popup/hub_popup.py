@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import datetime as dt
 import fcntl
 import hashlib
 import json
@@ -14,7 +16,9 @@ import shutil
 import signal
 import sys
 import threading
+import time
 import tomllib
+import urllib.request
 
 import cairo
 import gi
@@ -39,6 +43,7 @@ sys.path[:0] = [str(HERE.parent / "scripts"), str(LIB)]
 
 import bar_anchor
 import dmon_account
+import dmon_google
 from dmon_theme import VOID
 try:
     from dmon_launch import announce, announce_action, announce_cmd, announce_uri
@@ -82,15 +87,16 @@ SECTIONS = (("home", "Apps", "view-grid-symbolic"), ("recent", "Recent", "dmon-c
 POWER = (
     Item("@lock", "Lock", "Secure this session", "system-lock-screen-symbolic", keywords="screen"),
     Item("@suspend", "Sleep", "Suspend the computer", "weather-clear-night-symbolic", keywords="suspend"),
-    Item("@logout", "Logout", "End the Sway session", "system-log-out-symbolic", keywords="sign out exit"),
+    Item("@logout", "Logout", "Log out of Dmon Desktop", "system-log-out-symbolic", keywords="sign out exit"),
     Item("@restart", "Restart", "Reboot the computer", "system-reboot-symbolic", keywords="reboot"),
     Item("@shutdown", "Shutdown", "Power off the computer", "system-shutdown-symbolic", "danger", "power off"),
 )
 QUICK = (
     Item("@themes", "Themes", "Change the desktop palette", "applications-graphics-symbolic", "violet", "appearance"),
     Item("@wallpaper", "Wallpapers", "Choose a desktop background", "image-x-generic-symbolic", "blue", "wallpaper"),
-    Item("@shortcuts", "Keybindings", "Find your Sway bindings", "input-keyboard-symbolic", "lime", "keyboard shortcuts"),
-    Item("@account", "Google account", "Profile and calendar", "dmon-clock", "blue", "gmail sign in calendar events"),
+    Item("@shortcuts", "Keybindings", "Search every Dmon shortcut", "input-keyboard-symbolic", "lime", "keyboard shortcuts"),
+    Item("@account", "Google account", "Calendar, meetings, tasks, mail, YouTube, Drive",
+         "dmon-clock", "blue", "gmail sign in calendar events meet tasks contacts youtube drive photos"),
     Item("@about", "About Dmon", "Desktop and system information", "dialog-information-symbolic", "lime", "version system information"),
 )
 INTERNAL = (
@@ -280,6 +286,93 @@ def photo(path, size):
     return Gtk.Image.new_from_surface(surface)
 
 
+THUMBS = dmon_account.CACHE_DIR / "thumbs"
+THUMB_POOL = concurrent.futures.ThreadPoolExecutor(4, thread_name_prefix="dmon-thumb")
+
+
+def rounded_picture(path, width, height, radius):
+    """Picture scaled to cover width x height, with rounded corners (cairo surface)."""
+    try:
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+    except GLib.Error:
+        return None
+    w, h = width * ICON_SCALE, height * ICON_SCALE
+    scale = max(w / pixbuf.get_width(), h / pixbuf.get_height())
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+    cr = cairo.Context(surface)
+    r = radius * ICON_SCALE
+    cr.new_sub_path()
+    for x, y, a in ((w - r, r, -math.pi / 2), (w - r, h - r, 0), (r, h - r, math.pi / 2), (r, r, math.pi)):
+        cr.arc(x, y, r, a, a + math.pi / 2)
+    cr.close_path()
+    cr.clip()
+    cr.translate((w - pixbuf.get_width() * scale) / 2, (h - pixbuf.get_height() * scale) / 2)
+    cr.scale(scale, scale)
+    Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
+    cr.paint()
+    surface.set_device_scale(ICON_SCALE, ICON_SCALE)
+    return surface
+
+
+def color_bar(color, height=36):
+    """Slim rounded bar in a calendar's colour (falls back to the text colour)."""
+    area = Gtk.DrawingArea()
+    area.set_size_request(4, height)
+    area.set_valign(Gtk.Align.CENTER)
+    rgba = Gdk.RGBA()
+    known = bool(color) and rgba.parse(color)
+
+    def draw(widget, cr):
+        shade = rgba if known else widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        Gdk.cairo_set_source_rgba(cr, shade)
+        alloc = widget.get_allocation()
+        r = alloc.width / 2
+        cr.arc(r, r, r, math.pi, 0)
+        cr.arc(r, alloc.height - r, r, 0, math.pi)
+        cr.close_path()
+        cr.fill()
+    area.connect("draw", draw)
+    return area
+
+
+def compact(number):
+    number = int(number or 0)
+    return f"{number / 1000:.1f}k".replace(".0k", "k") if number >= 1000 else str(number)
+
+
+def ago(stamp):
+    if not stamp:
+        return ""
+    seconds = time.time() - stamp
+    if seconds < 60:
+        return "now"
+    for size, unit in ((86400 * 7, None), (86400, "d"), (3600, "h"), (60, "m")):
+        if seconds >= size:
+            if unit is None:
+                return time.strftime("%d %b", time.localtime(stamp))
+            return f"{int(seconds // size)}{unit} ago"
+    return "now"
+
+
+def iso_ago(text):
+    try:
+        return ago(dt.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()) if text else ""
+    except ValueError:
+        return ""
+
+
+def due_text(due):
+    if not due:
+        return ""
+    try:
+        day = dt.date.fromisoformat(due[:10])
+    except ValueError:
+        return ""
+    delta = (day - dt.date.today()).days
+    return ("Overdue" if delta < 0 else "Today" if delta == 0 else "Tomorrow" if delta == 1
+            else day.strftime("%a %d %b"))
+
+
 def desktop_apps():
     return {app.get_id(): app for app in Gio.AppInfo.get_all()
             if isinstance(app, GioUnix.DesktopAppInfo) and app.get_id() and app.should_show()}
@@ -410,7 +503,7 @@ class Hub(Gtk.Window):
         self.meters = {}
         self.cpu_previous = None
         self.meter_timer = 0
-        self.session_label = "Sway" if self.output else "Wayland"
+        self.session_label = "Dmon Desktop" if self.output else "Wayland"
         self.version_number = "Unavailable"
         self.build_version = "Unavailable"
         self.notice = label("", "error")
@@ -598,7 +691,11 @@ class Hub(Gtk.Window):
         content.pack_start(avatar, False, False, 0)
         names = box(True, 1)
         names.set_valign(Gtk.Align.CENTER)
-        for text, style in ((name, "user-name"), (account.get("email") or "Dmon Desktop", "secondary")):
+        unread = (account.get("mail") or {}).get("unread", 0)
+        second = account.get("email") or "Dmon Desktop"
+        if unread:
+            second = f"{unread} unread · {second}"
+        for text, style in ((name, "user-name"), (second, "secondary")):
             line = label(text, style)
             line.set_max_width_chars(1)
             line.set_hexpand(True)
@@ -610,6 +707,14 @@ class Hub(Gtk.Window):
         self.identity.pack_start(entry, True, True, 0)
         entry.show_all()
 
+        meeting = account and dmon_google.joinable(account)
+        if meeting:
+            text = label(f"Join  {meeting['title']}")
+            text.set_max_width_chars(34)
+            chip = button("Join meeting", text, lambda link=meeting["meet"]: self.open_link(link), "event-chip")
+            self.next_event.pack_start(chip, False, False, 0)
+            chip.show_all()
+            return
         today = [e for e in dmon_account.upcoming(account, 1)
                  if dmon_account.describe(e).startswith(("Now", "Today", "Tomorrow"))]
         if today:
@@ -632,36 +737,529 @@ class Hub(Gtk.Window):
 
         self.metadata([DMON, "account", "sync"], refreshed)
 
-    def show_account(self):
+    # ------------------------------------------------------------ Google account page
+    ACCOUNT_TABS = (("overview", "Overview", None), ("youtube", "YouTube", "youtube"), ("mail", "Mail", "gmail"),
+                    ("drive", "Drive", "drive"), ("settings", "Settings", None))
+
+    def show_account(self, tab=None):
+        if tab:
+            self.account_tab = tab
+        tab = getattr(self, "account_tab", "overview")
         self.reset_page("account")
+        self.account_gen = getattr(self, "account_gen", 0) + 1
         back = self.page_header("Google account")
         account = dmon_account.cached()
         if not account:
-            self.add_content(label("Show your Google photo, name and calendar on this desktop.", "secondary"))
-            self.add_content(label("Access is read-only. Dmon cannot read your mail.", "secondary"))
+            hero = box(True, 10, "acct-card")
+            hero.pack_start(label("Bring Google to your desktop", "acct-name"), False, False, 0)
+            for line in ("Calendar and one-click meeting joins, Tasks, Gmail (sender and subject only),",
+                         "YouTube from your subscriptions, Drive, Contacts and Photos wallpapers."):
+                hero.pack_start(label(line, "secondary"), False, False, 0)
+            self.add_content(hero)
             self.add_content(self.row(Item("", "Connect Google account", "Opens a terminal that guides you",
                                            "dmon-plus", "lime"), callback=self.connect_account))
             back.grab_focus()
             return
-        self.add_content(self.row_content(Item("", account["name"], account["email"], "avatar-default-symbolic", "lime")))
-        events = dmon_account.upcoming(account, 6)
-        self.add_content(label("Upcoming" if events else "No upcoming events.", "card-title"))
+        has = lambda addon: dmon_google.granted(account, addon)  # noqa: E731
+        if tab != "overview" and not any(k == tab and (need is None or has(need))
+                                         for k, _t, need in self.ACCOUNT_TABS):
+            tab = self.account_tab = "overview"
+        bar = box(False, 6, "acct-tabs")
+        for key, title, need in self.ACCOUNT_TABS:
+            if need and not has(need):
+                continue
+            chip = button(title, label(title), lambda k=key: self.show_account(k), "acct-tab")
+            if key == tab:
+                chip.get_style_context().add_class("active")
+            bar.pack_start(chip, False, False, 0)
+        self.add_content(bar)
+        if tab == "overview":
+            self.add_content(self.account_hero(account, has))
+        getattr(self, f"account_{tab}")(account, has)
+        back.grab_focus()
+
+    def account_hero(self, account, has):
+        card = box(True, 14, "acct-hero")
+        top = box(False, 14)
+        picture = dmon_account.avatar_path()
+        avatar = (picture and photo(picture, 58)) or label(account["name"][:1].upper(), "acct-avatar", centered=True)
+        avatar.set_valign(Gtk.Align.CENTER)
+        top.pack_start(avatar, False, False, 0)
+        who = box(True, 4)
+        who.set_valign(Gtk.Align.CENTER)
+        who.pack_start(label(account["name"], "acct-name"), False, False, 0)
+        who.pack_start(label(account["email"], "secondary"), False, False, 0)
+        status = dmon_google.status(account)
+        pill = label(f"●  {status}", "acct-pill")
+        pill.get_style_context().add_class("busy" if status.startswith("In ") else "free")
+        holder = box(False)
+        holder.pack_start(pill, False, False, 0)
+        who.pack_start(holder, False, False, 4)
+        top.pack_start(who, True, True, 0)
+        meeting = dmon_google.joinable(account)
+        if meeting:
+            inner = box(False, 8)
+            inner.pack_start(icon("dmon-video", 16), False, False, 0)
+            inner.pack_start(label("Join"), False, False, 0)
+            join = button(f"Join {meeting['title']}", inner, lambda link=meeting["meet"]: self.open_link(link),
+                          "acct-join")
+            join.set_tooltip_text(meeting["title"])
+            join.set_valign(Gtk.Align.CENTER)
+            top.pack_end(join, False, False, 0)
+        card.pack_start(top, False, False, 0)
+
+        today = [e for e in dmon_account.upcoming(account, 50)
+                 if dmon_account.describe(e).startswith(("Now", "Today"))]
+        tiles = [("dmon-clock", str(len(today)), "events today", lambda: self.show_account("overview"))]
+        if has("tasks"):
+            tiles.append(("dmon-check", str(len(account.get("tasks", []))), "open tasks",
+                          lambda: self.show_account("overview")))
+        if has("gmail"):
+            tiles.append(("dmon-mail", compact((account.get("mail") or {}).get("unread", 0)), "unread",
+                          lambda: self.show_account("mail")))
+        if has("youtube"):
+            tiles.append(("dmon-play", str(len((account.get("youtube") or {}).get("videos", []))), "new videos",
+                          lambda: self.show_account("youtube")))
+        if has("drive"):
+            tiles.append(("dmon-drive", compact(len(account.get("drive", []))), "recent files",
+                          lambda: self.show_account("drive")))
+        grid = Gtk.Grid(column_spacing=8, column_homogeneous=True)
+        for column, (glyph, value, caption, callback) in enumerate(tiles):
+            inner = box(True, 2)
+            head = box(False, 8)
+            head.pack_start(icon(glyph, 15), False, False, 0)
+            head.pack_start(label(value, "acct-stat-value"), False, False, 0)
+            inner.pack_start(head, False, False, 0)
+            inner.pack_start(label(caption, "acct-stat-caption"), False, False, 0)
+            grid.attach(button(f"{value} {caption}", inner, callback, "acct-stat"), column, 0, 1, 1)
+        card.pack_start(grid, False, False, 0)
+        return card
+
+    def account_section(self, title, action=None, callback=None):
+        head = box(False, 8)
+        head.pack_start(label(title, "acct-section"), True, True, 0)
+        if action:
+            head.pack_end(button(action, label(action, "acct-link"), callback, "acct-more"), False, False, 0)
+        return head
+
+    def account_attention(self, account):
+        missing = dmon_google.missing_addons(account)
+        if missing:
+            names = {"calendar_write": "new events", "tasks": "Tasks", "contacts": "Contacts", "youtube": "YouTube",
+                     "photos": "Photos", "drive": "Drive", "gmail": "Gmail"}
+            self.add_content(self.row(Item("", "Turn on more add-ons", "Reconnect to allow: " +
+                                           ", ".join(names[m] for m in missing), "dmon-plus", "blue"),
+                                      callback=self.connect_account))
+        for name, error in account.get("errors", {}).items():
+            summary, link = dmon_google.explain_error(error)
+            detail = ("Click to open, press Enable, then Sync now (allow a few minutes)" if link
+                      else name.capitalize())
+            self.add_content(self.row(Item("", summary, detail, "dialog-information-symbolic", "amber"),
+                                      callback=(lambda url=link: self.open_link(url)) if link else (lambda: None),
+                                      chevron=bool(link)))
+
+    def account_overview(self, account, has):
+        self.account_attention(account)
+        columns = Gtk.Grid(column_spacing=12, column_homogeneous=True)
+        agenda = box(True, 4, "acct-card")
+        agenda.pack_start(self.account_section("Up next"), False, False, 2)
+        events = dmon_account.upcoming(account, 5)
+        if not events:
+            agenda.pack_start(label("Nothing coming up. Enjoy the quiet.", "secondary"), False, False, 6)
         for event in events:
-            detail = dmon_account.describe(event)
-            if event.get("location"):
-                detail += f" · {event['location'].splitlines()[0]}"
-            self.add_content(self.row(
-                Item("", event["title"], detail, "dmon-clock", "blue"),
-                callback=lambda link=event.get("link", ""): self.open_link(link)))
+            line = box(False, 10)
+            line.pack_start(color_bar(event.get("color", "")), False, False, 0)
+            text = box(True, 2)
+            text.pack_start(label(event["title"], "acct-item-title"), False, False, 0)
+            text.pack_start(label(dmon_account.describe(event), "acct-item-meta"), False, False, 0)
+            line.pack_start(text, True, True, 0)
+            if event.get("meet"):
+                chip = label("Join", "acct-chip")
+                chip.get_style_context().add_class("live")
+                chip.set_valign(Gtk.Align.CENTER)
+                line.pack_end(chip, False, False, 0)
+            agenda.pack_start(button(event["title"], line,
+                                     lambda link=event.get("meet") or event.get("link", ""): self.open_link(link),
+                                     "acct-line"), False, False, 0)
+        if has("calendar_write"):
+            agenda.pack_start(self.account_entry("Add event: Lunch with Sam Fri 1pm", "Add", ["event", "add"]),
+                              False, False, 4)
+        columns.attach(agenda, 0, 0, 1, 1)
+
+        if has("tasks"):
+            todo = box(True, 4, "acct-card")
+            tasks = account.get("tasks", [])
+            todo.pack_start(self.account_section(f"Tasks · {len(tasks)}" if tasks else "Tasks"), False, False, 2)
+            if not tasks:
+                todo.pack_start(label("All done. Nice.", "secondary"), False, False, 6)
+            for task in tasks[:6]:
+                todo.pack_start(self.task_row(task), False, False, 0)
+            if len(tasks) > 6:
+                todo.pack_start(label(f"+ {len(tasks) - 6} more in Google Tasks", "acct-item-meta"), False, False, 4)
+            todo.pack_start(self.account_entry("Add a task", "Add", ["tasks", "add"]), False, False, 4)
+            columns.attach(todo, 1, 0, 1, 1)
+        self.add_content(columns)
+
+        videos = (account.get("youtube") or {}).get("videos", []) if has("youtube") else []
+        if videos:
+            self.add_content(self.account_section("New on YouTube", "See all", lambda: self.show_account("youtube")))
+            self.add_content(self.video_grid(videos[:3]))
+
+        if has("gmail"):
+            mail = account.get("mail") or {}
+            self.add_content(self.account_section(f"Inbox · {mail.get('unread', 0):,} unread", "Open",
+                                                  lambda: self.show_account("mail")))
+            card = box(True, 2, "acct-card")
+            for message in mail.get("recent", [])[:3]:
+                card.pack_start(self.mail_row(message), False, False, 0)
+            self.add_content(card)
+
+        if has("photos"):
+            inner = box(False, 12)
+            inner.pack_start(icon("image-x-generic-symbolic", 22), False, False, 0)
+            text = box(True, 2)
+            text.pack_start(label("Wallpaper from Google Photos", "acct-item-title"), False, False, 0)
+            text.pack_start(label("Pick photos in your browser; the first becomes your wallpaper",
+                                  "acct-item-meta"), False, False, 0)
+            inner.pack_start(text, True, True, 0)
+            inner.pack_end(icon("go-next-symbolic", 14), False, False, 0)
+            self.add_content(button("Wallpaper from Google Photos", inner, self.pick_photos, "acct-banner"))
+
+    def account_youtube(self, account, has):
+        videos = (account.get("youtube") or {}).get("videos", [])
+        limit = getattr(self, "youtube_limit", 12)
+        self.add_content(self.account_section(f"From your subscriptions · last 14 days"))
+        if not videos:
+            self.add_content(label("No new uploads from your subscriptions.", "secondary"))
+            return
+        self.add_content(self.video_grid(videos[:limit]))
+        if len(videos) > limit:
+            def more():
+                self.youtube_limit = len(videos)
+                self.show_account("youtube")
+            self.add_content(button("Show more", label(f"Show {len(videos) - limit} more", centered=True), more,
+                                    "acct-wide"))
+
+    def account_mail(self, account, has):
+        mail = account.get("mail") or {}
+        head = box(False, 12, "acct-card")
+        big = box(True, 0)
+        big.pack_start(label(f"{mail.get('unread', 0):,}", "acct-big"), False, False, 0)
+        big.pack_start(label("unread in your inbox", "secondary"), False, False, 0)
+        head.pack_start(big, True, True, 0)
+        open_gmail = button("Open Gmail", label("Open Gmail"),
+                            lambda: self.open_link(dmon_google.mail_link(account["email"])), "acct-join")
+        open_gmail.set_valign(Gtk.Align.CENTER)
+        head.pack_end(open_gmail, False, False, 0)
+        self.add_content(head)
+        self.add_content(self.account_section("Latest"))
+        card = box(True, 2, "acct-card")
+        for message in mail.get("recent", []):
+            card.pack_start(self.mail_row(message), False, False, 0)
+        if not mail.get("recent"):
+            card.pack_start(label("Inbox zero.", "secondary"), False, False, 6)
+        self.add_content(card)
+        self.add_content(label("Dmon sees sender and subject only, never message text.", "acct-item-meta"))
+
+    def account_drive(self, account, has):
+        files = account.get("drive", [])
+        search_box = Gtk.SearchEntry(placeholder_text=f"Search {len(files)} recent files")
+        search_box.get_style_context().add_class("account-entry")
+        self.add_content(search_box)
+        groups = (("All", lambda m: True),
+                  ("Docs", lambda m: m.endswith(("document", "text/plain")) or "word" in m),
+                  ("Sheets", lambda m: "spreadsheet" in m or "sheet" in m),
+                  ("Slides", lambda m: "presentation" in m),
+                  ("PDFs", lambda m: m == "application/pdf"),
+                  ("Images", lambda m: m.startswith("image/")),
+                  ("Videos", lambda m: m.startswith("video/")),
+                  ("Folders", lambda m: m.endswith("folder")))
+        chips = box(False, 6)
+        self.add_content(chips)
+        grid_holder = box(True, 0)
+        self.add_content(grid_holder)
+        state = {"group": getattr(self, "drive_group", "All")}
+
+        def pick(name):
+            state["group"] = self.drive_group = name
+            for chip in chips.get_children():
+                ctx = chip.get_style_context()
+                (ctx.add_class if chip.dmon_group == name else ctx.remove_class)("active")
+            refill()
+
+        for name, test in groups:
+            count = sum(1 for f in files if test(f.get("mime", "")))
+            if count or name == "All":
+                chip = button(name, label(f"{name} {count}"), lambda n=name: pick(n), "acct-tab")
+                chip.dmon_group = name
+                if name == state["group"]:
+                    chip.get_style_context().add_class("active")
+                chips.pack_start(chip, False, False, 0)
+        chips.show_all()
+
+        def refill(*_):
+            for child in grid_holder.get_children():
+                child.destroy()
+            words = search_box.get_text().lower().split()
+            test = dict(groups).get(state["group"], groups[0][1])
+            found = [f for f in files if test(f.get("mime", ""))
+                     and all(w in f["name"].lower() for w in words)][:24]
+            grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
+            for n, item in enumerate(found):
+                grid.attach(self.drive_tile(item), n % 2, n // 2, 1, 1)
+            if not found:
+                grid.attach(label("No matching files.", "secondary"), 0, 0, 1, 1)
+            grid_holder.pack_start(grid, False, False, 0)
+            grid_holder.show_all()
+        search_box.connect("search-changed", refill)
+        refill()
+
+    def account_settings(self, account, has):
+        opts = dmon_google.settings()
+        self.add_content(self.account_section("Notifications"))
+        card = box(True, 2, "acct-card")
+        rows = [("meeting_reminders", "Meeting reminders", f"{opts['reminder_minutes']} minutes before, with Join",
+                 "dmon-bell"),
+                ("dnd_in_meetings", "Do Not Disturb in meetings", "Silences notifications while a meeting runs",
+                 "dmon-moon")]
+        if has("gmail"):
+            rows.append(("mail_notifications", "New mail", "Sender and subject of new messages", "dmon-mail"))
+        for key, title, detail, glyph in rows:
+            card.pack_start(self.switch_row(glyph, title, detail, opts[key],
+                                            lambda on, k=key: dmon_google.save_settings(**{k: on})), False, False, 0)
+        lead = box(False, 6)
+        lead.pack_start(label("Remind me", "acct-item-meta"), False, False, 6)
+        for minutes in (1, 5, 10, 15):
+            chip = button(f"{minutes} minutes", label(f"{minutes} min"),
+                          lambda m=minutes: (dmon_google.save_settings(reminder_minutes=m),
+                                             self.show_account("settings")), "acct-tab")
+            if opts["reminder_minutes"] == minutes:
+                chip.get_style_context().add_class("active")
+            lead.pack_start(chip, False, False, 0)
+        card.pack_start(lead, False, False, 6)
+        self.add_content(card)
+
+        calendars = account.get("calendars", [])
+        if calendars:
+            self.add_content(self.account_section(f"Calendars · {len(calendars)}"))
+            card = box(True, 2, "acct-card")
+            for cal in calendars:
+                card.pack_start(self.switch_row(
+                    None, cal["name"], "Primary" if cal.get("primary") else "", not cal["hidden"],
+                    lambda on, c=cal["id"]: self.account_run(["calendars", "show" if on else "hide", c]),
+                    color=cal.get("color", "")), False, False, 0)
+            self.add_content(card)
+
+        if has("contacts"):
+            self.add_content(label("Contacts: type a name in the launcher (Super+D) to copy their address.",
+                                   "acct-item-meta"))
+        self.account_attention(account)
         actions = box(False, 8)
-        actions.pack_start(button("Sync now", label("Sync now"), lambda: self.sync_account(True)),
+        actions.pack_start(button("Sync now", label("Sync now"), lambda: self.sync_account(True), "acct-tab"),
                            False, False, 0)
         actions.pack_start(button("Open Google Calendar", label("Open Calendar"),
-                                  lambda: self.open_link("https://calendar.google.com/")), False, False, 0)
+                                  lambda: self.open_link("https://calendar.google.com/"), "acct-tab"), False, False, 0)
         actions.pack_end(button("Disconnect", label("Disconnect"), self.confirm_disconnect, "danger"),
                          False, False, 0)
         self.add_content(actions)
-        back.grab_focus()
+
+    # small building blocks
+    def task_row(self, task):
+        line = box(False, 10)
+        mark = icon("dmon-circle", 18)
+        mark.set_valign(Gtk.Align.CENTER)
+        line.pack_start(mark, False, False, 0)
+        title = label(task["title"], "acct-item-title")
+        line.pack_start(title, True, True, 0)
+        when = due_text(task.get("due", ""))
+        if when:
+            chip = label(when, "acct-chip")
+            if when in ("Overdue", "Today"):
+                chip.get_style_context().add_class("live")
+            chip.set_valign(Gtk.Align.CENTER)
+            line.pack_end(chip, False, False, 0)
+
+        def complete():
+            if getattr(row, "done", False):
+                return
+            row.done = True
+            title.set_markup(f"<s>{GLib.markup_escape_text(task['title'])}</s>")
+            title.get_style_context().add_class("secondary")
+            mark.set_from_surface(symbol_surface("dmon-check", 18, ICON_COLORS, "lime", ICON_SCALE))
+            self.account_run(["tasks", "done", task["id"]])
+        row = button(f"Complete {task['title']}", line, complete, "acct-line")
+        row.set_tooltip_text("Click to mark as done")
+        return row
+
+    def mail_row(self, message):
+        line = box(False, 12)
+        sender = message.get("from") or "?"
+        letter = label(sender.strip('"')[:1].upper() or "?", "acct-letter", centered=True)
+        letter.set_valign(Gtk.Align.CENTER)
+        line.pack_start(letter, False, False, 0)
+        text = box(True, 2)
+        text.pack_start(label(sender, "acct-item-title"), False, False, 0)
+        text.pack_start(label(message.get("subject") or "(no subject)", "acct-item-meta"), False, False, 0)
+        line.pack_start(text, True, True, 0)
+        try:
+            when = ago(float(message.get("time") or 0))
+        except ValueError:
+            when = ""
+        if when:
+            line.pack_end(label(when, "acct-item-meta"), False, False, 0)
+        return button(sender, line, lambda link=message.get("link", ""): self.open_link(link), "acct-line")
+
+    def video_grid(self, videos):
+        grid = Gtk.Grid(column_spacing=10, row_spacing=12, column_homogeneous=True)
+        width = max(160, int((self.panel_w - 188 - 120) / 3))
+        for n, video in enumerate(videos):
+            grid.attach(self.video_card(video, width), n % 3, n // 3, 1, 1)
+        return grid
+
+    def video_card(self, video, width):
+        height = int(width * 9 / 16)
+        card = box(True, 7)
+        thumb = Gtk.Image()
+        thumb.set_size_request(width, height)
+        thumb.get_style_context().add_class("acct-thumb")
+        card.pack_start(thumb, False, False, 0)
+        self.load_thumb(video.get("id", ""), thumb, width, height)
+        title = Gtk.Label(label=video["title"], xalign=0)
+        title.set_line_wrap(True)
+        title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        title.set_lines(2)
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.set_max_width_chars(1)
+        title.set_hexpand(True)
+        title.get_style_context().add_class("acct-vtitle")
+        card.pack_start(title, False, False, 0)
+        meta = video.get("channel", "")
+        when = iso_ago(video.get("published", ""))
+        card.pack_start(label(f"{meta} · {when}" if when else meta, "acct-item-meta"), False, False, 0)
+        widget = button(video["title"], card, lambda link=video.get("link", ""): self.open_link(link), "acct-video")
+        widget.set_tooltip_text(video["title"])
+        return widget
+
+    def drive_tile(self, item):
+        kind = dmon_google.drive_kind(item.get("mime", ""))
+        glyph = {"Folder": "folder-symbolic", "JPEG": "image-x-generic-symbolic", "PNG": "image-x-generic-symbolic",
+                 "MP4": "dmon-play", "Slides": "dmon-screen", "Sheet": "view-grid-symbolic"}.get(kind, "dmon-file")
+        line = box(False, 10)
+        chip = icon(glyph, 18)
+        chip.get_style_context().add_class("icon-chip")
+        line.pack_start(chip, False, False, 0)
+        text = box(True, 2)
+        text.pack_start(label(item["name"], "acct-item-title"), False, False, 0)
+        viewed = iso_ago(item.get("viewed") or item.get("modified") or "")
+        text.pack_start(label(f"{kind} · {viewed}" if viewed else kind, "acct-item-meta"), False, False, 0)
+        line.pack_start(text, True, True, 0)
+        tile = button(item["name"], line, lambda link=item.get("link", ""): self.open_link(link), "acct-tile")
+        tile.set_tooltip_text(item["name"])
+        return tile
+
+    def switch_row(self, glyph, title, detail, active, changed, color=""):
+        line = box(False, 12, "acct-switch-row")
+        if glyph:
+            line.pack_start(icon(glyph, 18), False, False, 0)
+        else:
+            line.pack_start(color_bar(color, 26), False, False, 0)
+        text = box(True, 2)
+        text.set_valign(Gtk.Align.CENTER)
+        text.pack_start(label(title, "acct-item-title"), False, False, 0)
+        if detail:
+            text.pack_start(label(detail, "acct-item-meta"), False, False, 0)
+        line.pack_start(text, True, True, 0)
+        toggle = Gtk.Switch(active=active)
+        toggle.set_valign(Gtk.Align.CENTER)
+        toggle.connect("notify::active", lambda sw, _p: changed(sw.get_active()))
+        line.pack_end(toggle, False, False, 0)
+        return line
+
+    def load_thumb(self, video_id, image, width, height):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{6,20}", video_id or ""):
+            return
+        generation = self.account_gen
+        path = THUMBS / f"{video_id}.jpg"
+
+        def apply():
+            if generation == self.account_gen:
+                surface = rounded_picture(path, width, height, 12)
+                if surface is not None:
+                    image.set_from_surface(surface)
+            return GLib.SOURCE_REMOVE
+
+        def fetch():
+            if not path.exists():
+                try:
+                    THUMBS.mkdir(parents=True, exist_ok=True, mode=0o700)
+                    request = urllib.request.Request(f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
+                                                     headers={"User-Agent": "Dmon"})
+                    with urllib.request.urlopen(request, timeout=10) as response:
+                        data = response.read(1 << 20)
+                    partial = path.with_suffix(f".{os.getpid()}.part")
+                    partial.write_bytes(data)
+                    partial.replace(path)
+                except (OSError, ValueError):
+                    return
+            GLib.idle_add(apply)
+
+        if path.exists():
+            apply()
+        else:
+            THUMB_POOL.submit(fetch)
+
+    def account_entry(self, placeholder, action_name, command):
+        row = box(False, 8)
+        entry = Gtk.Entry(placeholder_text=placeholder)
+        entry.get_style_context().add_class("account-entry")
+        entry.set_hexpand(True)
+
+        def submit(*_):
+            text = entry.get_text().strip()
+            if text:
+                entry.set_sensitive(False)
+                self.account_run(command + [text])
+        entry.connect("activate", submit)
+        row.pack_start(entry, True, True, 0)
+        row.pack_start(button(action_name, label(action_name), submit), False, False, 0)
+        return row
+
+    def account_run(self, args):
+        """Run a `dmon account` action in the background, then redraw the page."""
+        def done(_output=""):
+            self.fill_identity()
+            if self.page == "account":
+                self.show_account()
+        try:
+            proc = Gio.Subprocess.new([DMON, "account", *args],
+                                      Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        except GLib.Error as exc:
+            self.error(str(exc))
+            return
+
+        def finished(process, result):
+            try:
+                _, _, stderr = process.communicate_utf8_finish(result)
+            except GLib.Error:
+                stderr = ""
+            if not process.get_successful() and stderr:
+                self.error(stderr.strip().splitlines()[-1])
+            done()
+        proc.communicate_utf8_async(None, None, finished)
+
+    def toggle_google_setting(self, key):
+        current = dmon_google.settings()[key]
+        dmon_google.save_settings(**{key: not current})
+        self.show_account()
+
+    def pick_photos(self):
+        terminal = next((app for app in ("kitty", "foot") if shutil.which(app)), None)
+        if not terminal:
+            self.error("Run 'dmon account photos' in a terminal.")
+            return
+        self.run_external([terminal, "--title", "Dmon Photos", "-e", "sh", "-c",
+                           '"$0" account photos; printf "\\nPress Enter to close. "; read _', DMON],
+                          toast=("Google Photos", "image-x-generic-symbolic", f"Dmon Photos,{terminal}"))
 
     def confirm_disconnect(self):
         self.reset_page("confirm")
@@ -1451,7 +2049,7 @@ class Hub(Gtk.Window):
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         if key == Gdk.KEY_Escape:
             if self.page in {"confirm", "pins", "themes", "about", "preferences", "power",
-                             "apps", "recent", "files", "system", "workspaces"}:
+                             "apps", "recent", "files", "system", "workspaces", "account"}:
                 self.back()
             elif self.entry.get_text():
                 self.entry.set_text("")
@@ -1462,7 +2060,7 @@ class Hub(Gtk.Window):
         if ctrl and key in (Gdk.KEY_k, Gdk.KEY_K):
             self.entry.grab_focus()
             return True
-        if key == Gdk.KEY_slash and self.get_focus() is not self.entry:
+        if key == Gdk.KEY_slash and not isinstance(self.get_focus(), Gtk.Entry):
             self.entry.grab_focus()
             return True
         if ctrl and key in (Gdk.KEY_p, Gdk.KEY_P) and self.grid_entries:

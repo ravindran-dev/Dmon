@@ -174,7 +174,7 @@ Item {
     Label {
         x: 100 * root.s
         y: 955 * root.s
-        text: "LOCKED · SWAY    " + ctl.status
+        text: "LOCKED · DMON    " + ctl.status
         font.pixelSize: 14 * root.s
         font.weight: Font.Bold
         font.letterSpacing: 1.5 * root.s

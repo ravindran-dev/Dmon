@@ -359,13 +359,13 @@ class PopupPlacement(unittest.TestCase):
         except (ImportError, ValueError) as error:
             self.skipTest(str(error))
         center = anchor["button_center_x"]
-        with patch.dict(center.__globals__, _text_width=lambda *_: 100):
+        with patch.dict(center.__globals__, _text_width=lambda *_: 100, _ipc_query=lambda _: {}):
             with patch("subprocess.check_output") as probe:
                 wide = center("calendar", 1920, extent={"x": 10, "width": 1900})
                 scaled = center("calendar", 1280, extent={"x": 10, "width": 1260})
             probe.assert_not_called()
-        self.assertEqual(1920 - wide, 1280 - scaled)
-        self.assertGreater(wide, 1600)
+        self.assertEqual(wide, 1920 / 2 + 63)
+        self.assertEqual(scaled, 1280 / 2 + 63)
         self.assertEqual(anchor["resolve_button_key"]("netspeed_popup.py"), "wifi")
 
 
@@ -432,7 +432,8 @@ class GpuPanel(unittest.TestCase):
             (gpu / "vendor").write_text("0x10de")
             (gpu / "class").write_text("0x030000")
             (gpu / "driver").symlink_to(root / "nvidia")
-            with patch.dict(set_policy.__globals__, PCI=root):
+            with patch.dict(set_policy.__globals__, PCI=root, LOCK_DIR=root), patch("subprocess.run") as run:
+                run.return_value.returncode = 0
                 self.assertEqual(set_policy(gpu.name, "toggle"), "on")
                 self.assertEqual(control.read_text(), "on")
                 self.assertEqual(set_policy(gpu.name, "toggle"), "auto")
@@ -442,6 +443,7 @@ class GpuPanel(unittest.TestCase):
                     set_policy(gpu.name, "on")
                 with self.assertRaises(ValueError):
                     set_policy("../not-a-pci-device", "on")
+            self.assertEqual([call.args[0][1] for call in run.call_args_list], ["is-active", "stop"])
 
 
 class BootSplash(unittest.TestCase):

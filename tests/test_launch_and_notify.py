@@ -167,7 +167,7 @@ class ScreenshotSoundTests(unittest.TestCase):
             cfg.mkdir(parents=True)
             bin_dir.mkdir()
             log = root / "pw-play.log"
-            (bin_dir / "grim").write_text("#!/bin/sh\nfor last; do :; done\ntouch \"$last\"\n")
+            (bin_dir / "grim").write_text("#!/bin/sh\nfor last; do :; done\nprintf image > \"$last\"\n")
             (bin_dir / "pw-play").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$1\" > \"{log}\"\n")
             (bin_dir / "grim").chmod(0o755)
             (bin_dir / "pw-play").chmod(0o755)

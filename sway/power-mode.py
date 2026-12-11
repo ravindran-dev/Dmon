@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GRAPHITE effective power-mode daemon for SwayFX.
+"""Dmon effective power-mode daemon (SwayFX).
 
 Watches two D-Bus signals with zero polling (GLib MainLoop + Gio):
   1. net.hadess.PowerProfiles (ActiveProfile):
@@ -9,6 +9,12 @@ Watches two D-Bus signals with zero polling (GLib MainLoop + Gio):
      - unplug -> switches profile to power-saver
      - plug   -> switches profile to balanced
 Manual Waybar toggles work on both AC and battery without fighting the user.
+
+Call mode (Dmon): while a camera or screen-share stream is running (PipeWire
+Video/Source node in state "running", or a process holding /dev/video*), the
+display drops to 60 Hz and blur/shadows/animations are paused so the browser's
+video encoder gets the CPU/GPU time; on AC the power profile is raised to
+performance for the call and restored afterwards (only if still ours).
 """
 import fcntl
 import json
@@ -28,6 +34,10 @@ LOCK_FILE = RUNTIME_DIR / "graphite-power-mode.lock"
 BRI_FILE = RUNTIME_DIR / "graphite-brightness-before-saver"
 # read by the bar scripts and daemons that slow down in power-saver
 SAVER_FLAG = RUNTIME_DIR / "graphite-saver"
+CALL_FLAG = RUNTIME_DIR / "dmon-call-mode"          # present while call mode is on
+CALL_PROFILE = RUNTIME_DIR / "dmon-call-profile"    # profile to restore after the call
+CALL_POLL_S = 4
+CALL_END_GRACE = 2          # quiet polls before leaving call mode (~8 s)
 
 _applied_mode = None
 _last_on_battery = None
@@ -61,6 +71,7 @@ def _edp_refresh_hz() -> float:
 
 def _visuals(saver: bool):
     """Flag, refresh rate and effects. Safe to repeat (a sway reload resets them)."""
+    light = saver or CALL_FLAG.exists()
     try:
         if saver:
             SAVER_FLAG.touch()
@@ -69,7 +80,7 @@ def _visuals(saver: bool):
     except OSError:
         pass
     hz = _edp_refresh_hz()
-    if saver:
+    if light:
         if hz == 0.0 or hz > 70.0:
             _run(["swaymsg", "-q", "output eDP-1 mode 1920x1080@60.001Hz"])
         _run(["swaymsg", "-q", "blur disable; shadows disable; default_dim_inactive 0"])
@@ -117,6 +128,60 @@ def _apply_normal(profile: str):
             BRI_FILE.unlink()
         except OSError:
             pass
+
+
+def _video_streams_active() -> bool:
+    """True while a camera or screen-cast stream is running (no user-visible cost)."""
+    raw = _run(["pw-dump"])
+    if raw:
+        try:
+            for obj in json.loads(raw):
+                info = obj.get("info") or {}
+                props = info.get("props") or {}
+                if str(props.get("media.class", "")).startswith("Video/Source") and info.get("state") == "running":
+                    return True
+        except ValueError:
+            pass
+    me = os.getuid()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != me:
+                continue
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    if os.readlink(f"/proc/{pid}/fd/{fd}").startswith("/dev/video"):
+                        return True
+                except OSError:
+                    continue
+        except OSError:
+            continue
+    return False
+
+
+def _notify(body: str):
+    _run(["notify-send", "-a", "Dmon", "-t", "3500", "-i", "camera-video-symbolic", "Call mode", body])
+
+
+def _call_enter(on_battery: bool):
+    CALL_FLAG.touch()
+    prof = _current_profile()
+    if not on_battery and prof == "balanced":
+        CALL_PROFILE.write_text(prof)
+        _run(["powerprofilesctl", "set", "performance"])
+    _visuals(prof == "power-saver")
+    _notify("Effects paused and display at 60 Hz for a smoother call.")
+
+
+def _call_leave():
+    CALL_FLAG.unlink(missing_ok=True)
+    if CALL_PROFILE.is_file():
+        saved = CALL_PROFILE.read_text().strip() or "balanced"
+        CALL_PROFILE.unlink(missing_ok=True)
+        if _current_profile() == "performance":      # the user did not change it meanwhile
+            _run(["powerprofilesctl", "set", saved])
+    _visuals(_current_profile() == "power-saver")
 
 
 def apply_for_profile(profile: str | None = None):
@@ -213,6 +278,27 @@ def main():
         target = "power-saver" if on_bat else "balanced"
         _run(["powerprofilesctl", "set", target])
         _schedule_apply(target)
+
+    # a crash or restart must not leave call mode stuck on
+    if CALL_FLAG.exists():
+        _call_leave()
+    quiet = {"n": 0}
+
+    def poll_call():
+        active = _video_streams_active()
+        if active:
+            quiet["n"] = 0
+            if not CALL_FLAG.exists():
+                _call_enter(bool(_last_on_battery))
+        elif CALL_FLAG.exists():
+            quiet["n"] += 1
+            if quiet["n"] >= CALL_END_GRACE:
+                quiet["n"] = 0
+                _call_leave()
+        return True
+
+    if os.environ.get("DMON_CALL_MODE", "1") != "0":
+        GLib.timeout_add_seconds(CALL_POLL_S, poll_call)
 
     pp_proxy.connect("g-properties-changed", on_pp_changed)
     up_proxy.connect("g-properties-changed", on_up_changed)

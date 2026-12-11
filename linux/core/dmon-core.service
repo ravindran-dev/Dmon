@@ -2,7 +2,6 @@
 Description=Dmon Core IPC service
 Documentation=file:///usr/share/doc/dmon-sdk/ipc.md
 PartOf=graphical-session.target
-After=graphical-session.target
 
 [Service]
 Type=simple

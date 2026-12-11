@@ -41,6 +41,8 @@ DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 TOKENS = CONFIG / "dmon/theme/tokens.json"
 CONF_FILE = CONFIG / "dmon/config.toml"
 EXT_DIRS = (DATA / "dmon/extensions", Path("/usr/share/dmon/extensions"))
+MAX_EVENT_BACKLOG = 1 << 20
+WRITE_TIMEOUT = 5.0
 log = logging.getLogger("dmon-core")
 
 
@@ -319,14 +321,14 @@ class Core:
         line = json.dumps({"event": event, "topic": topic, "data": data}, default=str).encode() + b"\n"
         for w, topics in list(self.subscribers.items()):
             if topic in topics:
-                try:
+                if not w.is_closing() and w.transport.get_write_buffer_size() + len(line) <= MAX_EVENT_BACKLOG:
                     w.write(line)
-                    await w.drain()
-                except (ConnectionError, RuntimeError):
-                    self.subscribers.pop(w, None)
+                    continue
+                self.subscribers.pop(w, None)
+                w.transport.abort()
 
     async def watch_files(self) -> None:
-        last = {"theme": None, "config": None}
+        last = {}
         paths = {"theme": TOKENS, "config": CONF_FILE}
         while True:
             for topic, path in paths.items():
@@ -334,12 +336,13 @@ class Core:
                     m = path.stat().st_mtime_ns
                 except OSError:
                     m = None
-                if last[topic] is not None and m != last[topic]:
+                if topic in last and m != last[topic]:
                     data = {}
                     if topic == "theme":
                         try:
                             t = json.loads(path.read_text())
-                            data = {"id": t.get("id"), "name": t.get("name"), "mode": t.get("mode")}
+                            if isinstance(t, dict):
+                                data = {"id": t.get("id"), "name": t.get("name"), "mode": t.get("mode")}
                         except (OSError, ValueError):
                             pass
                     await self.emit(topic, f"{topic}.changed", data)
@@ -400,8 +403,9 @@ class Core:
                 reply = await self.dispatch(line, writer)
                 if reply is not None:
                     writer.write(json.dumps(reply, default=str).encode() + b"\n")
-                    await writer.drain()
-        except (ConnectionError, asyncio.LimitOverrunError, ValueError):
+                    await asyncio.wait_for(writer.drain(), WRITE_TIMEOUT)
+        except (OSError, asyncio.LimitOverrunError, ValueError):
+            writer.transport.abort()
             pass
         finally:
             self.subscribers.pop(writer, None)
@@ -410,12 +414,12 @@ class Core:
     async def dispatch(self, line: bytes, writer) -> dict | None:
         try:
             req = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             return {"id": None, "error": {"code": ipc.PARSE_ERROR, "message": "invalid JSON"}}
         if not isinstance(req, dict) or not isinstance(req.get("method"), str):
             return {"id": None, "error": {"code": ipc.INVALID_REQUEST, "message": "method is required"}}
         rid, method = req.get("id"), req["method"]
-        params = req.get("params") or {}
+        params = req.get("params", {})
         if not isinstance(params, dict):
             return {"id": rid, "error": {"code": ipc.INVALID_PARAMS, "message": "params must be an object"}}
         entry = self.methods.get(method)
@@ -424,7 +428,7 @@ class Core:
         scope, fn = entry
         token = req.get("token")
         if token is not None:
-            info = self.tokens.get(token)
+            info = self.tokens.get(token) if isinstance(token, str) else None
             if info is None:
                 return {"id": rid, "error": {"code": ipc.PERMISSION_DENIED, "message": "unknown token"}}
             if method.startswith("extensions.") or (scope and scope not in info["scopes"]):
@@ -432,9 +436,8 @@ class Core:
                                              "message": f"extension {info['extension']} lacks {scope or method}"}}
         try:
             if method == "events.subscribe":
-                topics = params.get("topics") or []
-                bad = [t for t in topics if t not in ipc.TOPICS]
-                if bad or not topics:
+                topics = params.get("topics")
+                if not isinstance(topics, list) or not topics or any(t not in ipc.TOPICS for t in topics):
                     raise Fail(ipc.INVALID_PARAMS, f"topics must be a non-empty subset of {list(ipc.TOPICS)}")
                 self.subscribers.setdefault(writer, set()).update(topics)
                 return {"id": rid, "result": {"subscribed": sorted(self.subscribers[writer])}}

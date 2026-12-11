@@ -333,3 +333,100 @@ window.dmon-hub-window,
 }
 
 .hub button.danger label { color: @bg0; }
+
+/* Google account page: inline task / event entries */
+.hub entry.account-entry {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid alpha(@border, 0.9);
+  background: alpha(@surface, 0.7);
+  box-shadow: none;
+  color: @fg;
+  caret-color: @accent;
+}
+.hub entry.account-entry:focus { border-color: alpha(@accent, 0.7); }
+
+/* ---------------------------------------------------------- Google account dashboard */
+.hub .acct-hero {
+  padding: 18px;
+  border-radius: 24px;
+  border: 1px solid alpha(@overlay, 0.07);
+  background-image: linear-gradient(135deg, alpha(@elevated, 0.92), alpha(@surface, 0.55));
+}
+.hub .acct-name { font-size: 18px; font-weight: 700; }
+.hub .acct-avatar {
+  min-width: 58px; min-height: 58px; border-radius: 999px;
+  background: @elevated; font-size: 22px; font-weight: 700;
+}
+.hub .acct-pill {
+  padding: 3px 11px; border-radius: 999px; font-size: 11.5px;
+  background: alpha(@overlay, 0.07); color: @fg2;
+}
+.hub .acct-pill.busy { background: alpha(@accent, 0.9); color: @on_accent; }
+.hub button.acct-join {
+  background: @accent; border-radius: 14px; padding: 8px 16px;
+}
+.hub button.acct-join label { color: @on_accent; font-weight: 700; }
+.hub button.acct-join:hover { background: @accent_hover; }
+.hub button.acct-stat {
+  padding: 10px 12px; border-radius: 16px;
+  background: alpha(@bg0, 0.35); border: 1px solid alpha(@overlay, 0.05);
+}
+.hub button.acct-stat:hover { background: alpha(@overlay, 0.08); border-color: alpha(@overlay, 0.12); }
+.hub .acct-stat-value { font-size: 19px; font-weight: 800; }
+.hub .acct-stat-caption { font-size: 11px; color: @fg3; }
+
+.hub .acct-tabs { padding: 2px 0; }
+.hub button.acct-tab {
+  padding: 5px 14px; border-radius: 999px;
+  background: alpha(@surface, 0.55); border: 1px solid alpha(@overlay, 0.05);
+}
+.hub button.acct-tab label { font-size: 12px; font-weight: 600; color: @fg2; }
+.hub button.acct-tab:hover label { color: @fg; }
+.hub button.acct-tab.active { background: @accent; border-color: @accent; }
+.hub button.acct-tab.active label { color: @on_accent; }
+
+.hub .acct-card {
+  padding: 12px; border-radius: 20px;
+  background: alpha(@surface, 0.5); border: 1px solid alpha(@overlay, 0.05);
+}
+.hub .acct-section { font-size: 13px; font-weight: 700; margin-top: 4px; }
+.hub button.acct-more { padding: 2px 8px; border-radius: 999px; }
+.hub .acct-link { font-size: 11.5px; color: @fg2; }
+.hub .acct-item-title { font-size: 12.5px; font-weight: 600; }
+.hub .acct-item-meta { font-size: 11px; color: @fg3; }
+.hub button.acct-line { padding: 7px 8px; border-radius: 12px; }
+.hub button.acct-line:hover { background: alpha(@overlay, 0.07); }
+.hub .acct-chip {
+  padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  background: alpha(@overlay, 0.08); color: @fg2;
+}
+.hub .acct-chip.live { background: @accent; color: @on_accent; }
+.hub .acct-letter {
+  min-width: 34px; min-height: 34px; border-radius: 999px;
+  background: @elevated; font-weight: 800; font-size: 14px;
+}
+
+.hub button.acct-video { padding: 6px; border-radius: 18px; }
+.hub button.acct-video:hover { background: alpha(@overlay, 0.07); }
+.hub .acct-thumb { border-radius: 12px; background: alpha(@elevated, 0.9); }
+.hub .acct-vtitle { font-size: 12.5px; font-weight: 600; }
+
+.hub button.acct-tile {
+  padding: 9px 10px; border-radius: 16px;
+  background: alpha(@surface, 0.5); border: 1px solid alpha(@overlay, 0.05);
+}
+.hub button.acct-tile:hover { background: alpha(@overlay, 0.08); }
+.hub button.acct-banner {
+  padding: 14px 16px; border-radius: 20px;
+  background-image: linear-gradient(90deg, alpha(@elevated, 0.95), alpha(@surface, 0.4));
+  border: 1px solid alpha(@overlay, 0.06);
+}
+.hub button.acct-wide { padding: 9px; border-radius: 14px; background: alpha(@surface, 0.55); }
+.hub .acct-big { font-size: 30px; font-weight: 800; }
+.hub .acct-switch-row { padding: 6px 8px; }
+.hub switch { border-radius: 999px; background: alpha(@overlay, 0.1); border: none; }
+.hub switch:checked { background: @accent; }
+.hub switch slider { border-radius: 999px; background: @fg; min-width: 20px; min-height: 20px; border: none; }
+.hub switch:checked slider { background: @on_accent; }

@@ -1,47 +1,25 @@
 #!/usr/bin/env bash
-# Searchable sway keybindings library: reads this user's own sway config,z
-# groups every `bindsym` under its nearest `### SECTION` heading, and shows
-# it in wofi (fuzzy search + case-insensitive already on globally).
+# Dmon shortcuts (Super+H): every binding in this user's sway config, described
+# in plain words by keybindings-list.py, searchable; Enter copies the keys.
 set -euo pipefail
 
-config="$HOME/.config/sway/config"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/sway/config"
+here="$(dirname "$(readlink -f "$0")")"
 
 if [[ ! -r "$config" ]]; then
-  notify-send "Keybindings" "Cannot read $config"
+  notify-send -a "Dmon" "Shortcuts" "Cannot read $config"
   exit 1
 fi
 
-list="$(
-  awk '
-    /^[ \t]*###/ {
-      line = $0
-      sub(/^[ \t]*###[ \t]*/, "", line)
-      section = line
-      next
-    }
-    /^[ \t]*bindsym/ {
-      line = $0
-      sub(/^[ \t]+/, "", line)
-      sub(/^bindsym[ \t]+/, "", line)
-      gsub(/[ \t]+/, " ", line)
-      split(line, parts, " ")
-      key = parts[1]
-      rest = line
-      sub(/^[^ ]+ /, "", rest)
-      sec = (section == "" ? "-" : tolower(section))
-      printf "%-15.15s  %-22s  %s\n", sec, key, rest
-    }
-  ' "$config"
-)"
+list="$(python3 "$here/keybindings-list.py" "$config")"
 
-chosen="$(printf '%s\n' "$list" | wofi --dmenu -i -p "Search keybindings (${config##*/})" \
-  --width 640 --lines 11 --location center \
+chosen="$(printf '%s\n' "$list" | wofi --dmenu -i -p "Search Dmon shortcuts" \
+  --width 820 --lines 12 --location center \
   --style "$HOME/.config/wofi/style.css" || true)"
 
 [[ -n "$chosen" ]] || exit 0
 
-# Selecting an entry copies its keybind to the clipboard (bounded by "] "
-# and " -> ", so this holds regardless of spaces in the section name).
-key="$(printf '%s' "$chosen" | cut -c18- | awk '{print $1}')"
+# the first column (24 chars) is the key combination
+key="$(printf '%s' "${chosen:0:24}" | sed 's/[[:space:]]*$//')"
 printf '%s' "$key" | wl-copy
-notify-send "Copied" "$key"
+notify-send -a "Dmon" -t 2000 "Shortcut copied" "$key"

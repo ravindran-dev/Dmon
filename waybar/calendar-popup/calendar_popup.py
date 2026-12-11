@@ -10,6 +10,7 @@ import calendar
 import datetime as dt
 import fcntl
 import os
+import re
 import shutil
 import signal
 import sys
@@ -32,6 +33,7 @@ sys.path[1:1] = [os.path.join(_HERE, "..", "..", "core", "lib"),
                               "dmon", "lib")]
 try:
     import dmon_account
+    import dmon_google
 except ImportError:
     dmon_account = None
 
@@ -157,13 +159,21 @@ class CalendarPopup(Gtk.Window):
         if not self._account:
             return
         events = dmon_account.upcoming(self._account, 4)
+        status = _label(dmon_google.status(self._account), "secondary", xalign=0.0)
+        status.set_ellipsize(Pango.EllipsizeMode.END)
+        status.set_max_width_chars(1)
+        status.set_hexpand(True)
+        self._agenda.pack_start(status, False, False, 0)
         if not events:
             self._agenda.pack_start(_label("No upcoming events", "secondary", xalign=0.0), False, False, 0)
         for event in events:
             row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            for text, style in ((event["title"], "cal-event-title"),
-                                (dmon_account.describe(event), "cal-event-time")):
+            when = dmon_account.describe(event) + ("  ·  Join video call" if event.get("meet") else "")
+            for text, style in ((event["title"], "cal-event-title"), (when, "cal-event-time")):
                 line = _label(text, style, xalign=0.0)
+                if style == "cal-event-title" and re.fullmatch(r"#[0-9a-fA-F]{6}", event.get("color", "")):
+                    line.set_markup(f'<span foreground="{event["color"]}">●</span>  '
+                                    f'{GLib.markup_escape_text(text)}')
                 line.set_ellipsize(Pango.EllipsizeMode.END)
                 line.set_max_width_chars(1)
                 line.set_hexpand(True)
@@ -171,7 +181,7 @@ class CalendarPopup(Gtk.Window):
             button = Gtk.Button()
             button.add(row)
             button.get_style_context().add_class("wifi-flat")
-            button.connect("clicked", lambda _, link=event.get("link", ""): self._open(link))
+            button.connect("clicked", lambda _, link=event.get("meet") or event.get("link", ""): self._open(link))
             self._agenda.pack_start(button, False, False, 0)
         self._agenda.show_all()
 

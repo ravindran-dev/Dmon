@@ -1,7 +1,9 @@
 [Unit]
 Description=Dmon power settings (follows the power profile)
 Wants=power-profiles-daemon.service
-After=power-profiles-daemon.service coolercontrold.service
+# Power Profiles orders itself after multi-user.target on Arch. Waiting for
+# it here would create a cycle because multi-user.target also starts us.
+After=coolercontrold.service
 
 [Service]
 ExecStart=/usr/local/bin/graphite-powerd

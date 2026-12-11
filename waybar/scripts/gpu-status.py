@@ -23,6 +23,12 @@ def read(path):
         return ""
 
 
+def nvidia_hardware():
+    """Any NVIDIA display controller on the PCI bus, whether or not its driver is loaded."""
+    return any(read(device / "vendor") == "0x10de" and read(device / "class").startswith("0x03")
+               for device in PCI.glob("*"))
+
+
 def nvidia_gpu():
     for device in sorted(PCI.glob("*")):
         if (read(device / "vendor") == "0x10de" and read(device / "class").startswith("0x03")
@@ -50,7 +56,7 @@ def toggle_gpu(gpu):
         details = getattr(error, "stderr", "") or str(error)
         print(f"Dmon GPU: {details.strip()}", file=sys.stderr)
         try:
-            subprocess.run(["notify-send", "Dmon GPU", details.strip()], timeout=2, check=False)
+            subprocess.run(["notify-send", "-a", "Dmon GPU", "Dmon GPU", details.strip()], timeout=2, check=False)
         except (OSError, subprocess.SubprocessError):
             pass
         return 1
@@ -174,7 +180,8 @@ def telemetry(gpu):
 
 def status(gpu):
     if gpu is None:
-        return "n/a", "missing", "NVIDIA GPU not detected."
+        return "n/a", "missing", ("NVIDIA GPU found, but its driver is not loaded.\n"
+                                  "Install the NVIDIA driver (dmon: nvidia/install-nvidia.sh) and reboot.")
 
     state = read(gpu / "power/runtime_status") or "unknown"
     policy = read(gpu / "power/control") or "unknown"
@@ -220,8 +227,19 @@ def main():
         print("usage: gpu-status.py [--toggle|--sleep|--wake|--status]", file=sys.stderr)
         return 2
 
-    value, css_class, tooltip = status(nvidia_gpu())
     cache = RUNTIME / "graphite-bar-gpu.txt"
+    if not nvidia_hardware():
+        # No NVIDIA GPU in this computer (Intel/AMD graphics only, a VM, ...):
+        # empty text makes Waybar hide the module; the empty cache tells the
+        # popup positioning code that the module takes no space.
+        try:
+            if cache.exists() is False or read(cache):
+                cache.write_text("")
+        except OSError:
+            pass
+        print(json.dumps({"text": "", "class": "absent", "tooltip": ""}))
+        return 0
+    value, css_class, tooltip = status(nvidia_gpu())
     plain = f"{ICON} {value}"
     try:
         if read(cache) != plain:

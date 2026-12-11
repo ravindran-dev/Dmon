@@ -147,7 +147,7 @@ put "$REPO/waybar/network-popup.css"         "$W/network-popup.css"
 put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup; do
+for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup; do
   for f in "$REPO/waybar/$d"/*.py "$REPO/waybar/$d"/styles.css; do
     [[ -f $f ]] || continue
     put "$f" "$W/$d/$(basename "$f")"
@@ -199,9 +199,6 @@ if [[ -f /usr/share/sddm/themes/dmon-lofi/wallpaper.png ]]; then
   rm -f "$lock_wallpaper"
 fi
 put "$REPO/wofi/config"          "$CFG/wofi/config"
-put "$REPO/wofi/clipboard-config" "$CFG/wofi/clipboard-config"
-put "$REPO/wofi/power-config"     "$CFG/wofi/power-config"
-put "$REPO/wofi/screen-share-config" "$CFG/wofi/screen-share-config"
 put "$REPO/wofi/style.css"       "$CFG/wofi/style.css"
 put "$REPO/portal/wlr-sway.conf" "$CFG/xdg-desktop-portal-wlr/sway"
 put "$REPO/portal/share-picker.py" "$CFG/xdg-desktop-portal-wlr/dmon-share-picker.py"
@@ -278,6 +275,7 @@ cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
 put "$REPO/core/lib/dmon_theme.py" "$DATA/lib/dmon_theme.py"
 put "$REPO/core/lib/dmon_app_theme.py" "$DATA/lib/dmon_app_theme.py"
 put "$REPO/core/lib/dmon_account.py" "$DATA/lib/dmon_account.py"
+put "$REPO/core/lib/dmon_google.py" "$DATA/lib/dmon_google.py"
 put "$REPO/core/lib/dmon_cursor.py" "$DATA/lib/dmon_cursor.py"
 put "$REPO/core/lib/dmon_launch.py" "$DATA/lib/dmon_launch.py"
 put "$REPO/core/lib/dmon_progress.py" "$DATA/lib/dmon_progress.py"

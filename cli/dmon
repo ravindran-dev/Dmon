@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dmon - command-line control for Dmon Desktop (a desktop experience on Sway).
+"""dmon - command-line control for Dmon Desktop (built on the SwayFX compositor).
 
 Run `dmon --help` or `dmon <command> --help`. Never needs root: commands that
 change system files (boot splash) print or run the exact `sudo` command and
@@ -792,7 +792,7 @@ def cmd_status(a) -> int:
         return 0
     head(f"Dmon Desktop {VERSION}")
     print(f"  theme       {load_theme(st['theme'])['name']}   motion {st['motion']}   autolock {'on' if st['autolock'] else 'off'}")
-    print(f"  compositor  {comp} {ver or ''} on {st['session']}   (Dmon runs on Sway)")
+    print(f"  compositor  {comp} {ver or ''} on {st['session']}")
     print(f"  host        {st['host_os']}, kernel {st['kernel']}")
     print("  components")
     for k, v in st["components"].items():
@@ -1134,38 +1134,195 @@ def cmd_init(a) -> int:
 def cmd_account(a) -> int:
     sys.path[:0] = [str(DATA / "core" / "lib"), str(DATA / "lib")]
     import dmon_account as account
+    import dmon_google as google
 
     action = a.action or "status"
-    try:
-        if action == "connect":
-            def show(url):
-                info("opening Google sign-in in your browser; if nothing opens, visit:")
-                print(url, flush=True)
-                if shutil.which("xdg-open"):
-                    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, start_new_session=True)
+    args = list(a.args or [])
 
-            data = account.connect(Path(a.client).expanduser() if a.client else None, show)
+    def show(url):
+        info("opening Google in your browser; if nothing opens, visit:")
+        print(url, flush=True)
+        if shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def need(data, addon, what):
+        if not google.granted(data, addon):
+            raise account.AccountError(f"{what} is not allowed for Dmon yet. Run: dmon account connect "
+                                       f"(and tick {what} on Google's screen)")
+
+    def resync_quietly():
+        try:
+            account.sync()
+        except account.AccountError:
+            pass
+
+    try:
+        data = account.cached()
+        if action == "connect":
+            data = account.connect(Path(args[0]).expanduser() if args else None, show)
             ok(f"connected {data['email']} - {len(account.upcoming(data, 99))} upcoming events")
+            missing = google.missing_addons(data)
+            if missing:
+                info("not granted: " + ", ".join(missing) + " (run connect again to add them)")
+            for name, error in data.get("errors", {}).items():
+                summary, link = google.explain_error(error)
+                warn(f"{name}: {summary}" + (f"\n      {link}" if link else ""))
         elif action == "sync":
             data = account.sync()
             if not a.quiet:
                 ok(f"synced {data['email']}")
+                for name, error in data.get("errors", {}).items():
+                    summary, link = google.explain_error(error)
+                    warn(f"{name}: {summary}" + (f"\n      {link}" if link else ""))
         elif action == "disconnect":
             revoked = account.disconnect()
             ok("disconnected" if revoked else
                "removed from this computer; check https://myaccount.google.com/permissions")
+        elif action == "watch":
+            return google.watch()
+        elif not data:
+            info("no Google account connected")
+            print(account.SETUP)
+            return 1 if action != "status" else 0
+        elif action == "join":
+            event = google.joinable(data)
+            if not event:
+                fail("no meeting with a video link is running or starting in the next 15 minutes", 1)
+            info(f"joining {event['title']}")
+            show(event["meet"])
+        elif action == "tasks":
+            need(data, "tasks", "Google Tasks")
+            sub = args[0] if args else "list"
+            if sub == "add":
+                task = google.add_task(account.access_token(), " ".join(args[1:]))
+                ok(f"added task: {task.get('title', '')}")
+                resync_quietly()
+            elif sub == "done":
+                if len(args) < 2:
+                    fail("usage: dmon account tasks done <number from the list>", 2)
+                tasks = data.get("tasks", [])
+                task = next((t for t in tasks if t["id"] == args[1]), None)
+                if task is None:
+                    try:
+                        task = tasks[int(args[1]) - 1] if int(args[1]) > 0 else None
+                    except (ValueError, IndexError):
+                        task = None
+                if task is None:
+                    fail("no such task (see: dmon account tasks)", 2)
+                google.complete_task(account.access_token(), task["list"], task["id"])
+                ok(f"done: {task['title']}")
+                resync_quietly()
+            else:
+                tasks = data.get("tasks", [])
+                if a.json:
+                    print(json.dumps(tasks))
+                elif not tasks:
+                    info("no open tasks")
+                for i, task in enumerate(tasks if not a.json else [], 1):
+                    due = f"  due {task['due'][:10]}" if task["due"] else ""
+                    print(f"  {i:>2}. {task['title']}{due}")
+        elif action == "event":
+            need(data, "calendar_write", "Calendar editing")
+            if not args or args[0] != "add" or len(args) < 2:
+                fail('usage: dmon account event add "Lunch with Sam Friday 1pm"', 2)
+            event = google.quick_add(account.access_token(), " ".join(args[1:]))
+            start = (event.get("start") or {})
+            ok(f"added: {event.get('summary', '')} {start.get('dateTime') or start.get('date') or ''}")
+            resync_quietly()
+        elif action == "contacts":
+            need(data, "contacts", "Contacts")
+            found = google.search_contacts(" ".join(args)) if args else google.contacts()[:50]
+            if a.json:
+                print(json.dumps(found))
+            for c in found if not a.json else []:
+                print(f"  {c['name']:<28} {', '.join(c['emails'][:2])}  {', '.join(c['phones'][:1])}")
+        elif action == "mail":
+            need(data, "gmail", "Gmail (sender and subject only)")
+            box = data.get("mail") or {}
+            if a.json:
+                print(json.dumps(box))
+            else:
+                ok(f"{box.get('unread', 0)} unread")
+                for m in box.get("recent", []):
+                    print(f"  {m['from'][:26]:<26} {m['subject']}")
+        elif action == "youtube":
+            need(data, "youtube", "YouTube")
+            videos = (data.get("youtube") or {}).get("videos", [])
+            if a.json:
+                print(json.dumps(videos))
+            for v in videos[:15] if not a.json else []:
+                print(f"  {v['channel'][:22]:<22} {v['title']}")
+        elif action == "drive":
+            need(data, "drive", "Drive (file names only)")
+            files = data.get("drive", [])
+            if args:
+                files = [f for f in files if all(w in f["name"].lower() for w in " ".join(args).lower().split())]
+            if a.json:
+                print(json.dumps(files[:50]))
+            for f in files[:15] if not a.json else []:
+                print(f"  {google.drive_kind(f['mime']):<7} {f['name']}")
+        elif action == "photos":
+            need(data, "photos", "Google Photos picker")
+            info("pick photos in the browser window, then press Done there")
+            saved = google.pick_photos(account.access_token(), show)
+            if not saved:
+                fail("no photos were saved", 1)
+            ok(f"saved {len(saved)} photo(s) to {google.PHOTOS_DIR}")
+            picker = XDG_CONFIG / "sway" / "wallpaper" / "wallpaper.py"
+            if picker.exists():
+                run(["python3", str(picker), "set", str(saved[0]), "--color"])
+                ok(f"wallpaper: {saved[0].name}")
+        elif action == "calendars":
+            sub = args[0] if args else "list"
+            if sub in ("show", "hide") and len(args) > 1:
+                target = next((c for c in data.get("calendars", [])
+                               if args[1] in (c["id"], c["name"])), None)
+                if not target:
+                    fail(f"no calendar {args[1]!r} (see: dmon account calendars)", 2)
+                hidden = set(google.settings()["hidden_calendars"])
+                (hidden.discard if sub == "show" else hidden.add)(target["id"])
+                google.save_settings(hidden_calendars=sorted(hidden))
+                ok(f"{target['name']}: {'shown' if sub == 'show' else 'hidden'}")
+                resync_quietly()
+            else:
+                for c in data.get("calendars", []):
+                    print(f"  {'·' if c['hidden'] else '✓'} {c['name']:<32} {c['id']}")
+        elif action == "settings":
+            current = google.settings()
+            if len(args) == 2:
+                key, raw = args
+                if key not in google.DEFAULTS or key == "hidden_calendars":
+                    fail(f"unknown setting {key!r}; one of: meeting_reminders reminder_minutes "
+                         f"dnd_in_meetings mail_notifications", 2)
+                value = int(raw) if key == "reminder_minutes" else raw.lower() in ("on", "true", "yes", "1")
+                current = google.save_settings(**{key: value})
+                ok(f"{key} = {current[key]}")
+            else:
+                for key, value in current.items():
+                    if key != "hidden_calendars":
+                        print(f"  {key:<20} {value}")
         else:
-            data = account.cached()
             if a.json:
                 print(json.dumps(data))
-            elif not data:
-                info("no Google account connected")
-                print(account.SETUP)
-            else:
-                ok(f"{data['name']} <{data['email']}>")
-                for event in account.upcoming(data, 5):
-                    print(f"  {account.describe(event):<22} {event['title']}")
+                return 0
+            ok(f"{data['name']} <{data['email']}>")
+            print(f"  {google.status(data)}")
+            meeting = google.joinable(data)
+            if meeting:
+                print(f"  join now: {meeting['title']}  (dmon account join)")
+            for event in account.upcoming(data, 5):
+                print(f"  {account.describe(event):<22} {event['title']}")
+            if data.get("tasks"):
+                print(f"  {len(data['tasks'])} open task(s)    dmon account tasks")
+            if data.get("mail"):
+                print(f"  {data['mail'].get('unread', 0)} unread email(s)   dmon account mail")
+            missing = google.missing_addons(data)
+            if missing:
+                info("add-ons not granted: " + ", ".join(missing) + " (dmon account connect)")
+            for name, error in data.get("errors", {}).items():
+                summary, link = google.explain_error(error)
+                warn(f"{name}: {summary}" + (f"\n      {link}" if link else ""))
     except account.AccountError as error:
         print(error, file=sys.stderr)
         return 1
@@ -1348,7 +1505,7 @@ def cmd_ipc(a) -> int:
 # ------------------------------------------------------------------ parser
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="dmon", description="Dmon Desktop - own your space. A desktop experience powered by Sway.",
+        prog="dmon", description="Dmon Desktop - own your space. Built on the SwayFX Wayland compositor.",
         epilog="Docs: docs/cli.md   Config: ~/.config/dmon/config.toml")
     p.add_argument("-V", "--version", action="version", version=f"dmon {VERSION}")
     sub = p.add_subparsers(dest="cmd", metavar="<command>")
@@ -1402,9 +1559,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("action", nargs="?", choices=["status", "on", "off", "toggle"])
     sp = add("gpu", cmd_gpu, "check, wake, or enable sleep for the NVIDIA GPU")
     sp.add_argument("action", nargs="?", choices=("status", "sleep", "wake"), default="status")
-    sp = add("account", cmd_account, "Google account: profile and calendar (read-only)", True)
-    sp.add_argument("action", nargs="?", choices=["status", "connect", "sync", "disconnect"])
-    sp.add_argument("client", nargs="?", help="client JSON downloaded from Google (first connect)")
+    sp = add("account", cmd_account, "Google account: calendar, meetings, tasks, mail, contacts, YouTube, Drive, Photos", True)
+    sp.add_argument("action", nargs="?", choices=[
+        "status", "connect", "sync", "disconnect", "watch", "join", "tasks", "event", "contacts", "mail",
+        "youtube", "drive", "photos", "calendars", "settings"])
+    sp.add_argument("args", nargs="*", help="connect: client JSON; tasks: add TEXT | done N; "
+                    "event: add TEXT; contacts/drive: search words; calendars: show|hide NAME; "
+                    "settings: KEY VALUE")
     sp.add_argument("--quiet", action="store_true")
     add("fetch", cmd_fetch, "system summary with the Dmon logo (fastfetch)")
     sp = add("progress", cmd_progress, "run a command with a Dmon progress popup")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GRAPHITE Dynamic Island media player popup (opened from Waybar waves).
+"""Dmon media player popup (opened from the Waybar waveform).
 
 Single-click on `custom/media` toggles this popup; double-click focuses the
 player window.
@@ -39,6 +39,7 @@ def main():
             self.on_closed = on_closed
 
             self.get_style_context().add_class("wifi-popup")
+            self.get_style_context().add_class("dmon-media-popup")
             self.set_decorated(False)
             visual = self.get_screen().get_rgba_visual()
             if visual:
@@ -92,9 +93,10 @@ def main():
             target = Gtk.get_event_widget(event)
             if target is None:
                 return False
-            x, y = target.translate_coordinates(self, event.x, event.y)
-            if x is None:
+            point = target.translate_coordinates(self, int(event.x), int(event.y))
+            if point is None:
                 return False
+            x, y = point
             alloc = self._root.get_allocation()
             if not (alloc.x <= x < alloc.x + alloc.width and alloc.y <= y < alloc.y + alloc.height):
                 self.close_popup()
@@ -105,8 +107,12 @@ def main():
                 self.close_popup()
                 return True
             if event.keyval == Gdk.KEY_space:
+                if isinstance(self.get_focus(), Gtk.Button):
+                    return False
                 self._island._act("play-pause")
                 return True
+            if isinstance(self.get_focus(), Gtk.Scale):
+                return False
             if event.keyval == Gdk.KEY_Left:
                 self._island.seek_delta(-5)
                 return True

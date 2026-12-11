@@ -1,9 +1,10 @@
-"""Google account for Dmon: profile and calendar, read-only.
+"""Google account for Dmon: profile, calendar and the add-ons in dmon_google.
 
 Sign-in is Google's installed-app flow (browser consent, loopback redirect,
 PKCE) with an OAuth client the user creates. The client and refresh token live
-in the system keyring. Only the profile and upcoming events are cached, in a
-private file, so panels can draw without the network or the keyring.
+in the system keyring. What panels show is cached in private files, so they
+can draw without the network or the keyring. Every add-on is optional: the
+consent screen lets you untick any of them, and Dmon only uses what was granted.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import time
 import urllib.error
 import urllib.parse
@@ -31,11 +33,24 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 CALENDAR_API = "https://www.googleapis.com/calendar/v3"
 CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
-SCOPES = ("openid", "email", "profile", CALENDAR_SCOPE)
+BASE_SCOPES = ("openid", "email", "profile", CALENDAR_SCOPE)
+# Optional add-ons (see dmon_google): each is used only when Google granted it.
+ADDON_SCOPES = {
+    "calendar_write": "https://www.googleapis.com/auth/calendar.events",
+    "tasks": "https://www.googleapis.com/auth/tasks",
+    "contacts": "https://www.googleapis.com/auth/contacts.readonly",
+    "youtube": "https://www.googleapis.com/auth/youtube.readonly",
+    "photos": "https://www.googleapis.com/auth/photospicker.mediaitems.readonly",
+    "drive": "https://www.googleapis.com/auth/drive.metadata.readonly",
+    "gmail": "https://www.googleapis.com/auth/gmail.metadata",
+}
+SCOPES = BASE_SCOPES + tuple(ADDON_SCOPES.values())
 
 SETUP = """One-time setup (free, about 10 minutes), at https://console.cloud.google.com
   1. Create a project, for example "Dmon".
-  2. APIs & Services > Library: enable "Google Calendar API".
+  2. APIs & Services > Library: enable "Google Calendar API", and for the
+     add-ons you want: "Google Tasks API", "People API", "YouTube Data API v3",
+     "Google Photos Picker API", "Google Drive API", "Gmail API".
   3. Google Auth Platform > Get started: name the app, choose audience "External".
   4. Google Auth Platform > Audience: "Publish app". (Left in testing,
      Google signs you out every 7 days.)
@@ -75,11 +90,18 @@ class Keyring:
 
 
 # ---------------------------------------------------------------- http
-def request(url: str, *, form: dict | None = None, token: str = "") -> dict:
+def request(url: str, *, form: dict | None = None, token: str = "", body: dict | None = None,
+            method: str | None = None) -> dict:
+    """GET by default; form= posts urlencoded, body= sends JSON (POST unless method=)."""
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     data = urllib.parse.urlencode(form).encode() if form is not None else None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    if method in ("POST", "PATCH", "PUT") and data is None:
+        data = b""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers),
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method),
                                     timeout=20) as response:
             body = response.read(4 * 1024 * 1024)
             return json.loads(body) if body.strip() else {}
@@ -201,8 +223,9 @@ def _write_private(path: Path, data: bytes) -> None:
 
 
 def forget_cache() -> None:
-    for name in ("account.json", "avatar"):
+    for name in ("account.json", "avatar", "contacts.json", "watch-state.json"):
         (CACHE_DIR / name).unlink(missing_ok=True)
+    shutil.rmtree(CACHE_DIR / "thumbs", ignore_errors=True)
 
 
 def _fetch_avatar(url: str) -> None:
@@ -216,7 +239,7 @@ def _fetch_avatar(url: str) -> None:
         pass  # the initial is shown instead
 
 
-def _event(raw: dict, calendar_name: str) -> dict | None:
+def _event(raw: dict, calendar_name: str, calendar: dict | None = None) -> dict | None:
     start, end = raw.get("start") or {}, raw.get("end") or {}
     if raw.get("status") == "cancelled" or not (start.get("dateTime") or start.get("date")):
         return None
@@ -226,19 +249,35 @@ def _event(raw: dict, calendar_name: str) -> dict | None:
             "start": start.get("dateTime") or start["date"],
             "end": end.get("dateTime") or end.get("date") or "",
             "location": raw.get("location", ""), "link": raw.get("htmlLink", ""),
-            "calendar": calendar_name}
+            "calendar": calendar_name, "id": raw.get("id", ""),
+            "calendarId": (calendar or {}).get("id", ""), "color": (calendar or {}).get("backgroundColor", ""),
+            "meet": _meeting_link(raw)}
 
 
-def fetch_events(access: str, get=request, now: dt.datetime | None = None) -> list:
+def _meeting_link(raw: dict) -> str:
+    from dmon_google import meeting_link
+    return meeting_link(raw)
+
+
+def calendars_of(items: list, hidden: list) -> list:
+    return [{"id": c["id"], "name": c.get("summaryOverride") or c.get("summary", ""),
+             "color": c.get("backgroundColor", ""), "primary": bool(c.get("primary")),
+             "hidden": c["id"] in hidden or not (c.get("selected") or c.get("primary"))}
+            for c in items]
+
+
+def fetch_events(access: str, get=request, now: dt.datetime | None = None, hidden=(), listing=None) -> list:
     now = now or dt.datetime.now().astimezone()
     first = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     window = urllib.parse.urlencode({
         "timeMin": first.isoformat(), "timeMax": (now + dt.timedelta(days=DAYS_AHEAD)).isoformat(),
         "singleEvents": "true", "orderBy": "startTime", "maxResults": 250})
     calendars = get(f"{CALENDAR_API}/users/me/calendarList?maxResults=50", token=access).get("items", [])
+    if listing is not None:
+        listing.extend(calendars)
     events = []
     for item in calendars:
-        if not (item.get("selected") or item.get("primary")):
+        if not (item.get("selected") or item.get("primary")) or item.get("id") in hidden:
             continue
         url = f"{CALENDAR_API}/calendars/{urllib.parse.quote(item['id'], safe='')}/events?{window}"
         try:
@@ -248,21 +287,37 @@ def fetch_events(access: str, get=request, now: dt.datetime | None = None) -> li
                 raise
             continue
         name = item.get("summaryOverride") or item.get("summary", "")
-        events += filter(None, (_event(row, name) for row in rows))
+        events += filter(None, (_event(row, name, item) for row in rows))
     return sorted(events, key=lambda e: (when(e["start"]), e["title"]))
 
 
-def sync(keyring=None, get=request) -> dict:
+def refresh(keyring=None, get=request) -> dict:
+    """A fresh access token: {'access_token', 'expires_in', 'scope'}."""
     stored = (keyring or Keyring()).load()
     if not stored.get("refresh_token"):
         forget_cache()
         raise AccountError("No Google account connected. Run: dmon account connect")
-    access = get(TOKEN_URL, form={"client_id": stored["client_id"], "client_secret": stored["client_secret"],
-                                  "refresh_token": stored["refresh_token"],
-                                  "grant_type": "refresh_token"})["access_token"]
+    return get(TOKEN_URL, form={"client_id": stored["client_id"], "client_secret": stored["client_secret"],
+                                "refresh_token": stored["refresh_token"], "grant_type": "refresh_token"})
+
+
+def access_token(keyring=None, get=request) -> str:
+    return refresh(keyring, get)["access_token"]
+
+
+def sync(keyring=None, get=request) -> dict:
+    token = refresh(keyring, get)
+    access = token["access_token"]
+    granted = token.get("scope", CALENDAR_SCOPE).split()
     who = get(USERINFO_URL, token=access)
+    from dmon_google import settings, sync_extras
+    hidden = settings()["hidden_calendars"]
+    listing: list = []
     data = {"name": who.get("name") or who.get("email", ""), "email": who.get("email", ""),
-            "events": fetch_events(access, get), "synced": time.time()}
+            "events": fetch_events(access, get, hidden=hidden, listing=listing), "synced": time.time(),
+            "granted": granted}
+    data["calendars"] = calendars_of(listing, hidden)
+    data.update(sync_extras(access, data, get))
     _fetch_avatar(who.get("picture", ""))
     _write_private(CACHE_DIR / "account.json", json.dumps(data).encode())
     return data

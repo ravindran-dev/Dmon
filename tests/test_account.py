@@ -97,7 +97,12 @@ class Account(unittest.TestCase):
         self.assertEqual(sent["code"], "good")
         self.assertEqual(opened["code_challenge_method"], "S256")
         self.assertTrue(sent["code_verifier"])
-        self.assertNotIn("gmail", opened["scope"])
+        # Mail is metadata only (sender, subject, unread count): never message text.
+        scopes = opened["scope"].split()
+        self.assertIn("https://www.googleapis.com/auth/gmail.metadata", scopes)
+        for full in ("https://mail.google.com/", "https://www.googleapis.com/auth/gmail.readonly",
+                     "https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/drive"):
+            self.assertNotIn(full, scopes)
 
     def test_client_file_must_be_desktop_type(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:

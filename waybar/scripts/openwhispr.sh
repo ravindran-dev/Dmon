@@ -33,7 +33,7 @@ case "${1:-status}" in
     fi
     ;;
   toggle)
-    if running; then python3 "$CTL" dictate || notify-send "OpenWhispr" "Couldn't reach the app's tray menu"
+    if running; then python3 "$CTL" dictate || notify-send -a "OpenWhispr" "OpenWhispr" "Couldn't reach the app's tray menu"
     else setsid -f "$BIN" >/dev/null 2>&1; fi
     ;;
   agent)

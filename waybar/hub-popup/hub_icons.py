@@ -49,6 +49,15 @@ SYMBOLS.update({
     "dmon-plus": "M12 5v14 M5 12h14",
     "dmon-ram": "M3 7h18v9H3Z M7 10v3 M12 10v3 M17 10v3 M6 16v3 M18 16v3",
     "dmon-disk": "M5 4h14l2 9v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6Z M3 13h18 M7 17h.01",
+    "dmon-video": "M3 7h12v10H3Z M15 10l6-3v10l-6-3",
+    "dmon-circle": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z",
+    "dmon-check": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M8 12l3 3 5-6",
+    "dmon-mail": "M3 6h18v12H3Z M3 7l9 6 9-6",
+    "dmon-play": "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z M10 9l5 3-5 3Z",
+    "dmon-drive": "M8 3h8l6 11-4 7H6l-4-7Z M8 3l6 11H2 M16 3l-6 11 M22 14H10",
+    "dmon-person": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M4 21a8 8 0 0 1 16 0",
+    "dmon-bell": "M6 16V11a6 6 0 0 1 12 0v5l2 2H4Z M10 21h4",
+    "dmon-moon": "M21 13.2A9 9 0 1 1 10.8 3a7 7 0 0 0 10.2 10.2Z",
     "dmon-file": "M6 3h8l4 4v14H6Z M14 3v5h4 M9 12h6 M9 16h6",
 })
 SYMBOLS["starred-symbolic"] = SYMBOLS["non-starred-symbolic"]

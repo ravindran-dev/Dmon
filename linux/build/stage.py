@@ -44,7 +44,7 @@ WAYBAR_DROP_MODULES = ("group/ai-usage", "custom/hotspot")
 SWAY_SCRIPTS_SKIP = {"__pycache__"}
 POPUPS = ("wifi-popup", "bluetooth-popup", "volume-popup", "calendar-popup", "wallpaper-popup",
           "notifications-popup", "media-popup", "power-popup", "netspeed-popup", "hub-popup",
-          "launcher-popup", "gpu-popup")
+          "launcher-popup", "gpu-popup", "clipboard-popup")
 # waybar/scripts that drive author-only integrations
 WAYBAR_SCRIPTS_SKIP = re.compile(r"openwhispr|hotspot|ai-usage", re.I)
 
@@ -149,7 +149,7 @@ class Stager:
         self.put(p, "lock/lockinfo.sh", f"{cfg}/sway/graphite/lockinfo.sh", 0o755)
         for f in ("shell.qml", "Controller.qml", "Greeter.qml", "Petals.qml", "Orbitron.ttf", "Orbitron-OFL.txt"):
             self.put(p, f"lock/quickshell/{f}", f"{cfg}/quickshell/dmon-lock/{f}")
-        for f in ("config", "clipboard-config", "power-config", "screen-share-config", "style.css"):
+        for f in ("config", "style.css"):
             self.put(p, f"wofi/{f}", f"{cfg}/wofi/{f}")
         self.put(p, "portal/wlr-sway.conf", f"{cfg}/xdg-desktop-portal-wlr/sway")
         self.put(p, "portal/share-picker.py", f"{cfg}/xdg-desktop-portal-wlr/dmon-share-picker.py", 0o755)

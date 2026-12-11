@@ -3,7 +3,7 @@
 build(colors, mode, dest) writes an Xcursor theme (dest/cursors/*, index.theme)
 without needing xcursorgen. Shapes are drawn with cairo at several sizes:
   body   = accent (glossy, lighter on top)      outline = dark
-  rim    = cyan                                  ticks   = magenta
+  rim    = theme foreground with a soft glow
 """
 from __future__ import annotations
 
@@ -99,8 +99,16 @@ def _glossy(c, p: Palette, y0, y1, path_fn):
     c.fill()
 
 
+def _edge_glow(c, p, path_fn, width):
+    for extra, alpha in ((14, 0.09), (9, 0.16), (5, 0.23), (2, 0.30)):
+        path_fn()
+        c.set_source_rgba(*_rgb(p.rim, alpha))
+        c.set_line_width(width + extra)
+        c.stroke()
+
+
 def _layers(c, p: Palette, path_fn, y0, y1, rim=True, width=9.0, grow=0.0):
-    """Soft shadow, light hairline, dark outline, glossy accent body.
+    """Soft shadow, subtle glow, light hairline, dark outline, glossy accent body.
 
     grow > 0 rounds every corner: the body is stroked as well as filled, so the
     polygon is the *inner* shape and grow/2 is the corner radius."""
@@ -115,6 +123,7 @@ def _layers(c, p: Palette, path_fn, y0, y1, rim=True, width=9.0, grow=0.0):
         c.set_line_width(dark + 5 + extra)
         c.stroke()
         c.restore()
+    _edge_glow(c, p, path_fn, dark + 5 if rim else dark)
     if rim:
         path_fn()
         c.set_source_rgba(*_rgb(p.rim, 0.95))
@@ -234,6 +243,7 @@ def draw_forbidden(c, p):
         c.new_path()
         c.move_to(34, 34)
         c.line_to(94, 94)
+    _edge_glow(c, p, ring, 24)
     for fn in (ring, slash):
         fn()
         c.set_source_rgba(*_rgb(p.line))
@@ -252,9 +262,14 @@ def draw_ring(c, p, cx, cy, r, w, frame, frames=WAIT_FRAMES, segs=10):
     spin = 2 * math.pi * frame / frames
     for i in range(segs):
         a0 = spin + i * step
-        for width, col in ((w + 8, p.line), (w, None)):
+
+        def segment():
             c.new_path()
             c.arc(cx, cy, r, a0, a0 + step * 0.52)
+
+        _edge_glow(c, p, segment, w + 8)
+        for width, col in ((w + 8, p.line), (w, None)):
+            segment()
             if col:
                 c.set_source_rgba(*_rgb(col))
             else:
@@ -268,7 +283,13 @@ def draw_help(c, p):
     draw_arrow(c, p, 0.82, 0, 0)
     c.save()
     c.translate(94, 94)
-    c.arc(0, 0, 21, 0, 2 * math.pi)
+
+    def badge():
+        c.new_path()
+        c.arc(0, 0, 21, 0, 2 * math.pi)
+
+    _edge_glow(c, p, badge, 0)
+    badge()
     c.set_source_rgba(*_rgb(p.line))
     c.fill()
     c.set_source_rgba(*_rgb(p.body))

@@ -48,7 +48,7 @@ def _read_str(path):
         return ""
 
 
-def _ipc_list(message_type):
+def _ipc_query(message_type):
     sock_path = os.environ.get("SWAYSOCK")
     if not sock_path:
         return []
@@ -61,10 +61,14 @@ def _ipc_list(message_type):
                 magic, length, kind = struct.unpack("<6sII", response.read(14))
                 if magic != b"i3-ipc" or kind != message_type:
                     return []
-                data = json.loads(response.read(length))
-                return data if isinstance(data, list) else []
+                return json.loads(response.read(length))
     except (OSError, ValueError, struct.error):
         return []
+
+
+def _ipc_list(message_type):
+    data = _ipc_query(message_type)
+    return data if isinstance(data, list) else []
 
 
 def active_output(name=None):
@@ -230,16 +234,49 @@ def _probe_memory():
         return "\U000F035B 40%"
 
 
+def _has_nvidia():
+    try:
+        devices = os.listdir("/sys/bus/pci/devices")
+    except OSError:
+        return False
+    for name in devices:
+        base = os.path.join("/sys/bus/pci/devices", name)
+        if _read_str(os.path.join(base, "vendor")) == "0x10de" and \
+                _read_str(os.path.join(base, "class")).startswith("0x03"):
+            return True
+    return False
+
+
 def _probe_gpu():
+    """Text of the GPU module, or "" when the computer has no NVIDIA GPU (module hidden)."""
+    if not _has_nvidia():
+        return ""
     cached = _read_str(os.path.join(RUN, "graphite-bar-gpu.txt"))
     if cached:
         return cached
     return "\U000F08AE n/a"
 
 
+def _battery_dir():
+    try:
+        names = sorted(n for n in os.listdir("/sys/class/power_supply") if n.startswith("BAT"))
+    except OSError:
+        return ""
+    return os.path.join("/sys/class/power_supply", names[0]) if names else ""
+
+
+def _module_w(text, inset):
+    """Width of a bar module; hidden (empty) modules take no space."""
+    return _text_width(text) + inset if text else 0.0
+
+
 def _probe_battery():
-    cap = _read_str("/sys/class/power_supply/BAT0/capacity") or "80"
-    st = _read_str("/sys/class/power_supply/BAT0/status")
+    """Text of the battery module, or "" on computers without a battery (module hidden)."""
+    bat = _battery_dir()
+    if not bat:
+        return ""
+    cap = _read_str(os.path.join(bat, "capacity")) or "80"
+    st = _read_str(os.path.join(bat, "status"))
     if st == "Charging":
         return f"\U000F140B \U000F0079 {cap}%"
     if st == "Not charging":
@@ -266,19 +303,18 @@ def _right_positions(screen_w, extent, button_key):
 
     if button_key == "gpu":
         sx = rx - group_edge
-        bat_w = _text_width(_probe_battery()) + control_inset
+        bat_w = _module_w(_probe_battery(), control_inset)
         ppd_w = 16.0 + control_inset
-        gpu_w = _text_width(_probe_gpu()) + control_inset
+        gpu_w = _module_w(_probe_gpu(), control_inset)
         out["gpu"] = sx - bat_w - ppd_w - gpu_w / 2.0
         return out
 
     sys_w = (
-        _text_width("\U000F0EE0 15%")
-        + _text_width(_probe_memory())
-        + _text_width(_probe_gpu())
-        + 16.0
-        + _text_width(_probe_battery())
-        + 5 * control_inset
+        _module_w("\U000F0EE0 15%", control_inset)
+        + _module_w(_probe_memory(), control_inset)
+        + _module_w(_probe_gpu(), control_inset)
+        + 16.0 + control_inset
+        + _module_w(_probe_battery(), control_inset)
         + 2 * group_edge
     )
     rx -= sys_w + group_gap + group_edge
@@ -319,6 +355,23 @@ def resolve_button_key(script_path=None, anchor_key=None):
 def button_center_x(button_key, screen_w=1920, *, extent=None):
     if not button_key:
         return None
+    if button_key == "calendar":
+        center = extent["x"] + extent["width"] / 2 if extent else screen_w / 2
+        # The clock occupies the right half of the center group. The width
+        # of the leading window label determines how far to offset it.
+        tree = _ipc_query(4)
+        pending = [tree] if isinstance(tree, dict) else []
+        title = ""
+        while pending:
+            node = pending.pop()
+            if node.get("focused") and node.get("type") in ("con", "floating_con"):
+                title = node.get("name") or ""
+                break
+            pending.extend(node.get("nodes", []) + node.get("floating_nodes", []))
+        if len(title) > 26:  # Same display limit as window-title.py.
+            title = title[:25] + "…"
+        label_width = _text_width(f"󰖯 {title}".rstrip()) + 26  # CSS padding, divider, and margin
+        return center + label_width / 2
     if button_key == "media" or button_key.startswith("ai-"):
         return _left_positions(extent).get(button_key)
     return _right_positions(screen_w, extent, button_key).get(button_key)

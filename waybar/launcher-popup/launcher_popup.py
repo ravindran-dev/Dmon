@@ -40,6 +40,11 @@ from hub_icons import SYMBOLS, symbol
 from hub_model import Item, normalized, search
 import popup_motion
 import popup_warm as warm
+try:
+    import dmon_account
+    import dmon_google
+except ImportError:
+    dmon_account = dmon_google = None
 
 PID = Path(warm.RUN) / "launcher-popup.pid"
 POPUP = str(CONFIG / "sway/waybar/scripts/popup.sh")
@@ -69,7 +74,7 @@ TOOLS = {
                  "command hub power lock settings"),
     "@studio": ("Dmon Studio", "applications-graphics-symbolic", "violet", [POPUP, "wallpaper"],
                 "wallpaper appearance background"),
-    "@clip": ("Dmon Clip", "dmon-clipboard", "blue", [str(SWAY / "clipboard-popup.sh")],
+    "@clip": ("Dmon Clip", "dmon-clipboard", "blue", [POPUP, "clipboard"],
               "clipboard history paste"),
     # The short wait lets the launcher leave the screen before the capture starts.
     "@capture": ("Dmon Capture", "dmon-camera", "blue",
@@ -283,7 +288,37 @@ class Launcher(Gtk.Window):
                           for path in find_files(Path.home())]
         pool = [item for key, item in self.items.items()
                 if not key.startswith("@home-") and key != "@more"]
-        self.fill(rank(pool, self.files, query))
+        self.fill(self.google_items(query) + rank(pool, self.files, query))
+
+    def google_items(self, query):
+        """Google add-ons in search: 'task: …' and 'event: …' quick add, contacts, Drive files."""
+        if dmon_account is None:
+            return []
+        account = dmon_account.cached()
+        if not account:
+            return []
+        found = []
+        lowered = query.lower()
+        for prefix, addon, verb in (("task:", "tasks", "Add task"), ("event:", "calendar_write", "Add event")):
+            if lowered.startswith(prefix) and dmon_google.granted(account, addon):
+                text = query[len(prefix):].strip()
+                if text:
+                    kind = "gtask" if prefix == "task:" else "gevent"
+                    found.append(Item(f"@{kind}:{text}", f"{verb}: {text}", "Google", "dmon-plus", "lime"))
+                return found
+        if len(query) < 2:
+            return found
+        if dmon_google.granted(account, "contacts"):
+            for person in dmon_google.search_contacts(query, 3):
+                detail = ", ".join(person["emails"][:1] + person["phones"][:1])
+                found.append(Item(f"@contact:{(person['emails'] or person['phones'] or [''])[0]}",
+                                  person["name"], detail, "dmon-person", "blue"))
+        if dmon_google.granted(account, "drive"):
+            words = lowered.split()
+            for item in [f for f in account.get("drive", []) if all(w in f["name"].lower() for w in words)][:3]:
+                found.append(Item(f"@drive:{item['link']}", item["name"],
+                                  f"Google Drive · {dmon_google.drive_kind(item['mime'])}", "dmon-drive", "blue"))
+        return found
 
     def image_for(self, item):
         if item.icon:
@@ -321,7 +356,8 @@ class Launcher(Gtk.Window):
             column.pack_start(name, False, False, 0)
             button = Gtk.Button(relief=Gtk.ReliefStyle.NONE, can_focus=False)
             button.get_style_context().add_class("tile")
-            button.set_tooltip_text(item.id[6:] if item.id.startswith("@file:") else item.title)
+            button.set_tooltip_text(item.id[6:] if item.id.startswith("@file:") else
+                                   f"{item.title}\n{item.description}" if item.description else item.title)
             button.add(column)
             button.connect("clicked", lambda _, chosen=item: self.run(chosen))
             self.grid.add(button)
@@ -380,9 +416,31 @@ class Launcher(Gtk.Window):
         if self.tiles:
             self.run(self.tiles[self.selected][0])
 
+    def run_google(self, item):
+        kind, _, value = item.id[1:].partition(":")
+        if kind == "gtask":
+            argv = [_dmon(), "account", "tasks", "add", value]
+        elif kind == "gevent":
+            argv = [_dmon(), "account", "event", "add", value]
+        elif kind == "drive":
+            announce_uri(value, item.title)
+            Gio.AppInfo.launch_default_for_uri(value, None)
+            self.destroy()
+            return
+        else:  # contact: copy the address
+            argv = ["sh", "-c", 'printf "%s" "$1" | wl-copy && notify-send -a Contacts -t 2000 "Copied" "$1"',
+                    "dmon", value]
+        if kind in ("gtask", "gevent"):
+            argv = ["sh", "-c", 'out=$("$@" 2>&1); notify-send -a "Google" -t 3000 "Google" "$out"', "dmon", *argv]
+        GLib.spawn_async(argv, flags=GLib.SpawnFlags.SEARCH_PATH)
+        self.destroy()
+
     def run(self, item):
         if item.id == "@more":
             self.show_all_apps()
+            return
+        if item.id.startswith(("@gtask:", "@gevent:", "@contact:", "@drive:")):
+            self.run_google(item)
             return
         try:
             if item.id.startswith("@file:"):
@@ -393,7 +451,6 @@ class Launcher(Gtk.Window):
                     "@settings": ("systemsettings", "preferences-system-symbolic"),
                     "@control": ("dmon-command-hub", "preferences-desktop-symbolic"),
                     "@studio": ("wallpaper", "applications-graphics-symbolic"),
-                    "@clip": ("wofi", "edit-paste-symbolic"),
                 }.get(item.id)
                 if tool_match:
                     announce_cmd(item.title, icon=tool_match[1], match=tool_match[0])
@@ -403,9 +460,14 @@ class Launcher(Gtk.Window):
                 announce(self.apps[item.id])
                 self.apps[item.id].launch([], self.get_display().get_app_launch_context())
         except GLib.Error as error:
-            GLib.spawn_async(["notify-send", "Dmon Launcher", f"{item.title}: {error.message}"],
+            GLib.spawn_async(["notify-send", "-a", "Dmon Launcher", "Dmon Launcher", f"{item.title}: {error.message}"],
                              flags=GLib.SpawnFlags.SEARCH_PATH)
         self.destroy()
+
+
+def _dmon():
+    import shutil
+    return shutil.which("dmon") or str(Path.home() / ".local/bin/dmon")
 
 
 def main():

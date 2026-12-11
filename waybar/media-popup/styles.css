@@ -1,104 +1,134 @@
 @import url("../popup.css");
-/* Dmon Media */
 
-.media-panel {
-  min-width: 370px;
-  padding: 10px;
+box.wifi-popup-panel.media-panel {
+  min-width: 360px;
+  padding: 17px 19px 15px;
+  background-image: linear-gradient(135deg, @elevated, @bg1 66%);
+  border: 1px solid alpha(@accent, 0.48);
+  border-radius: 20px;
+  box-shadow: 0 14px 30px alpha(@shadow, 0.48), inset 0 1px alpha(@overlay, 0.09);
 }
 
-box.media-island {
-  padding: 10px 12px;
-  border-radius: 14px;
-  background-color: @surface;
-  border: 1px solid @border;
+.media-expanded label {
+  font-family: "Inter", sans-serif;
 }
 
-label.media-dot { font-size: 8px; color: @fg3; }
-label.media-dot.is-playing { color: @success; }
-label.media-dot.is-paused { color: @warning; }
+.media-expanded label.media-dot { font-size: 8px; color: @fg3; }
+.media-expanded label.media-dot.is-playing { color: @success; }
+.media-expanded label.media-dot.is-paused { color: @warning; }
 
-label.media-kicker {
-  font-size: 10px;
-  font-weight: 700;
-  color: @fg2;
+.media-expanded label.media-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  color: @accent;
 }
-label.media-title {
-  font-size: 13px;
+
+.media-expanded label.media-title {
+  font-size: 20px;
   font-weight: 700;
   color: @fg;
 }
-label.media-artist {
-  font-size: 11px;
+
+.media-expanded label.media-artist {
+  font-size: 12px;
   color: @fg2;
 }
-label.media-time {
+
+.media-expanded label.media-time {
+  font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 10px;
-  color: @fg3;
+  color: @fg2;
 }
 
-button.media-ctrl-btn {
-  min-width: 28px;
-  min-height: 28px;
+.media-expanded .media-footer {
+  padding-top: 2px;
+}
+
+.dmon-media-popup .media-expanded button.media-ctrl-btn {
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
-  border-radius: 8px;
-  border: none;
+  border-radius: 999px;
+  border: 1px solid transparent;
   background-image: none;
   box-shadow: none;
   background-color: transparent;
-  transition: background-color 150ms ease, color 150ms ease;
-}
-button.media-ctrl-btn label {
-  font-size: 13px;
-  color: @fg2;
-}
-button.media-ctrl-btn:hover {
-  background-color: alpha(@overlay, 0.06);
-}
-button.media-ctrl-btn:hover label {
-  color: @fg;
-}
-button.media-ctrl-btn.media-play-btn {
-  background-color: alpha(@overlay, 0.10);
-  background-image: linear-gradient(@accent, @accent);
-  background-size: 12px 2px;
-  background-position: 50% 88%;
-  background-repeat: no-repeat;
-}
-button.media-ctrl-btn.media-play-btn label {
-  color: @fg;
-}
-button.media-ctrl-btn:disabled {
-  opacity: 0.35;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-scale.media-scale {
-  padding: 6px 0;
+.dmon-media-popup .media-expanded button.media-ctrl-btn label {
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 17px;
+  color: @fg2;
 }
-scale.media-scale,
+
+.dmon-media-popup .media-expanded button.media-ctrl-btn:hover {
+  background-color: alpha(@overlay, 0.09);
+  border-color: alpha(@border, 0.9);
+}
+
+.dmon-media-popup .media-expanded button.media-ctrl-btn:hover label { color: @fg; }
+
+.dmon-media-popup .media-expanded button.media-play-btn {
+  min-width: 48px;
+  min-height: 48px;
+  background-color: @accent;
+  box-shadow: 0 4px 12px alpha(@accent, 0.22);
+}
+
+.dmon-media-popup .media-expanded button.media-play-btn label {
+  font-size: 20px;
+  color: @on_accent;
+}
+
+.dmon-media-popup .media-expanded button.media-play-btn:hover {
+  background-color: @accent_hover;
+}
+
+.dmon-media-popup .media-expanded button.media-play-btn:hover label { color: @on_accent; }
+.dmon-media-popup .media-expanded button.media-play-btn:focus { outline-color: @on_accent; }
+.dmon-media-popup .media-expanded button.media-ctrl-btn:disabled { opacity: 0.36; }
+
+scale.media-scale { padding: 6px 0; }
+
 scale.media-scale trough,
 scale.media-scale highlight,
 scale.media-scale slider {
   border: none;
   background-image: none;
   box-shadow: none;
-  outline: none;
 }
+
 scale.media-scale trough {
   background-color: alpha(@overlay, 0.14);
   border-radius: 999px;
   min-height: 4px;
 }
+
 scale.media-scale highlight {
   background-color: @accent;
   border-radius: 999px;
   min-height: 4px;
 }
+
 scale.media-scale slider {
   background-color: @fg;
   border-radius: 999px;
-  min-width: 12px;
-  min-height: 12px;
+  min-width: 11px;
+  min-height: 11px;
   margin: -4px 0;
-  box-shadow: 0 1px 3px alpha(@shadow, 0.45);
 }
 
+popover.media-sources {
+  background-color: @surface;
+  border: 1px solid @border;
+  border-radius: 12px;
+}
+
+popover.media-sources button {
+  color: @fg;
+  border-radius: 7px;
+  padding: 6px 10px;
+}
+
+popover.media-sources button:hover { background-color: @elevated; }

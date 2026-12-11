@@ -341,8 +341,14 @@ def cmd_install(a) -> int:
             sums = root / "SHA256SUMS"
             if sums.is_file():
                 for line in sums.read_text().splitlines():
-                    digest, rel = line.split("  ", 1)
-                    if hashlib.sha256((root / rel).read_bytes()).hexdigest() != digest:
+                    digest, sep, rel = line.partition("  ")
+                    path = Path(rel)
+                    if (not sep or not re.fullmatch(r"[0-9a-f]{64}", digest) or path.is_absolute()
+                            or ".." in path.parts or not (root / path).is_file()):
+                        fail("invalid checksum entry in extension archive")
+                    with (root / path).open("rb") as stream:
+                        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+                    if actual != digest:
                         fail(f"checksum mismatch for {rel}; archive is corrupt or modified")
                 sums.unlink()
         m = mf.load(root)

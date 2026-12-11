@@ -1,5 +1,5 @@
 #!/bin/sh
-# Open/close a GRAPHITE bar popup FAST.
+# Open/close a Dmon popup FAST.
 #   popup.sh <wifi|bluetooth|volume|calendar|hotspot> [args]
 # Open already -> close it (toggle). Otherwise wake the warm (pre-imported)
 # popup through its FIFO - no Python/GTK start-up on the click path. If no warm
@@ -8,9 +8,13 @@ W="${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar"
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 name="$1"; shift
 case "$name" in
-  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu) script="$W/$name-popup/${name}_popup.py" ;;
-  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu [args]" >&2; exit 2 ;;
+  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard) script="$W/$name-popup/${name}_popup.py" ;;
+  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard [args]" >&2; exit 2 ;;
 esac
+
+if [ "$name" = gpu ] && ! grep -qs '^0x10de$' /sys/bus/pci/devices/*/vendor; then
+  exec notify-send -a "Dmon" -t 2500 "No NVIDIA GPU" "This computer uses its built-in graphics; there is nothing to control."
+fi
 
 pid="$(cat "$R/$name-popup.pid" 2>/dev/null)"
 if [ -n "$pid" ] && grep -qa "${name}_popup" "/proc/$pid/cmdline" 2>/dev/null; then

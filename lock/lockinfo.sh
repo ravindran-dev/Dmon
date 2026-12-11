@@ -1,5 +1,5 @@
 #!/bin/sh
-# Small, cheap readers for the GRAPHITE lock screen (hyprlock cmd labels).
+# Small, cheap readers for the Dmon lock screen (hyprlock cmd labels).
 # Each runs a few times a minute at most; only /sys and /proc are read.
 case "$1" in
 battery)

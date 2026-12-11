@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# GRAPHITE session / power menu for $mod+Shift+e and $mod+Shift+Escape.
-set -euo pipefail
-
-popup_match="wofi --conf.*power-config"
-if pgrep -u "$USER" -f "$popup_match" >/dev/null; then
-  pkill -u "$USER" -f "$popup_match"
-  exit 0
-fi
-
-choice="$(printf '%s\n' \
-  '󰌾  Lock' \
-  '󰍃  Logout' \
-  '󰤄  Suspend' \
-  '󰜉  Reboot' \
-  '󰐥  Shutdown' \
-  | wofi --conf "$HOME/.config/wofi/power-config" --style "$HOME/.config/wofi/style.css" || true)"
-
-case "$choice" in
-  *Lock*)     exec /home/ravi/.config/sway/lock.sh ;;
-  *Logout*)   exec swaymsg exit ;;
-  *Suspend*)  sync && exec systemctl suspend ;;
-  *Reboot*)   exec systemctl reboot ;;
-  *Shutdown*) exec systemctl poweroff ;;
-esac
+# Dmon power menu for Super+Shift+E and Super+Shift+Escape: opens the Dmon power
+# popup (lock, sleep, log out, restart, shut down); a second press closes it.
+exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" power

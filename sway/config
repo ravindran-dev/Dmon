@@ -1,5 +1,5 @@
 # Dmon Desktop - Sway configuration (Dmon Shell window management).
-# Dmon is a desktop experience powered by Sway; this file is plain sway config.
+# Dmon Desktop compositor config (SwayFX); plain sway syntax.
 # Colours come from the active Dmon theme (`dmon theme set <id>`).
 
 ### MOD KEY
@@ -7,7 +7,6 @@ set $mod Mod4
 
 ### APPS
 set $term kitty
-set $menu wofi --show drun
 
 ### WORKSPACE NAMES
 set $ws1 "1"
@@ -65,11 +64,14 @@ exec_always sh -c 'pkill -x waybar 2>/dev/null && for _ in 1 2 3 4 5 6 7 8 9 10;
 exec sh -c 'pkill -x swaync; sleep 0.3; if [ -x "$HOME/.local/libexec/dmon/mako" ]; then exec "$HOME/.local/libexec/dmon/mako"; fi; exec mako'
 bindsym $mod+n exec $HOME/.config/sway/waybar/scripts/popup.sh notifications
 bindsym $mod+Shift+n exec makoctl dismiss --all
-# nm-applet removed: waybar's network module + network-popup.sh + right-click
+# nm-applet removed: waybar's network module + Dmon Wi-Fi popup + right-click
 # nm-connection-editor cover it, and no VPN profiles exist. Saved ~48 MB RSS.
 # Restore with: exec nm-applet
 exec wl-paste --type text --watch cliphist store
 exec wl-paste --type image --watch cliphist store
+# Google add-ons: meeting reminders, Do Not Disturb in meetings, new-mail notices,
+# background sync (single instance; idles when no account is connected)
+exec_always sh -c 'd="$(command -v dmon || echo "$HOME/.local/bin/dmon")"; exec "$d" account watch'
 exec_always sh -c 'pkill -u "$(id -u)" -f "^swayidle -w .*before-sleep" || true; exec "$HOME/.config/sway/idle.sh"'
 exec_always /home/ravi/.config/sway/power-mode.sh --watch
 # A reload re-applies swayfx.conf (blur/shadows on): put power-saver back.
@@ -107,7 +109,7 @@ exec_always python3 /home/ravi/.config/sway/waybar/scripts/openwhispr-ctl.py wat
 # popup without ~0.3 s of Python/GTK start-up (scripts/popup.sh; one lock each).
 # AI usage popup (Claude/Codex limits) pre-started for an instant open
 exec_always $HOME/.local/bin/ai-usage-popup --serve
-exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power hub launcher gpu; do python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done'
+exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power hub launcher gpu clipboard; do [ "$p" = gpu ] && ! grep -qs "^0x10de$" /sys/bus/pci/devices/*/vendor && continue; python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done'
 
 ### TERMINAL
 bindsym $mod+Return exec /home/ravi/.config/sway/launch.sh Terminal utilities-terminal kitty $term
@@ -209,7 +211,7 @@ bindsym $mod+h exec sh -c '/home/ravi/.config/sway/show_keybindings.sh'
 ### CLIPBOARD HISTORY
 # cliphist itself already runs via the wl-paste --watch line in AUTOSTART -
 # this just browses it. Centered (keyboard-triggered, no button to align to).
-bindsym $mod+v exec sh -c '/home/ravi/.config/sway/clipboard-popup.sh'
+bindsym $mod+v exec $HOME/.config/sway/waybar/scripts/popup.sh clipboard
 
 ### FASTFETCH POPUP TERMINAL
 bindsym $mod+t exec /home/ravi/.config/sway/launch.sh Fastfetch utilities-terminal kitty kitty --title fastfetch-popup -o font_size=11.5 -o window_padding_width=12 -e sh -c 'fastfetch; exec zsh'
