@@ -57,13 +57,13 @@ def helper_ready():
 
 def helper(*args):
     if not helper_ready():
-        raise RuntimeError("Hotspot helper not installed (run: sudo ~/swayfx/install-root.sh)")
+        raise RuntimeError("Hotspot helper not installed (run: sudo ~/dmon/install-root.sh)")
     return run("pkexec", HELPER, *args)
 
 
 def start_ap(psk, *args):
     if not helper_ready():
-        raise RuntimeError("Hotspot helper not installed (run: sudo ~/swayfx/install-root.sh)")
+        raise RuntimeError("Hotspot helper not installed (run: sudo ~/dmon/install-root.sh)")
     # long timeout: the user may be typing their password
     return run("pkexec", AP_HELPER, "ap-start", *args, input=psk + "\n", timeout=120)
 

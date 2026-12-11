@@ -322,7 +322,7 @@ menuitem:disabled {
   color: @fg3;
 }
 
-/* ---- AI usage (Claude / Codex / Antigravity logos; ~/swayfx/ai-usage) -
+/* ---- AI usage (Claude / Codex / Antigravity logos; ~/dmon/ai-usage) -
  * Neutral graphite capsule with three individual logo buttons. */
 #ai-usage {
   padding: 0 3px;

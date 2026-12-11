@@ -1,6 +1,6 @@
 # Implementation inventory (repository audit)
 
-Audit of the existing Dmon Desktop repository (`~/swayfx`, origin
+Audit of the existing Dmon Desktop repository (`~/dmon`, formerly `~/swayfx`; origin
 `github.com/ravindran-dev/Dmon`) made before building Dmon Linux, and how each
 part is packaged. Date: 2026-12-11.
 
