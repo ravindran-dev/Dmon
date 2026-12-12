@@ -1,0 +1,58 @@
+# Dmon Genesis | @profile@
+title-text: ""
+desktop-image: "background.jpg"
+desktop-image-scale-method: "crop"
+desktop-color: "#090B0E"
+terminal-font: "Inter Medium Regular @font_small@"
+terminal-box: "panel_*.png"
+
++ image { left = 50%-@logo_half@ top = 9% width = @logo_w@ height = @logo_h@ file = "brand.png" }
++ image { left = 50%-@tag_half@ top = 9%+@tag_top@ width = @tag_w@ height = @tag_h@ file = "tagline.png" }
+
++ boot_menu {
+    left = @left@%
+    top = @top@%
+    width = @width@%
+    height = @height@%
+    item_font = "Inter Medium Regular @font_menu@"
+    item_color = "#E3E8EC"
+    selected_item_color = "#F4F6F8"
+    icon_width = @icon@
+    icon_height = @icon@
+    item_height = @row@
+    item_padding = @padding@
+    item_icon_space = @icon_space@
+    item_spacing = @spacing@
+    menu_pixmap_style = "@menu_box@"
+    item_pixmap_style = "row_*.png"
+    selected_item_pixmap_style = "selected_*.png"
+    scrollbar = true
+    scrollbar_width = @scrollbar@
+    scrollbar_frame = "scroll_*.png"
+    scrollbar_thumb = "thumb_*.png"
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 39%
+    top = 76%
+    width = 22%
+    height = @bar@
+    bar_style = "track_*.png"
+    highlight_style = "fill_*.png"
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 20%
+    top = 79%
+    width = 60%
+    height = @text_bar@
+    font = "Inter Medium Regular @font_small@"
+    text_color = "#DFE6E6"
+    text = "Booting in %d s"
+    bar_style = "clear_*.png"
+    highlight_style = "clear_*.png"
+}
+
++ image { left = 50%-@foot_half@ top = 88% width = @foot_w@ height = @foot_h@ file = "footer.png" }
