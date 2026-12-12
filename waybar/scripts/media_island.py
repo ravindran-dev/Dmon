@@ -230,25 +230,26 @@ class _WaveArt(Gtk.DrawingArea):
 class DynamicIslandPlayer(Gtk.Box):
     """Dynamic Island-style media player card for notifications & media popups."""
 
-    def __init__(self, compact=True, on_focus=None, on_visibility=None):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6 if compact else 12)
+    def __init__(self, docked=False, on_focus=None, on_visibility=None):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.on_focus = on_focus
         self._state = None
         self._seeking = False
         self._observed = 0.0
         self._preferred = None
         self._sources = ()
-        self._compact = compact
+        self._docked = docked
         self.get_style_context().add_class("media-island")
-        if not compact:
-            self.get_style_context().add_class("media-expanded")
+        self.get_style_context().add_class("media-expanded")
+        if docked:
+            self.get_style_context().add_class("media-card")
 
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10 if compact else 14)
-        self._art = _WaveArt(44 if compact else 88)
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        self._art = _WaveArt(88)
         self._art.set_valign(Gtk.Align.CENTER)
         top.pack_start(self._art, False, False, 0)
 
-        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2 if compact else 4)
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         info.set_valign(Gtk.Align.CENTER)
 
         kicker = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
@@ -263,13 +264,13 @@ class DynamicIslandPlayer(Gtk.Box):
         self._title_lbl = Gtk.Label(label="Nothing playing")
         self._title_lbl.set_xalign(0.0)
         self._title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        self._title_lbl.set_max_width_chars(20 if compact else 26)
+        self._title_lbl.set_max_width_chars(12 if docked else 26)
         self._title_lbl.get_style_context().add_class("media-title")
 
         self._artist_lbl = Gtk.Label(label="Play audio or video in any app.")
         self._artist_lbl.set_xalign(0.0)
         self._artist_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        self._artist_lbl.set_max_width_chars(22 if compact else 28)
+        self._artist_lbl.set_max_width_chars(14 if docked else 28)
         self._artist_lbl.get_style_context().add_class("media-artist")
 
         self._kicker = kicker
@@ -280,7 +281,7 @@ class DynamicIslandPlayer(Gtk.Box):
         info.pack_start(self._artist_lbl, False, False, 0)
         top.pack_start(info, True, True, 0)
 
-        ctrls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4 if compact else 10)
+        ctrls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         ctrls.set_valign(Gtk.Align.CENTER)
         self._prev_btn = self._btn("󰒮", "Previous song", lambda: self._nav("previous"), "media-ctrl-btn")
         self._play_btn = self._btn("󰐊", "Play / Pause", lambda: self._act("play-pause"), "media-ctrl-btn", "media-play-btn")
@@ -288,13 +289,9 @@ class DynamicIslandPlayer(Gtk.Box):
         self._focus_btn = self._btn("󰖯", "Focus player window", self._focus, "media-ctrl-btn")
         for b in (self._prev_btn, self._play_btn, self._next_btn):
             ctrls.pack_start(b, False, False, 0)
-        if compact:
-            ctrls.pack_start(self._focus_btn, False, False, 0)
-            top.pack_end(ctrls, False, False, 0)
         self.pack_start(top, False, False, 0)
 
-        self._prog_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if compact else Gtk.Orientation.VERTICAL,
-                                 spacing=6 if compact else 0)
+        self._prog_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self._pos_lbl = Gtk.Label(label="0:00")
         self._pos_lbl.get_style_context().add_class("media-time")
 
@@ -310,16 +307,11 @@ class DynamicIslandPlayer(Gtk.Box):
 
         self._len_lbl = Gtk.Label(label="0:00")
         self._len_lbl.get_style_context().add_class("media-time")
-        if compact:
-            self._prog_box.pack_start(self._pos_lbl, False, False, 0)
-            self._prog_box.pack_start(self._scale, True, True, 0)
-            self._prog_box.pack_start(self._len_lbl, False, False, 0)
-        else:
-            times = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-            times.pack_start(self._pos_lbl, False, False, 0)
-            times.pack_end(self._len_lbl, False, False, 0)
-            self._prog_box.pack_start(self._scale, False, False, 0)
-            self._prog_box.pack_start(times, False, False, 0)
+        times = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        times.pack_start(self._pos_lbl, False, False, 0)
+        times.pack_end(self._len_lbl, False, False, 0)
+        self._prog_box.pack_start(self._scale, False, False, 0)
+        self._prog_box.pack_start(times, False, False, 0)
         self._prog_box.set_no_show_all(True)
         for child in self._prog_box.get_children():
             child.show_all()
@@ -329,38 +321,37 @@ class DynamicIslandPlayer(Gtk.Box):
         self._volume = None
         self._volume_handler = 0
         self._volume_pending = 0
-        if not compact:
-            footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            footer.get_style_context().add_class("media-footer")
-            footer.set_center_widget(ctrls)
-            extras = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-            self._volume = Gtk.VolumeButton()
-            self._volume.set_tooltip_text("Player volume")
-            self._volume.get_accessible().set_name("Player volume")
-            self._volume.get_style_context().add_class("media-ctrl-btn")
-            self._volume.set_no_show_all(True)
-            self._volume_handler = self._volume.connect("value-changed", self._change_volume)
-            extras.pack_start(self._volume, False, False, 0)
-            extras.pack_start(self._focus_btn, False, False, 0)
-            footer.pack_end(extras, False, False, 0)
-            self._source = Gtk.MenuButton()
-            self._source.set_image(Gtk.Image.new_from_icon_name("media-playlist-consecutive-symbolic",
-                                                                Gtk.IconSize.BUTTON))
-            self._source.get_image().show()
-            self._source.set_tooltip_text("Choose playback source")
-            self._source.get_accessible().set_name("Choose playback source")
-            self._source.get_style_context().add_class("media-ctrl-btn")
-            self._source.set_no_show_all(True)
-            footer.pack_start(self._source, False, False, 0)
-            self.pack_start(footer, False, False, 0)
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        footer.get_style_context().add_class("media-footer")
+        footer.set_center_widget(ctrls)
+        extras = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self._volume = Gtk.VolumeButton()
+        self._volume.set_tooltip_text("Player volume")
+        self._volume.get_accessible().set_name("Player volume")
+        self._volume.get_style_context().add_class("media-ctrl-btn")
+        self._volume.set_no_show_all(True)
+        self._volume_handler = self._volume.connect("value-changed", self._change_volume)
+        extras.pack_start(self._volume, False, False, 0)
+        extras.pack_start(self._focus_btn, False, False, 0)
+        footer.pack_end(extras, False, False, 0)
+        self._source = Gtk.MenuButton()
+        self._source.set_image(Gtk.Image.new_from_icon_name("media-playlist-consecutive-symbolic",
+                                                            Gtk.IconSize.BUTTON))
+        self._source.get_image().show()
+        self._source.set_tooltip_text("Choose playback source")
+        self._source.get_accessible().set_name("Choose playback source")
+        self._source.get_style_context().add_class("media-ctrl-btn")
+        self._source.set_no_show_all(True)
+        footer.pack_start(self._source, False, False, 0)
+        self.pack_start(footer, False, False, 0)
 
         self._on_visibility = on_visibility
         self._querying = False
         self._gone = False
         self.connect("destroy", lambda *_: setattr(self, "_gone", True))
-        # compact (notification centre): collapse entirely while idle, so the
+        # docked (notification centre): collapse entirely while idle, so the
         # parent's show_all() must not force it visible
-        if compact:
+        if docked:
             self.set_no_show_all(True)
             for c in self.get_children():
                 c.show_all()
@@ -537,7 +528,7 @@ class DynamicIslandPlayer(Gtk.Box):
                 with self._volume.handler_block(self._volume_handler):
                     self._volume.set_value(volume)
         dctx = self._dot.get_style_context()
-        if self._compact:
+        if self._docked:
             self.set_visible(bool(st))
             if self._on_visibility:
                 self._on_visibility(bool(st))
@@ -565,7 +556,7 @@ class DynamicIslandPlayer(Gtk.Box):
         self._player_lbl.set_text(f"{st['player']}  ·  {st['status']}")
         self._title_lbl.set_text(st["title"])
         self._title_lbl.set_tooltip_text(st["title"])
-        byline = " · ".join(filter(None, (st["artist"], st["album"] if not self._compact else "")))
+        byline = " · ".join(filter(None, (st["artist"], st["album"])))
         self._artist_lbl.set_text(byline)
         self._artist_lbl.set_tooltip_text(byline)
         self._play_btn.set_label("󰏤" if playing else "󰐊")

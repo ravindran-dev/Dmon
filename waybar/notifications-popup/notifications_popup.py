@@ -428,7 +428,7 @@ def main():
 
             # ---- Dynamic Island Media Controls -------------------------------
             self._media_island = DynamicIslandPlayer(
-                compact=True, on_focus=self.close_popup,
+                docked=True, on_focus=self.close_popup,
                 on_visibility=lambda v: getattr(self, "_island_sep", None) and self._island_sep.set_visible(v))
             self._media_island.set_margin_start(12)
             self._media_island.set_margin_end(12)

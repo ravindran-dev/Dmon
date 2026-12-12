@@ -280,11 +280,12 @@ impl Art {
     }
 }
 
-/// The player card: full in its own popup, compact in the notification centre.
+/// The player card, the same in its own popup and docked in the notification
+/// centre, where it has its own frame and disappears while nothing plays.
 pub struct Island {
     handle: Handle,
     pub widget: gtk::Box,
-    compact: bool,
+    docked: bool,
     on_visibility: Box<dyn Fn(bool)>,
     timers: RefCell<Vec<glib::SourceId>>,
     state: RefCell<Option<Player>>,
@@ -446,7 +447,7 @@ impl Island {
     }
 
     fn update_sources(self: &Rc<Self>, sources: &[String]) {
-        if self.compact || *self.sources.borrow() == sources {
+        if *self.sources.borrow() == sources {
             return;
         }
         self.sources.replace(sources.to_vec());
@@ -500,7 +501,7 @@ impl Island {
             self.volume.set_value(volume);
             self.volume.unblock_signal(handler);
         }
-        if self.compact {
+        if self.docked {
             self.widget.set_visible(state.is_some());
             (self.on_visibility)(state.is_some());
         }
@@ -525,7 +526,7 @@ impl Island {
         self.player.set_text(&format!("{}  ·  {}", s.name, s.status));
         self.title.set_text(&s.title);
         self.title.set_tooltip_text(Some(&s.title));
-        let byline = [s.artist.as_str(), if self.compact { "" } else { &s.album }].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
+        let byline = [s.artist.as_str(), s.album.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         self.artist.set_text(&byline);
         self.artist.set_tooltip_text(Some(&byline));
         self.play.set_label(if playing { "\u{F03E4}" } else { "\u{F040A}" });
@@ -562,19 +563,16 @@ fn line(text: &str, class: &str, width: i32) -> gtk::Label {
 }
 
 impl Island {
-    pub fn new(handle: Handle, compact: bool, on_visibility: impl Fn(bool) + 'static) -> Rc<Self> {
+    pub fn new(handle: Handle, docked: bool, on_visibility: impl Fn(bool) + 'static) -> Rc<Self> {
         use gtk::Orientation::{Horizontal, Vertical};
-        let pick = |small: i32, full: i32| if compact { small } else { full };
-        let island = boxed(Vertical, pick(6, 12), &["media-island"]);
-        if !compact {
-            island.style_context().add_class("media-expanded");
-        }
-        let top = boxed(Horizontal, pick(10, 14), &[]);
-        let art = Art::new(pick(44, 88));
+        let island = boxed(Vertical, 12, &["media-island", "media-expanded"]);
+        ui::set_class(&island, "media-card", docked);
+        let top = boxed(Horizontal, 14, &[]);
+        let art = Art::new(88);
         art.area.set_valign(gtk::Align::Center);
         top.pack_start(&art.area, false, false, 0);
 
-        let info = boxed(Vertical, pick(2, 4), &[]);
+        let info = boxed(Vertical, 4, &[]);
         info.set_valign(gtk::Align::Center);
         let kicker = boxed(Horizontal, 5, &[]);
         let dot = label("●", &["media-dot"], 0.5);
@@ -583,14 +581,14 @@ impl Island {
         kicker.pack_start(&player, true, true, 0);
         kicker.show_all();
         kicker.set_no_show_all(true);
-        let title = line("Nothing playing", "media-title", pick(20, 26));
-        let artist = line("Play audio or video in any app.", "media-artist", pick(22, 28));
+        let title = line("Nothing playing", "media-title", if docked { 12 } else { 26 });
+        let artist = line("Play audio or video in any app.", "media-artist", if docked { 14 } else { 28 });
         info.pack_start(&kicker, false, false, 0);
         info.pack_start(&title, false, false, 0);
         info.pack_start(&artist, false, false, 0);
         top.pack_start(&info, true, true, 0);
 
-        let controls = boxed(Horizontal, pick(4, 10), &[]);
+        let controls = boxed(Horizontal, 10, &[]);
         controls.set_valign(gtk::Align::Center);
         let previous = control("\u{F04AE}", "Previous song", &["media-ctrl-btn"]);
         let play = control("\u{F040A}", "Play / Pause", &["media-ctrl-btn", "media-play-btn"]);
@@ -599,13 +597,9 @@ impl Island {
         for button in [&previous, &play, &next] {
             controls.pack_start(button, false, false, 0);
         }
-        if compact {
-            controls.pack_start(&focus, false, false, 0);
-            top.pack_end(&controls, false, false, 0);
-        }
         island.pack_start(&top, false, false, 0);
 
-        let progress = boxed(if compact { Horizontal } else { Vertical }, pick(6, 0), &[]);
+        let progress = boxed(Vertical, 0, &[]);
         let (elapsed, total) = (label("0:00", &["media-time"], 0.5), label("0:00", &["media-time"], 0.5));
         let scale = gtk::Scale::with_range(Horizontal, 0.0, 100.0, 1.0);
         scale.set_draw_value(false);
@@ -615,42 +609,35 @@ impl Island {
         }
         scale.set_valign(gtk::Align::Center);
         scale.style_context().add_class("media-scale");
-        if compact {
-            progress.pack_start(&elapsed, false, false, 0);
-            progress.pack_start(&scale, true, true, 0);
-            progress.pack_start(&total, false, false, 0);
-        } else {
-            let times = boxed(Horizontal, 0, &[]);
-            times.pack_start(&elapsed, false, false, 0);
-            times.pack_end(&total, false, false, 0);
-            progress.pack_start(&scale, false, false, 0);
-            progress.pack_start(&times, false, false, 0);
-        }
+        let times = boxed(Horizontal, 0, &[]);
+        times.pack_start(&elapsed, false, false, 0);
+        times.pack_end(&total, false, false, 0);
+        progress.pack_start(&scale, false, false, 0);
+        progress.pack_start(&times, false, false, 0);
         progress.set_no_show_all(true);
         progress.children().iter().for_each(|c| c.show_all());
         island.pack_start(&progress, false, false, 0);
 
         let volume = gtk::VolumeButton::new();
         let source = gtk::MenuButton::new();
-        if !compact {
-            let footer = boxed(Horizontal, 6, &["media-footer"]);
-            footer.set_center_widget(Some(&controls));
-            let extras = boxed(Horizontal, 2, &[]);
-            name_widget(&volume, "Player volume");
-            volume.style_context().add_class("media-ctrl-btn");
-            volume.set_no_show_all(true);
-            extras.pack_start(&volume, false, false, 0);
-            extras.pack_start(&focus, false, false, 0);
-            footer.pack_end(&extras, false, false, 0);
-            let glyph = gtk::Image::from_icon_name(Some("media-playlist-consecutive-symbolic"), gtk::IconSize::Button);
-            source.set_image(Some(&glyph));
-            glyph.show();
-            name_widget(&source, "Choose playback source");
-            source.style_context().add_class("media-ctrl-btn");
-            source.set_no_show_all(true);
-            footer.pack_start(&source, false, false, 0);
-            island.pack_start(&footer, false, false, 0);
-        } else {
+        let footer = boxed(Horizontal, 6, &["media-footer"]);
+        footer.set_center_widget(Some(&controls));
+        let extras = boxed(Horizontal, 2, &[]);
+        name_widget(&volume, "Player volume");
+        volume.style_context().add_class("media-ctrl-btn");
+        volume.set_no_show_all(true);
+        extras.pack_start(&volume, false, false, 0);
+        extras.pack_start(&focus, false, false, 0);
+        footer.pack_end(&extras, false, false, 0);
+        let glyph = gtk::Image::from_icon_name(Some("media-playlist-consecutive-symbolic"), gtk::IconSize::Button);
+        source.set_image(Some(&glyph));
+        glyph.show();
+        name_widget(&source, "Choose playback source");
+        source.style_context().add_class("media-ctrl-btn");
+        source.set_no_show_all(true);
+        footer.pack_start(&source, false, false, 0);
+        island.pack_start(&footer, false, false, 0);
+        if docked {
             // hidden while idle: the parent's show_all must not force it visible
             island.set_no_show_all(true);
             island.children().iter().for_each(|c| c.show_all());
@@ -659,7 +646,7 @@ impl Island {
         let view = Rc::new(Island {
             handle,
             widget: island,
-            compact,
+            docked,
             on_visibility: Box::new(on_visibility),
             timers: RefCell::default(),
             state: RefCell::default(),

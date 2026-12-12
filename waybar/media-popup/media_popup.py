@@ -70,7 +70,7 @@ def main():
             self._root.set_valign(Gtk.Align.START)
             self.add(self._root)
 
-            self._island = DynamicIslandPlayer(compact=False, on_focus=self.close_popup)
+            self._island = DynamicIslandPlayer(on_focus=self.close_popup)
             self._root.pack_start(self._island, False, False, 0)
 
             self._anim_id = GLib.timeout_add(120, self._island.tick)

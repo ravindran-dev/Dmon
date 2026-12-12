@@ -3,6 +3,13 @@
 box.wifi-popup-panel.media-panel {
   min-width: 360px;
   padding: 17px 19px 15px;
+}
+
+/* The same card docked in the notification centre. */
+box.media-island.media-card { padding: 14px 16px 12px; }
+
+box.wifi-popup-panel.media-panel,
+box.media-island.media-card {
   background-image: linear-gradient(135deg, @elevated, @bg1 66%);
   border: 1px solid alpha(@accent, 0.48);
   border-radius: 20px;
@@ -44,7 +51,7 @@ box.wifi-popup-panel.media-panel {
   padding-top: 2px;
 }
 
-.dmon-media-popup .media-expanded button.media-ctrl-btn {
+.wifi-popup .media-expanded button.media-ctrl-btn {
   min-width: 36px;
   min-height: 36px;
   padding: 0;
@@ -56,38 +63,38 @@ box.wifi-popup-panel.media-panel {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-.dmon-media-popup .media-expanded button.media-ctrl-btn label {
+.wifi-popup .media-expanded button.media-ctrl-btn label {
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 17px;
   color: @fg2;
 }
 
-.dmon-media-popup .media-expanded button.media-ctrl-btn:hover {
+.wifi-popup .media-expanded button.media-ctrl-btn:hover {
   background-color: alpha(@overlay, 0.09);
   border-color: alpha(@border, 0.9);
 }
 
-.dmon-media-popup .media-expanded button.media-ctrl-btn:hover label { color: @fg; }
+.wifi-popup .media-expanded button.media-ctrl-btn:hover label { color: @fg; }
 
-.dmon-media-popup .media-expanded button.media-play-btn {
+.wifi-popup .media-expanded button.media-play-btn {
   min-width: 48px;
   min-height: 48px;
   background-color: @accent;
   box-shadow: 0 4px 12px alpha(@accent, 0.22);
 }
 
-.dmon-media-popup .media-expanded button.media-play-btn label {
+.wifi-popup .media-expanded button.media-play-btn label {
   font-size: 20px;
   color: @on_accent;
 }
 
-.dmon-media-popup .media-expanded button.media-play-btn:hover {
+.wifi-popup .media-expanded button.media-play-btn:hover {
   background-color: @accent_hover;
 }
 
-.dmon-media-popup .media-expanded button.media-play-btn:hover label { color: @on_accent; }
-.dmon-media-popup .media-expanded button.media-play-btn:focus { outline-color: @on_accent; }
-.dmon-media-popup .media-expanded button.media-ctrl-btn:disabled { opacity: 0.36; }
+.wifi-popup .media-expanded button.media-play-btn:hover label { color: @on_accent; }
+.wifi-popup .media-expanded button.media-play-btn:focus { outline-color: @on_accent; }
+.wifi-popup .media-expanded button.media-ctrl-btn:disabled { opacity: 0.36; }
 
 scale.media-scale { padding: 6px 0; }
 
