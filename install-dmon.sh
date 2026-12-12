@@ -168,7 +168,8 @@ put "$REPO/waybar/network-popup.css"         "$W/network-popup.css"
 put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup; do
+POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup)
+for d in "${POPUPS[@]}"; do
   put "$REPO/waybar/$d/styles.css" "$W/$d/styles.css"
 done
 say "bar, popups, media visualizer"
@@ -226,11 +227,10 @@ if ! grep -q '^include dmon.conf' "$CFG/kitty/kitty.conf"; then
   printf '\n# Dmon (keep last so it overrides earlier colours)\ninclude dmon.conf\n' >> "$CFG/kitty/kitty.conf"
 fi
 rm -f "$CFG/kitty/graphite.conf"
+mkdir -p "$CFG/btop"
 [[ -f $CFG/btop/btop.conf ]] || printf 'color_theme = "dmon"\ntheme_background = true\n' > "$CFG/btop/btop.conf"
 sed -i 's|^color_theme = .*|color_theme = "dmon"|; s|^theme_background = .*|theme_background = true|' "$CFG/btop/btop.conf"
 say "kitty includes dmon.conf; btop color_theme = dmon"
-
-# ---------------------------------------------------------------- wallpaper picker (awww)
 
 # ---------------------------------------------------------------- file manager
 # Thunar in neutral dark GTK wherever it is launched from (xdg "open folder")
@@ -374,12 +374,16 @@ head_ "Dmon theme"
 # ---------------------------------------------------------------- warm popups
 # Stop what an earlier version left running: the sway reload below and the
 # lines here start the new programs. Only this user's Dmon processes match.
-for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/[^ ]*\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr))" || true); do
+old_sway='autotiling|device-monitor|exam-focus-log|file-progress|keybindings-list|launch-toast|open-watch|power-mode|power-osd|screenshot-toast|sni-watcher|volume-osd-gtk|wifi-smart-switch|workspace-renumber'
+old_bar='gpu-status|hub-button|media_island|media-visualizer|openwhispr-ctl|window-title|animations|bar_anchor|popup_motion|popup_warm|[a-z]*_popup'
+for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr))" || true); do
   case "$(cat "/proc/$p/comm" 2>/dev/null)" in python3|dmon*) kill "$p" 2>/dev/null || true ;; esac
 done
-# The Python programs they replace.
-find "$CFG/sway" -maxdepth 1 -type f -name '*.py' -delete
-find "$W/scripts" "$W"/*-popup -maxdepth 1 \( -name '*.py' -o -name __pycache__ \) -exec rm -rf {} + 2>/dev/null || true
+# The Python programs they replace; scripts of your own stay.
+find "$CFG/sway" -maxdepth 1 -type f -regextype posix-extended -regex ".*/($old_sway)\.py" -delete
+find "$W/scripts" -maxdepth 1 -type f -regextype posix-extended -regex ".*/($old_bar)\.py" -delete
+for d in "${POPUPS[@]}"; do rm -rf "$W/$d/"*.py "$W/$d/__pycache__"; done
+rm -rf "$W/scripts/__pycache__"
 rm -f "$CFG/sway/wallpaper/wallpaper.py" "$CFG/sway/"{power-mode,volume-osd-daemon,workspace-renumber-daemon}.sh
 if [[ -n ${SWAYSOCK:-} ]]; then
   # not started by a reload
