@@ -85,6 +85,8 @@ exec_always /home/ravi/.config/sway/session-cleanup.sh
 exec_always python3 /home/ravi/.config/sway/wifi-smart-switch.py
 exec_always python3 /home/ravi/.config/sway/device-monitor.py
 exec_always python3 "${XDG_CONFIG_HOME:-$HOME/.config}/sway/file-progress.py"
+# loading toast while a file is opening
+exec_always python3 "${XDG_CONFIG_HOME:-$HOME/.config}/sway/open-watch.py"
 # Volume OSD bar. NOT wob: wob has no rounded-corner support at all, and
 # swayfx can't round a layer-shell surface's own content either (only its
 # shadow - see volume-osd-gtk.py's docstring for the full story) - this is

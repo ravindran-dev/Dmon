@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 WALL_DIR = Path.home() / "Pictures/wallpapers"
+SYSTEM_DIR = Path("/usr/share/backgrounds/dmon")    # shipped by dmon-wallpapers
 CACHE = Path.home() / ".cache/graphite-wallpapers"
 THUMBS = CACHE / "thumbs"
 MONO = CACHE / "mono"
@@ -39,11 +40,13 @@ TRANSITION = ["--transition-fps", "60", "--transition-type", "any",
 
 def wallpapers():
     out = []
-    for p in sorted(WALL_DIR.rglob("*"), key=lambda p: (len(p.relative_to(WALL_DIR).parts), str(p).lower())):
-        if p.is_file() and p.suffix.lower() in EXTS:
-            rel = p.relative_to(WALL_DIR)
-            group = " / ".join(rel.parts[:-1])
-            out.append({"path": str(p), "name": " ".join(p.stem.replace("_", " ").replace("-", " ").split()), "group": group})
+    for root, pattern, system in ((WALL_DIR, "*", ""), (SYSTEM_DIR, "*-1920x1080.png", "Dmon")):
+        for p in sorted(root.rglob(pattern), key=lambda p: (len(p.relative_to(root).parts), str(p).lower())):
+            if p.is_file() and p.suffix.lower() in EXTS:
+                group = system or " / ".join(p.relative_to(root).parts[:-1])
+                stem = p.stem.removesuffix("-1920x1080") if system else p.stem
+                out.append({"path": str(p), "name": " ".join(stem.replace("_", " ").replace("-", " ").split()),
+                            "group": group})
     return out
 
 
@@ -177,6 +180,8 @@ def main(argv):
             if default.exists():
                 _ensure_daemon()
                 subprocess.run(["awww", "img", str(default), "--transition-type", "none"], capture_output=True)
+            elif (SYSTEM_DIR / "dmon-void-1920x1080.png").exists():    # installed Dmon Linux
+                apply(str(SYSTEM_DIR / "dmon-void-1920x1080.png"), False, transition=False)
     elif cmd == "retheme":
         st = state()
         if st.get("mono") and st.get("path") and os.path.exists(st["path"]):
