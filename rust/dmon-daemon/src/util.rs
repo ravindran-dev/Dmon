@@ -174,7 +174,9 @@ pub fn http_get(host: &str, port: u16, path: &str, timeout: Duration, limit: usi
     let mut stream = addrs.iter().find_map(|a| TcpStream::connect_timeout(a, timeout).ok())?;
     stream.set_read_timeout(Some(timeout)).ok()?;
     stream.set_write_timeout(Some(timeout)).ok()?;
-    write!(stream, "GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: dmon\r\nConnection: close\r\n\r\n").ok()?;
+    // one write: a server may answer, and close, as soon as it has read the first part
+    let request = format!("GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: dmon\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).ok()?;
     let deadline = Instant::now() + timeout;
     let mut data = Vec::new();
     let mut chunk = [0u8; 4096];

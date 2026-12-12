@@ -17,7 +17,7 @@ pkgdesc="Dmon Linux - own your space"
 arch=('x86_64')
 url="https://github.com/ravindran-dev/Dmon"
 license=('MIT')
-makedepends=('python' 'librsvg' 'python-cairo' 'rust' 'pkgconf' 'sqlite' 'gtk3' 'gtk-layer-shell')
+makedepends=('python' 'librsvg' 'python-cairo' 'rust' 'pkgconf' 'sqlite' 'gtk3' 'gtk-layer-shell' 'libsecret')
 source=("dmon-${pkgver}.tar.gz"
         "dmon.gpg" "dmon-trusted" "dmon-revoked"
         "repo-url")
@@ -27,6 +27,7 @@ prepare() {
   cargo fetch --locked --manifest-path "$srcdir/dmon-${pkgver}/core/gaming-engine/Cargo.toml"
   cargo fetch --locked --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-daemon/Cargo.toml"
   cargo fetch --locked --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-popups/Cargo.toml"
+  cargo fetch --locked --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-cli/Cargo.toml"
 }
 
 build() {
@@ -38,18 +39,22 @@ build() {
     --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-daemon/Cargo.toml"
   CARGO_TARGET_DIR="$srcdir/popups-target" cargo build --release --frozen \
     --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-popups/Cargo.toml"
+  CARGO_TARGET_DIR="$srcdir/cli-target" cargo build --release --frozen \
+    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-cli/Cargo.toml"
   python3 -I "$srcdir/dmon-${pkgver}/linux/build/stage.py" "$srcdir/dmon-${pkgver}" "$srcdir/stage" \
     --keyring "$srcdir" --gaming-engine "$srcdir/gaming-target/release/dmon-gaming-engine" \
+    --cli "$srcdir/cli-target/release/dmon" \
     --daemon "$srcdir/daemon-target/release/dmon-daemon" \
     --popups "$srcdir/popups-target/release/dmon-popups" ${url:+--repo-url "$url"}
 }
 
 check() {
   cd "$srcdir/dmon-${pkgver}"
-  python3 -I -m py_compile cli/dmon linux/core/dmon-core linux/session/dmon-seed
+  python3 -I -m py_compile linux/core/dmon-core linux/session/dmon-seed
   CARGO_TARGET_DIR="$srcdir/gaming-target" cargo test --frozen --manifest-path core/gaming-engine/Cargo.toml
   CARGO_TARGET_DIR="$srcdir/daemon-target" cargo test --frozen --manifest-path rust/dmon-daemon/Cargo.toml
   CARGO_TARGET_DIR="$srcdir/popups-target" cargo test --frozen --manifest-path rust/dmon-popups/Cargo.toml
+  CARGO_TARGET_DIR="$srcdir/cli-target" cargo test --frozen --manifest-path rust/dmon-cli/Cargo.toml
   test -s "$srcdir/stage/dmon-shell/usr/share/dmon/desktop/MANIFEST.json"
   ! grep -rq '/home/ravi' "$srcdir/stage/dmon-shell/usr/share/dmon/desktop/config"
 }
@@ -58,7 +63,8 @@ _ship() { cp -a "$srcdir/stage/$1/." "$pkgdir/"; }
 
 package_dmon-core() {
   pkgdesc="Dmon Core: dmon CLI, design tokens, themes, brand assets and the Dmon Core IPC service"
-  depends=('python' 'python-cairo' 'python-gobject' 'librsvg' 'hicolor-icon-theme' 'libnotify' 'sqlite')
+  depends=('python' 'python-cairo' 'python-gobject' 'librsvg' 'hicolor-icon-theme' 'libnotify' 'sqlite'
+           'cairo' 'gdk-pixbuf2' 'libsecret' 'curl')
   optdepends=('fastfetch: dmon fetch'
               'plymouth: dmon boot (Dmon Awakening on an existing Arch system)'
               'dmon-sdk: dmon sdk')

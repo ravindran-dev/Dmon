@@ -32,7 +32,7 @@ white) · AMOLED (true black) · Aurora (night blue, aurora green) · Carbon
 (neutral graphite, lime) · Ember (warm, orange) · Mono (monochrome; the former
 GRAPHITE look).
 
-Contrast (WCAG 2.1, checked by `tests/test_dmon.py`): `fg` and `fg2` ≥ 4.5:1 on
+Contrast (WCAG 2.1, checked by `rust/dmon-cli/tests/design.rs`): `fg` and `fg2` ≥ 4.5:1 on
 `bg1` in every theme; `on_accent` on `accent` ≥ 4.5:1; accent as a UI colour
 ≥ 3:1. Known exception: the brand-specified Void muted text `#747E8A` is
 4.48:1 on `bg1` (4.5:1 on `bg0`). Use `fg3` for secondary metadata only.

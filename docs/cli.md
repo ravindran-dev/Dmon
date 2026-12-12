@@ -7,8 +7,8 @@
 |---|---|
 | `dmon init` | write `~/.config/dmon/config.toml` if missing, render the active theme |
 | `dmon status [--json]` | version, theme, motion, compositor + version, session, host OS, running components, boot splash state |
-| `dmon doctor [--json]` | checks commands, fonts, rendered theme, sway include, GTK links, `sway --validate`, theme library, Plymouth; prints the fix for each |
-| `dmon reload [--json]` | re-render the theme, validate + reload sway, reload waybar (SIGUSR2), mako, kitty (SIGUSR1); restart warm popup servers |
+| `dmon doctor [--json]` | checks commands, fonts, rendered theme, sway include, GTK links, `sway --validate`, the desktop programs, Plymouth; prints the fix for each |
+| `dmon reload [--json]` | re-render the theme, validate + reload sway, reload waybar (SIGUSR2), mako, kitty (SIGUSR1) |
 | `dmon theme [list\|current\|preview [id]\|set <id>] [--dry-run] [--no-reload] [--json]` | themes |
 | `dmon motion [full\|reduced\|off]` | motion intensity (swayfx animations) |
 | `dmon config [show\|path\|get <k>\|set <k> <v>\|reset] [--yes] [--json]` | validated config edits; reset keeps a `.bak` |

@@ -1,7 +1,7 @@
 //! The Google account cache `dmon account sync` writes, and its settings.
 //! Nothing here touches the network or the keyring.
 use crate::util;
-use gtk::glib::{self, DateTime};
+use glib::{self, DateTime};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::path::PathBuf;

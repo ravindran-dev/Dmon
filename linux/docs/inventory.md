@@ -11,11 +11,11 @@ part is packaged. Date: 2026-12-11.
 | Desktop config (SwayFX) | `sway/config`, `sway/swayfx.conf`, ~35 helper scripts | Deployed into `~/.config/sway` by `install-dmon.sh` |
 | Dmon Panel | `waybar/` (config, CSS, 13 GTK popups incl. Hub, launcher, wifi, bluetooth, volume, media) | Deployed to `~/.config/sway/waybar` |
 | Dmon Hub | `waybar/hub-popup/` (Super / Super+Space) | Same |
-| Dmon Pulse (launch loader) | `dmon-popups launch-toast`, `core/lib/dmon_launch.py` | Same |
+| Dmon Pulse (launch loader) | `dmon-popups launch-toast` | Same |
 | Dmon Lock | `lock/` (hyprlock + Quickshell animated lock) | Same |
 | Design tokens / themes | `branding/themes/*.json` (8), `branding/templates/*` | Copied to `~/.local/share/dmon` |
-| Dmon CLI | `cli/dmon` (theme, status, doctor, reload, backup, restore, boot, wallpaper, ...) | `~/.local/bin/dmon` |
-| Core libraries | `core/lib/*.py` | `~/.local/share/dmon/lib` |
+| Dmon CLI | `rust/dmon-cli` (theme, status, doctor, reload, backup, restore, boot, wallpaper, ...) | `~/.local/bin/dmon` |
+| Gaming Hub and theme library | `core/lib/*.py` | `~/.local/share/dmon/lib` |
 | Dmon Genesis (GRUB) | `boot/grub/genesis/` (builder, validator, built `theme/` and `theme-spotlight/`) | Manual `sudo install.sh` |
 | Dmon Awakening (Plymouth) | `boot/plymouth/` (built `dmon/`) | `dmon boot install` (sudo) |
 | Dmon Gate (SDDM) | `session/sddm/dmon-gate`, `session/sddm/dmon-lofi` | Manual `sudo install.sh` |

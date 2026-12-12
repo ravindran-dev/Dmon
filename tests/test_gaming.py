@@ -221,10 +221,11 @@ class GamingTests(unittest.TestCase):
             self.assertEqual(metrics.memory(), (600, 1000))
             self.assertIsNone(metrics.cpu_temp())
 
+    @unittest.skipUnless((ROOT / "rust/dmon-cli/target/release/dmon").is_file(), "build rust/dmon-cli first")
     def test_cli_passes_exact_arguments_and_preserves_exit_status(self):
         argument = "two words; $(not a shell command)"
         result = subprocess.run(
-            [str(ROOT / "cli/dmon"), "gaming", "run", "--", sys.executable, "-c",
+            [str(ROOT / "rust/dmon-cli/target/release/dmon"), "gaming", "run", "--", sys.executable, "-c",
              "import sys; print(sys.argv[1]); sys.exit(7)", argument],
             cwd=ROOT, text=True, capture_output=True,
         )

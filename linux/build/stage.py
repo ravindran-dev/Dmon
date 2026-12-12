@@ -93,7 +93,6 @@ class Stager:
     # ------------------------------------------------------------- packages
     def core(self) -> None:
         p = "dmon-core"
-        self.put(p, "cli/dmon", "/usr/bin/dmon", 0o755)
         self.tree(p, "branding/themes", "/usr/share/dmon/branding/themes")
         self.tree(p, "branding/templates", "/usr/share/dmon/branding/templates")
         self.tree(p, "branding/profiles", "/usr/share/dmon/branding/profiles")
@@ -336,6 +335,7 @@ def main(argv=None) -> int:
     ap.add_argument("--keyring", type=Path, help="directory with dmon.gpg, dmon-trusted, dmon-revoked")
     ap.add_argument("--repo-url", help="Server line for dmon-mirrorlist (https:// or file:///)")
     ap.add_argument("--gaming-engine", type=Path, help="prebuilt Rust Gaming Hub engine")
+    ap.add_argument("--cli", type=Path, help="prebuilt Rust dmon command")
     ap.add_argument("--daemon", type=Path, help="prebuilt Rust dmon-daemon")
     ap.add_argument("--popups", type=Path, help="prebuilt Rust popup host")
     ap.add_argument("--only", action="append", choices=ALL + ("keyring", "mirrorlist"))
@@ -353,6 +353,8 @@ def main(argv=None) -> int:
             getattr(st, name)()
     if a.gaming_engine is not None and (not a.only or "core" in a.only):
         st.put("dmon-core", a.gaming_engine.resolve(), "/usr/lib/dmon/dmon-gaming-engine", 0o755)
+    if a.cli is not None and (not a.only or "core" in a.only):
+        st.put("dmon-core", a.cli.resolve(), "/usr/bin/dmon", 0o755)
     if a.daemon is not None and (not a.only or "shell" in a.only):
         st.put("dmon-shell", a.daemon.resolve(), "/usr/lib/dmon/dmon-daemon", 0o755)
     if a.popups is not None and (not a.only or "shell" in a.only):

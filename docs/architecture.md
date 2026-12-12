@@ -4,14 +4,15 @@
 branding/      logo.py (geometry), themes/*.json (tokens), templates/ (per-component)
 assets/brand/  generated logo system        scripts/build-brand.py
 boot/          Dmon Awakening Plymouth theme + distro-aware installer
-cli/           dmon (python, stdlib only) + completions
-core/lib/      dmon_theme.py (tokens for Python components)
+cli/           shell completions for the dmon command
+core/          Dmon Gaming Hub (core/lib, core/gaming-engine); dmon_theme.py (tokens for Python apps)
 sway/          Dmon Shell: sway config, swayfx.conf, helper scripts
-rust/          dmon-daemon (background services, bar modules, AI usage monitor)
+rust/          dmon-cli (the dmon command, Google account, cursor theme, Firefox helper)
+               dmon-daemon (background services, bar modules, AI usage monitor)
                dmon-popups (bar popups, toasts and on-screen displays, GTK3 + layer-shell)
 waybar/        Dmon Panel config and the popups' stylesheets
 lock/          Dmon Lock (hyprlock)        wofi/  Dmon Launch
-tests/         unittest suite (temp XDG dirs, never touches the live session)
+tests/         Python tests; each Rust crate has its own (temp homes, never the live session)
 ```
 
 Theme flow: `themes/<id>.json` → `dmon theme set` → templates rendered into

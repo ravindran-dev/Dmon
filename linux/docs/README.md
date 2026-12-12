@@ -9,7 +9,7 @@ independent project and not an official Arch Linux product.
 | Dmon Linux | Bootable, installable distribution (ISO) | `linux/iso`, `linux/build/build-iso.sh` |
 | Dmon Desktop | The desktop as pacman packages, also for existing Arch systems | `linux/packages/dmon` |
 | Dmon Installer | Guided installer, terminal frontend | `linux/installer` |
-| Dmon Core | Desktop services and IPC (`dmon-core`, `dmon` CLI) | `linux/core`, `cli/dmon` |
+| Dmon Core | Desktop services and IPC (`dmon-core`, `dmon` CLI) | `linux/core`, `rust/dmon-cli` |
 | Dmon SDK | Extension toolkit (`dmon sdk`) | `linux/sdk`, `docs/sdk/` |
 | Dmon Repository | Signed pacman repository | `linux/build/repo.sh` |
 | Dmon Build | Package, repository, ISO and VM-test tooling | `Makefile`, `linux/build` |

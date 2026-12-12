@@ -1,0 +1,815 @@
+//! Themes: loading them, rendering every app's colours, and applying them live.
+use crate::conf::{self, data, theme_out};
+use crate::out::{self, dmon_run, fail, have, info, line, ok, paint, quoted, run, swatch, warn, write_changed};
+use crate::{apptheme, cursor, gamingicon, util};
+use regex::{Captures, Regex};
+use serde_json::{Map, Value, json};
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub struct Theme {
+    pub id: String,
+    pub name: String,
+    pub mode: String,
+    pub colors: Vec<(String, String)>,
+    raw: Value,
+}
+
+impl Theme {
+    pub fn color(&self, name: &str) -> &str {
+        self.find(name).unwrap_or("#FF00FF")
+    }
+
+    pub fn find(&self, name: &str) -> Option<&str> {
+        self.colors.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+
+    pub fn light(&self) -> bool {
+        self.mode == "light"
+    }
+
+    fn glass(&self) -> Value {
+        self.raw.get("glass").cloned().unwrap_or(json!(0.8))
+    }
+
+    fn description(&self) -> &str {
+        self.raw["description"].as_str().unwrap_or("")
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    Regex::new(r"^[a-z][a-z0-9-]{1,31}$").expect("static regex").is_match(id)
+}
+
+fn user_themes() -> PathBuf {
+    conf::conf_dir().join("themes")
+}
+
+/// File names without their extension, sorted.
+fn stems(dir: &Path, extension: &str) -> Vec<String> {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
+    let mut found: Vec<String> = files
+        .filter(|p| p.extension().is_some_and(|e| e == extension))
+        .filter_map(|p| Some(p.file_stem()?.to_str()?.to_string()))
+        .collect();
+    found.sort();
+    found
+}
+
+pub fn ids() -> Vec<String> {
+    let mut ids = stems(&data().join("branding/themes"), "json");
+    ids.extend(stems(&user_themes(), "json").into_iter().filter(|id| valid_id(id)));
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+pub fn load(id: &str) -> Theme {
+    if !valid_id(id) {
+        fail(format!("invalid theme id {}", quoted(id)), 2);
+    }
+    let name = format!("{id}.json");
+    let Some(path) = [data().join("branding/themes"), user_themes()].iter().map(|d| d.join(&name)).find(|p| p.exists())
+    else {
+        fail(format!("unknown theme {}; available: {}", quoted(id), ids().join(", ")), 2)
+    };
+    read(&path).unwrap_or_else(|why| fail(format!("{}: {why}", path.display()), 1))
+}
+
+fn read(path: &Path) -> Result<Theme, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let raw: Value = serde_json::from_str(&text).map_err(|e| format!("invalid JSON ({e})"))?;
+    let field = |name: &str| raw[name].as_str().map(String::from).ok_or(format!("{name:?} is missing"));
+    let hex = Regex::new("^#[0-9A-F]{6}$").expect("static regex");
+    let mut colors = Vec::new();
+    for (key, value) in raw["colors"].as_object().ok_or("\"colors\" is missing")? {
+        let value = value.as_str().unwrap_or("").to_uppercase();
+        if !hex.is_match(&value) {
+            return Err(format!("{key} is not a #RRGGBB colour"));
+        }
+        colors.push((key.clone(), value));
+    }
+    let theme = Theme { id: field("id")?, name: field("name")?, mode: field("mode")?, colors, raw };
+    match REQUIRED.iter().find(|name| theme.find(name).is_none()) {
+        Some(name) => Err(format!("the colour {name} is missing")),
+        None => Ok(theme),
+    }
+}
+
+/// Colours the code below draws with; the templates report any other by name.
+const REQUIRED: [&str; 16] = [
+    "bg0", "bg1", "surface", "elevated", "border", "faint", "fg", "fg2", "fg3", "accent", "success", "warning",
+    "error", "info", "magenta", "cyan",
+];
+
+pub fn rgb(hex: &str) -> (u8, u8, u8) {
+    let hex = hex.trim_start_matches('#');
+    let part = |i: usize| hex.get(i..i + 2).and_then(|p| u8::from_str_radix(p, 16).ok()).unwrap_or(0);
+    (part(0), part(2), part(4))
+}
+
+pub fn mix(a: &str, b: &str, t: f64) -> String {
+    let (a, b) = (rgb(a), rgb(b));
+    let part = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * t).round_ties_even() as u8;
+    format!("#{:02X}{:02X}{:02X}", part(a.0, b.0), part(a.1, b.1), part(a.2, b.2))
+}
+
+pub fn ansi(t: &Theme) -> Vec<String> {
+    let c = |name: &str| t.color(name).to_string();
+    let hues: Vec<String> = ["error", "success", "warning", "info", "magenta", "cyan"].map(c).into();
+    let bright = hues.iter().map(|h| mix(h, t.color("fg"), 0.25));
+    // "black" and "bright black" must stay readable on a white page
+    let (black, white, bright_black) =
+        if t.light() { ("fg", "fg2", "fg3") } else { ("elevated", "fg2", "faint") };
+    let mut all = vec![c(black)];
+    all.extend(hues.iter().cloned());
+    all.extend([c(white), c(bright_black)]);
+    all.extend(bright);
+    all.push(c("fg"));
+    all
+}
+
+/// Fill `{{name}}`, `{{name|bare}}`, `{{name|bare,AA}}` and `{{name|rgb}}`.
+pub fn render(text: &str, t: &Theme, extra: &[(&str, String)]) -> Result<String, String> {
+    let pattern = Regex::new(r"\{\{(\w+)(?:\|(\w+)(?:,([0-9A-Fa-f]+))?)?\}\}").expect("static regex");
+    let ansi = ansi(t);
+    let mut missing = None;
+    let done = pattern.replace_all(text, |m: &Captures| {
+        let name = &m[1];
+        let numbered = name.strip_prefix("ansi").and_then(|n| ansi.get(n.parse::<usize>().ok()?)).map(String::as_str);
+        if let Some(color) = numbered.or_else(|| t.find(name)) {
+            return match m.get(2).map(|f| f.as_str()) {
+                Some("bare") => format!("{}{}", color.trim_start_matches('#'), m.get(3).map_or("", |a| a.as_str())),
+                Some("rgb") => {
+                    let (r, g, b) = rgb(color);
+                    format!("{r}, {g}, {b}")
+                }
+                _ => color.to_string(),
+            };
+        }
+        match extra.iter().find(|(key, _)| *key == name) {
+            Some((_, value)) => value.clone(),
+            None => {
+                missing.get_or_insert(format!("template variable {} is unknown", quoted(name)));
+                String::new()
+            }
+        }
+    });
+    missing.map_or(Ok(done.into_owned()), Err)
+}
+
+/// (template, output, the command that must exist)
+fn targets() -> Vec<(&'static str, PathBuf, &'static str)> {
+    let cfg = util::config_home();
+    let sway = cfg.join("sway");
+    let out = theme_out();
+    vec![
+        ("gtk-colors.css", out.join("colors.css"), ""),
+        ("sway-theme.conf", sway.join("dmon-theme.conf"), "sway"),
+        ("swayfx-theme.conf", sway.join("dmon-theme-fx.conf"), "sway"),
+        ("polkit-quick.conf", out.join("polkit-quick.conf"), ""),
+        ("polkit-kdeglobals", out.join("polkit-kde/kdeglobals"), ""),
+        ("mako.conf", cfg.join("mako/config"), "mako"),
+        ("kitty-theme.conf", cfg.join("kitty/dmon-theme.conf"), "kitty"),
+        ("foot-theme.ini", cfg.join("foot/dmon-theme.ini"), "foot"),
+        ("btop.theme", cfg.join("btop/themes/dmon.theme"), "btop"),
+        ("hyprlock-colors.conf", sway.join("graphite/dmon-colors.conf"), "hyprlock"),
+        ("swaylock.conf", cfg.join("swaylock/config"), "swaylock"),
+        ("fastfetch.jsonc", cfg.join("fastfetch/dmon.jsonc"), "fastfetch"),
+    ]
+}
+
+pub fn is_swayfx() -> bool {
+    have("sway") && run(&["sway", "--version"]).out.to_lowercase().contains("swayfx")
+}
+
+fn extras(t: &Theme) -> Vec<(&'static str, String)> {
+    let light = t.light();
+    let pick = |on_light: &str, on_dark: &str| if light { on_light.to_string() } else { on_dark.to_string() };
+    let accent = t.color("accent");
+    let void = t.id == "void";
+    vec![
+        ("theme_name", t.name.clone()),
+        ("theme_id", t.id.clone()),
+        ("glass", t.glass().to_string()),
+        ("home", util::home().display().to_string()),
+        ("data", data().display().to_string()),
+        ("version", conf::VERSION.into()),
+        ("lockscreen", util::config_home().join("sway/graphite/lockscreen.png").display().to_string()),
+        ("qt_theme", pick("Light", "Dark")),
+        ("qt_icon_theme", pick("breeze", "breeze-dark")),
+        // Light terminals stay see-through but a bit less, so dark wallpaper areas do
+        // not grey them out. The contrast floor rescues programs that draw pale text.
+        ("wave_opacity", if t.id == "clay" { "0.92" } else { "0.14" }.into()),
+        ("term_opacity", pick("0.88", "0.90")),
+        ("foot_alpha", pick("0.90", "0.92")),
+        ("term_contrast", pick("4.5 ratio", "0")),
+        ("browser_opacity", pick("0.93", "0.82")),
+        // Light themes frame the focused window in black with a soft dark glow; dark
+        // themes use the accent, as black would vanish there.
+        ("win_border", pick("#000000", accent)),
+        ("win_glow", pick("00000080", &format!("{}40", accent.trim_start_matches('#')))),
+        ("hub_bg", if void { "#13171C".into() } else { mix(t.color("bg1"), t.color("surface"), 0.35) }),
+        ("hub_border", if void { "#303740".into() } else { mix(t.color("border"), t.color("faint"), 0.18) }),
+    ]
+}
+
+fn template(name: &str) -> Result<String, String> {
+    let path = data().join("branding/templates").join(name);
+    std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn put(path: &Path, text: &str) -> Result<(), String> {
+    write_changed(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Write every app's colours for a theme. Returns the files.
+pub fn render_all(id: &str, dry: bool) -> Vec<PathBuf> {
+    let t = load(id);
+    render_files(&t, dry).unwrap_or_else(|why| fail(why, 1))
+}
+
+fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
+    let extra = extras(t);
+    let out = theme_out();
+    let mut written = Vec::new();
+    for (name, path, needs) in targets() {
+        if !needs.is_empty() && !have(needs) {
+            continue;
+        }
+        if name == "swayfx-theme.conf" && !is_swayfx() {
+            if !dry {
+                let _ = std::fs::remove_file(&path);
+            }
+            continue;
+        }
+        let text = render(&template(name)?, t, &extra).map_err(|why| format!("{name}: {why}"))?;
+        if dry {
+            info(format!("would write {}", path.display()));
+        } else {
+            put(&path, &text)?;
+        }
+        written.push(path);
+    }
+    let marks = [out.join("panel-mark.svg"), out.join("panel-mark-active.svg")];
+    if dry {
+        for path in marks.iter().chain([&out.join("tokens.json")]) {
+            info(format!("would write {}", path.display()));
+        }
+        written.extend(marks);
+        return Ok(written);
+    }
+    panel_marks(t, &marks)?;
+    codex_icon(t)?;
+    gaming_icon(t);
+    // the cursor is cosmetic: never fail a theme switch on it
+    if let Err(why) = cursor::build(t, &util::data_home().join("icons").join(CURSOR_THEME), CURSOR_THEME) {
+        info(format!("cursor theme not rebuilt: {why}"));
+    }
+    firefox_styles(t, &extra)?;
+    written.extend(marks);
+    let colors: Map<String, Value> = t.colors.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+    let tokens = json!({
+        "id": t.id, "name": t.name, "mode": t.mode, "glass": t.glass(), "colors": colors,
+        "ansi": ansi(t), "wallpaper": t.raw["wallpaper"],
+    });
+    apptheme::render(&util::config_home(), t).map_err(|e| e.to_string())?;
+    put(&out.join("tokens.json"), &format!("{}\n", out::pretty(&tokens)))?;
+    link_gtk_colors().map_err(|e| format!("GTK colours: {e}"))?;
+    Ok(written)
+}
+
+/// The Codex logo is one flat colour: draw it in the theme's text colour.
+fn codex_icon(t: &Theme) -> Result<(), String> {
+    let Ok(master) = std::fs::read_to_string(util::data_home().join("ai-usage/icons/codex.svg")) else { return Ok(()) };
+    let fill = Regex::new(r##"fill="#[0-9A-Fa-f]{6}""##).expect("static regex");
+    let svg = fill.replace_all(&master, format!("fill=\"{}\"", t.color("fg")));
+    put(&theme_out().join("codex.svg"), &svg)
+}
+
+fn panel_marks(t: &Theme, [mark, active]: &[PathBuf; 2]) -> Result<(), String> {
+    let path = data().join("assets/brand/svg/dmon-mark-small.svg");
+    let master = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let painted = |fg: &str, accent: &str| {
+        master
+            .replace("fill=\"#F4F6F8\"", &format!("fill=\"{}\"", t.color(fg)))
+            .replace("fill=\"#B8F53D\"", &format!("fill=\"{}\"", t.color(accent)))
+    };
+    put(mark, &painted("fg", "accent"))?;
+    put(active, &painted("on_accent", "on_accent"))
+}
+
+fn gaming_icon(t: &Theme) {
+    let source = data().join("assets/gaming/gamepad-master.png");
+    if !source.is_file() {
+        return;
+    }
+    let icons = util::data_home().join("icons/hicolor");
+    match gamingicon::render(&source, &icons.join("256x256/apps/dmon-gaming.png"), rgb(t.color("accent"))) {
+        Ok(true) if have("gtk-update-icon-cache") => {
+            run(&["gtk-update-icon-cache", "-fqt", &icons.to_string_lossy()]);
+        }
+        Ok(_) => {}
+        Err(why) => info(format!("Gaming Hub icon not rebuilt: {why}")),
+    }
+}
+
+const CURSOR_THEME: &str = "Dmon";
+const CURSOR_SIZE: &str = "24";
+const GNOME: &str = "org.gnome.desktop.interface";
+
+/// Replace the value of `key=` lines in a GTK settings.ini.
+fn ini_value(text: &str, key: &str, value: impl Fn(&str) -> String) -> String {
+    let pattern = Regex::new(&format!("(?m)^({key}=)(.*)$")).expect("static regex");
+    pattern.replace_all(text, |m: &Captures| format!("{}{}", &m[1], value(&m[2]))).into_owned()
+}
+
+fn gtk_settings() -> Vec<(PathBuf, String)> {
+    ["gtk-3.0", "gtk-4.0"]
+        .iter()
+        .map(|version| util::config_home().join(version).join("settings.ini"))
+        .filter_map(|path| Some((path.clone(), std::fs::read_to_string(path).ok()?)))
+        .collect()
+}
+
+fn update(path: &Path, text: &str) {
+    if let Err(e) = write_changed(path, text) {
+        warn(format!("{}: {e}", path.display()));
+    }
+}
+
+/// Make sway and GTK use the (re)drawn cursor now; running apps keep the old
+/// pointer until they restart.
+fn apply_cursor() -> &'static str {
+    if !util::data_home().join("icons").join(CURSOR_THEME).join("cursors/left_ptr").exists() {
+        return "not built";
+    }
+    if sway_running() {
+        // sway keeps the loaded images while the theme name is unchanged, so
+        // switch away first to make it re-read the freshly drawn files
+        for name in ["Adwaita", CURSOR_THEME] {
+            run(&["swaymsg", "seat", "*", "xcursor_theme", name, CURSOR_SIZE]);
+        }
+    }
+    for (path, text) in gtk_settings() {
+        update(&path, &ini_value(&text, "gtk-cursor-theme-name", |_| CURSOR_THEME.into()));
+    }
+    if have("gsettings") {
+        run(&["gsettings", "set", GNOME, "cursor-theme", CURSOR_THEME]);
+        run(&["gsettings", "set", GNOME, "cursor-size", CURSOR_SIZE]);
+    }
+    "reloaded"
+}
+
+fn firefox_profiles() -> Vec<PathBuf> {
+    let roots = [util::home().join(".mozilla/firefox"), util::config_home().join("mozilla/firefox")];
+    let folders = roots.iter().filter_map(|r| std::fs::read_dir(r).ok()).flatten().flatten().map(|e| e.path());
+    folders.filter(|p| p.join("prefs.js").exists()).collect()
+}
+
+/// Dmon styling for Firefox itself (toolbar, tabs, URL bar, menus, about: pages
+/// and the built-in new tab) in every profile.
+fn firefox_styles(t: &Theme, extra: &[(&str, String)]) -> Result<(), String> {
+    let profiles = firefox_profiles();
+    if profiles.is_empty() {
+        return Ok(());
+    }
+    for name in ["userChrome.css", "userContent.css"] {
+        let source = format!("firefox-{name}");
+        let css = render(&template(&source)?, t, extra).map_err(|why| format!("{source}: {why}"))?;
+        for profile in &profiles {
+            put(&profile.join("chrome").join(name), &css)?;
+        }
+    }
+    Ok(())
+}
+
+/// Every directory holding a stylesheet that imports dmon-colors.css.
+pub fn gtk_style_dirs() -> Vec<PathBuf> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|e| e == "css")
+                && std::fs::read(&path).is_ok_and(|css| String::from_utf8_lossy(&css).contains("dmon-colors.css"))
+            {
+                found.push(dir.to_path_buf());
+            }
+        }
+    }
+    let mut dirs = Vec::new();
+    let cfg = util::config_home();
+    for base in [cfg.join("sway/waybar"), cfg.join("wofi"), util::data_home().join("ai-usage")] {
+        walk(&base, &mut dirs);
+    }
+    dirs.sort();
+    dirs.dedup();
+    dirs
+}
+
+fn link_gtk_colors() -> std::io::Result<()> {
+    let colors = theme_out().join("colors.css");
+    for dir in gtk_style_dirs() {
+        let link = dir.join("dmon-colors.css");
+        if std::fs::read_link(&link).is_ok_and(|to| to == colors) {
+            continue;
+        }
+        if link.symlink_metadata().is_ok() {
+            std::fs::remove_file(&link)?;
+        }
+        symlink(&colors, &link)?;
+    }
+    Ok(())
+}
+
+// ---- the running session -------------------------------------------------
+
+pub fn sway_running() -> bool {
+    util::env_path("SWAYSOCK").is_some() && run(&["swaymsg", "-t", "get_version"]).ok
+}
+
+pub fn sway_config_errors() -> Vec<String> {
+    let file = util::config_home().join("sway/config");
+    let checked = run(&["sway", "--validate", "-c", &file.to_string_lossy()]);
+    format!("{}{}", checked.out, checked.err).lines().filter(|l| l.contains("ERROR")).map(String::from).collect()
+}
+
+/// Reload everything that shows the theme. (component, result) in order.
+pub fn reload_components(quiet: bool) -> Map<String, Value> {
+    let mut results: Vec<(&str, &str)> = Vec::new();
+    let sway = if !sway_running() {
+        "not running"
+    } else if !sway_config_errors().is_empty() {
+        "config invalid - not reloaded"
+    } else if run(&["swaymsg", "reload"]).ok {
+        "reloaded"
+    } else {
+        "reload failed"
+    };
+    results.push(("sway", sway));
+    let signal = |args: &[&str]| if run(&[&["pkill"], args].concat()).ok { "reloaded" } else { "not running" };
+    // sway's exec_always restarts waybar on reload; sending SIGUSR2 right after
+    // can hit the new process before its signal handler is ready and kill it.
+    results.push(("waybar", if sway == "reloaded" { "restarted" } else { signal(&["-USR2", "-x", "waybar"]) }));
+    if have("makoctl") {
+        results.push(("mako", if run(&["makoctl", "reload"]).ok { "reloaded" } else { "not running" }));
+    }
+    results.push(("kitty", signal(&["-USR1", "-x", "kitty"])));
+    results.push(("cursor", apply_cursor()));
+    if !quiet {
+        for (name, result) in &results {
+            let text = format!("{name}: {result}");
+            if matches!(*result, "reloaded" | "restarted") { ok(text) } else { info(text) }
+        }
+    }
+    results.into_iter().map(|(k, v)| (k.to_string(), json!(v))).collect()
+}
+
+fn apply_live(t: &Theme) {
+    if !sway_running() {
+        return;
+    }
+    // Apply theme directives through IPC so theme switches do not run exec_always.
+    let cfg = util::config_home();
+    let mut files = vec!["sway/dmon-theme.conf"];
+    if is_swayfx() {
+        files.push("sway/dmon-theme-fx.conf");
+    }
+    let text: String =
+        files.iter().map(|f| std::fs::read_to_string(cfg.join(f)).unwrap_or_default() + "\n").collect();
+    let commands: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    if !run(&["swaymsg", &commands.join("; ")]).ok {
+        warn("sway: some theme directives could not be applied");
+    }
+    let agent = cfg.join("sway/polkit-agent.sh");
+    if agent.is_file() {
+        run(&["swaymsg", &format!("exec {}", crate::gaming::shell_quoted(&agent.to_string_lossy()))]);
+    }
+    let uid = util::uid().to_string();
+    run(&["makoctl", "reload"]);
+    run(&["pkill", "-u", &uid, "-USR1", "-x", "kitty"]);
+    run(&["pkill", "-u", &uid, "-USR2", "-x", "btop"]);
+    apply_cursor();
+    apptheme::update_foot(t);
+}
+
+/// Redraw a theme-matched wallpaper in the new theme's colours.
+fn retint_wallpaper() {
+    if !sway_running() {
+        return;
+    }
+    if run(&dmon_run(&["wallpaper", "retheme"])).ok {
+        ok("wallpaper: matched to the theme");
+    } else {
+        warn("wallpaper: could not be redrawn");
+    }
+}
+
+/// "solarized dark" in light mode -> "solarized light". None when nothing changes.
+fn flipped_scheme(current: &str, mode: &str) -> Option<String> {
+    let current = current.trim();
+    let (family, shade) = current.rsplit_once(' ').unwrap_or(("", current));
+    let low = shade.to_lowercase();
+    if !matches!(low.as_str(), "light" | "dark") || low == mode {
+        return None;
+    }
+    let new = match shade.starts_with(char::is_uppercase) {
+        true => format!("{}{}", mode[..1].to_uppercase(), &mode[1..]),
+        false => mode.to_string(),
+    };
+    Some(format!("{family} {new}").trim().to_string())
+}
+
+/// Antigravity CLI paints its own backgrounds: flip its scheme with the theme,
+/// keeping the family the user chose.
+pub fn match_cli_schemes(mode: &str, quiet: bool) {
+    let path = util::home().join(".gemini/antigravity-cli/settings.json");
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let Ok(mut settings) = serde_json::from_str::<Value>(&text) else { return };
+    let Some(scheme) = settings["colorScheme"].as_str().and_then(|now| flipped_scheme(now, mode)) else { return };
+    settings["colorScheme"] = json!(scheme);
+    update(&path, &format!("{}\n", out::pretty(&settings)));
+    if !quiet {
+        ok(format!("antigravity: {scheme} (restart active agy sessions or run /theme to refresh in-place)"));
+    }
+}
+
+/// (light, dark) names. A theme outside these pairs is the user's own: left alone.
+const GTK_PAIRS: &[(&str, &str)] = &[
+    ("Adwaita", "Adwaita-dark"),
+    ("Breeze", "Breeze-Dark"),
+    ("Flat-Remix-GTK-Blue-Light", "Flat-Remix-GTK-Blue-Dark"),
+];
+const ICON_PAIRS: &[(&str, &str)] = &[("breeze", "breeze-dark"), ("Adwaita", "Adwaita")];
+
+fn paired(name: &str, pairs: &[(&str, &str)], dark: bool) -> String {
+    let pair = pairs.iter().find(|(l, d)| *l == name || *d == name);
+    pair.map_or(name, |(l, d)| if dark { d } else { l }).to_string()
+}
+
+/// Tell GTK, Qt/KDE and browsers whether the theme is light or dark.
+pub fn match_apps(mode: &str, quiet: bool) {
+    if !sway_running() {
+        return;
+    }
+    let dark = mode == "dark";
+    if have("gsettings") {
+        run(&["gsettings", "set", GNOME, "color-scheme", &format!("prefer-{mode}")]);
+        for (key, pairs) in [("gtk-theme", GTK_PAIRS), ("icon-theme", ICON_PAIRS)] {
+            let answer = run(&["gsettings", "get", GNOME, key]).out;
+            let name = answer.trim().trim_matches('\'');
+            let wanted = paired(name, pairs, dark);
+            if wanted != name {
+                run(&["gsettings", "set", GNOME, key, &wanted]);
+            }
+        }
+    }
+    for (path, text) in gtk_settings() {
+        let text = ini_value(&text, "gtk-application-prefer-dark-theme", |_| dark.to_string());
+        let text = ini_value(&text, "gtk-theme-name", |name| paired(name, GTK_PAIRS, dark));
+        update(&path, &ini_value(&text, "gtk-icon-theme-name", |name| paired(name, ICON_PAIRS, dark)));
+    }
+    if have("plasma-apply-colorscheme") {
+        // It skips a scheme it believes is current even when kdeglobals still
+        // holds the other colours, so go through the opposite one first.
+        for scheme in if dark { ["BreezeLight", "BreezeDark"] } else { ["BreezeDark", "BreezeLight"] } {
+            run(&["plasma-apply-colorscheme", scheme]);
+        }
+    }
+    apptheme::follow_system_in_browsers(&util::config_home());
+    match_firefox();
+    run(&["swaymsg", &format!("[app_id=\"firefox\"] opacity {}", if dark { "0.82" } else { "0.93" })]);
+    if !quiet {
+        ok(format!("apps: {mode}"));
+    }
+}
+
+const FIREFOX_MARK: &str = "// set by dmon";
+const FIREFOX_FORCED: &str = "user_pref(\"ui.systemUsesDarkTheme\",";
+const FIREFOX_PREFS: [(&str, &str); 6] = [
+    ("layout.css.prefers-color-scheme.content-override", "2"),
+    ("toolkit.legacyUserProfileCustomizations.stylesheets", "true"),
+    ("browser.newtabpage.activity-stream.feeds.section.topstories", "false"),
+    ("browser.newtabpage.activity-stream.feeds.system.topstories", "false"),
+    ("browser.newtabpage.activity-stream.showSponsored", "false"),
+    ("browser.newtabpage.activity-stream.showSponsoredTopSites", "false"),
+];
+
+/// The user's own user.js lines, followed by Dmon's.
+fn firefox_user_js(current: &str) -> String {
+    let own = current.lines().filter(|l| !l.ends_with(FIREFOX_MARK) && !l.starts_with(FIREFOX_FORCED));
+    let ours = FIREFOX_PREFS.iter().map(|(key, value)| format!("user_pref(\"{key}\", {value}); {FIREFOX_MARK}"));
+    own.map(String::from).chain(ours).map(|l| l + "\n").collect()
+}
+
+/// Use the desktop's live light/dark signal for website appearance.
+fn match_firefox() {
+    let running = out::pgrep(&["-u", &util::uid().to_string(), "-x", "firefox"]);
+    let profiles = firefox_profiles();
+    for profile in &profiles {
+        let path = profile.join("prefs.js");
+        let prefs = std::fs::read_to_string(&path).unwrap_or_default();
+        if prefs.lines().any(|l| l.starts_with(FIREFOX_FORCED)) {
+            if running {
+                warn("firefox: reset ui.systemUsesDarkTheme in about:config to follow the desktop live");
+            } else {
+                let kept = prefs.lines().filter(|l| !l.starts_with(FIREFOX_FORCED)).map(|l| format!("{l}\n"));
+                update(&path, &kept.collect::<String>());
+            }
+        }
+        let path = profile.join("user.js");
+        match std::fs::read_to_string(&path) {
+            Ok(text) => update(&path, &firefox_user_js(&text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => update(&path, &firefox_user_js("")),
+            Err(e) => warn(format!("{}: {e}", path.display())),
+        }
+    }
+    if running && !profiles.is_empty() {
+        let installed = Path::new("/usr/lib/firefox/browser/extensions/dmon-newtab@dmon.local.xpi");
+        if !crate::browser::same_extension(installed, &util::data_home().join("dmon/browser/dmon-newtab.xpi")) {
+            warn("firefox: restart Firefox for toolbar theme (or install updated dmon-newtab.xpi via browser/install.sh for live switching)");
+        }
+    }
+}
+
+pub fn apply_motion(level: &str) -> String {
+    if !sway_running() || !is_swayfx() {
+        return "saved (applies to swayfx only)".into();
+    }
+    let ms = conf::MOTION.iter().find(|(name, _)| *name == level).map_or(0, |(_, ms)| *ms);
+    if run(&["swaymsg", &format!("animation_duration_ms {ms}")]).ok {
+        format!("swayfx animation_duration_ms {ms}")
+    } else {
+        "swayfx refused animation_duration_ms".into()
+    }
+}
+
+pub fn apply_autolock() -> &'static str {
+    if !sway_running() {
+        return "saved (sway not running)";
+    }
+    let idle = util::config_home().join("sway/idle.sh");
+    if !idle.is_file() {
+        return "saved (idle.sh missing)";
+    }
+    run(&["pkill", "-x", "swayidle"]);
+    out::detach(&mut Command::new(idle));
+    "swayidle restarted"
+}
+
+// ---- dmon theme / reload / motion ----------------------------------------
+
+pub fn active(cfg: &toml::Table) -> &str {
+    conf::text(cfg, "appearance", "theme")
+}
+
+pub fn show_current(as_json: bool) -> i32 {
+    let t = load(active(&conf::load()));
+    if as_json {
+        out::json(&json!({"id": t.id, "name": t.name, "mode": t.mode}));
+    } else {
+        line(format!("{} ({}, {})", t.name, t.id, t.mode));
+    }
+    0
+}
+
+pub fn list(as_json: bool) -> i32 {
+    let cfg = conf::load();
+    let now = active(&cfg);
+    let themes: Vec<Theme> = ids().iter().map(|id| load(id)).collect();
+    if as_json {
+        let rows = themes.iter().map(|t| {
+            json!({"id": t.id, "name": t.name, "mode": t.mode, "description": t.description(), "active": t.id == now})
+        });
+        out::json(&rows.collect());
+        return 0;
+    }
+    for t in &themes {
+        let mark = if t.id == now { paint(out::GREEN, "●") } else { " ".into() };
+        let colors: String = ["bg0", "surface", "fg2", "fg", "accent"].iter().map(|c| swatch(t.color(c))).collect();
+        line(format!(" {mark} {:<7} {colors}  {:<12} {}", t.id, t.name, paint("2", t.description())));
+    }
+    0
+}
+
+pub fn preview(name: Option<&str>) -> i32 {
+    let cfg = conf::load();
+    let t = load(name.unwrap_or(active(&cfg)));
+    line(paint("1", &t.name));
+    for (key, value) in &t.colors {
+        line(format!("  {0}{0} {key:<13} {value}", swatch(value)));
+    }
+    line(format!("  ansi {}", ansi(&t).iter().map(|c| swatch(c)).collect::<String>()));
+    0
+}
+
+pub fn set(name: &str, dry: bool, no_reload: bool) -> i32 {
+    let t = load(name);
+    if dry {
+        out::head(format!("dry run: theme → {}", t.name));
+        render_all(&t.id, true);
+        return 0;
+    }
+    let _lock = lock();
+    let mut cfg = conf::load();
+    let files = render_all(&t.id, false);
+    conf::set(&mut cfg, "appearance", "theme", t.id.clone().into());
+    conf::save(&cfg);
+    out::head(format!("theme → {}", t.name));
+    ok(format!("rendered {} files + tokens.json", files.len()));
+    if !no_reload {
+        apply_live(&t);
+        retint_wallpaper();
+        match_cli_schemes(&t.mode, false);
+        match_apps(&t.mode, false);
+    }
+    0
+}
+
+/// Two theme switches at once would mix their files: wait for the other one.
+fn lock() -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let _ = std::fs::create_dir_all(conf::conf_dir());
+    let file = std::fs::File::options().create(true).append(true).open(conf::conf_dir().join("theme.lock")).ok()?;
+    // SAFETY: flock on a descriptor we own; released when the file is dropped.
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+    Some(file)
+}
+
+pub fn reload(as_json: bool) -> i32 {
+    let cfg = conf::load();
+    let problems = conf::problems(&cfg);
+    if !problems.is_empty() {
+        problems.iter().for_each(warn);
+        return 1;
+    }
+    let t = load(active(&cfg));
+    render_all(&t.id, false);
+    let results = reload_components(as_json);
+    match_cli_schemes(&t.mode, as_json);
+    match_apps(&t.mode, as_json);
+    if as_json {
+        out::json(&Value::Object(results));
+    }
+    0
+}
+
+pub fn motion(level: Option<&str>) -> i32 {
+    let mut cfg = conf::load();
+    let Some(level) = level else {
+        line(conf::text(&cfg, "appearance", "motion"));
+        return 0;
+    };
+    conf::set(&mut cfg, "appearance", "motion", level.into());
+    conf::save(&cfg);
+    ok(format!("motion → {level}: {}", apply_motion(level)));
+    0
+}
+
+#[cfg(test)]
+pub fn repo_theme(id: &str) -> Theme {
+    read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../branding/themes/{id}.json"))).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn templates_fill_colours_filters_and_extras() {
+        let t = repo_theme("void");
+        let extra = [("home", "/h".to_string())];
+        let fill = |text: &str| render(text, &t, &extra);
+        assert_eq!(fill("{{accent}} {{accent|bare}} {{accent|bare,80}} {{accent|rgb}} {{home}}").unwrap(),
+                   "#B8F53D B8F53D B8F53D80 184, 245, 61 /h");
+        assert_eq!(fill("{{ansi0}} {{ansi15}}").unwrap(), format!("{} {}", t.color("elevated"), t.color("fg")));
+        assert!(fill("{{nope}}").unwrap_err().contains("'nope'"));
+        assert_eq!(ansi(&t).len(), 16);
+    }
+
+    #[test]
+    fn schemes_flip_and_keep_their_family() {
+        assert_eq!(flipped_scheme("solarized dark", "light").as_deref(), Some("solarized light"));
+        assert_eq!(flipped_scheme("Dark", "light").as_deref(), Some("Light"));
+        assert_eq!(flipped_scheme("solarized dark", "dark"), None);
+        assert_eq!(flipped_scheme("monokai", "dark"), None);
+    }
+
+    #[test]
+    fn only_known_gtk_themes_are_switched() {
+        assert_eq!(paired("Adwaita", GTK_PAIRS, true), "Adwaita-dark");
+        assert_eq!(paired("Mine", GTK_PAIRS, true), "Mine");
+        let ini = "[Settings]\ngtk-theme-name=Adwaita\nother=1\n";
+        assert_eq!(ini_value(ini, "gtk-theme-name", |n| paired(n, GTK_PAIRS, true)),
+                   "[Settings]\ngtk-theme-name=Adwaita-dark\nother=1\n");
+    }
+
+    #[test]
+    fn firefox_keeps_the_users_own_lines() {
+        let once = firefox_user_js("user_pref(\"mine\", 1);\nuser_pref(\"ui.systemUsesDarkTheme\", 1);\n");
+        assert!(once.starts_with("user_pref(\"mine\", 1);\n") && !once.contains("systemUsesDarkTheme"));
+        assert_eq!(firefox_user_js(&once), once);
+    }
+}

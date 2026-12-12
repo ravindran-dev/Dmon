@@ -89,3 +89,43 @@ pub fn draw_card(colors: &BTreeMap<String, String>, alpha: f64, widget: &gtk::Bo
     let _ = cr.fill_preserve();
     stroke_edge(cr, colors, (w, h), [0.8, 0.9, 0.65]);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn sheets(dir: &Path, found: &mut Vec<PathBuf>) {
+        for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
+            if path.is_dir() && !path.ends_with("target") {
+                sheets(&path, found);
+            } else if path.extension().is_some_and(|e| e == "css") {
+                found.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn gtk_accepts_every_stylesheet() {
+        // SAFETY: parsing CSS needs no display, and GTK is used by this test only.
+        unsafe { gtk::set_initialized() };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let definitions: String = void().iter().map(|(k, v)| format!("@define-color {k} {v};\n")).collect();
+        let mut found = Vec::new();
+        for dir in ["waybar", "ai-usage"] {
+            sheets(&repo.join(dir), &mut found);
+        }
+        let mut checked = 0;
+        for path in found {
+            let css = std::fs::read_to_string(&path).unwrap();
+            let Some(import) = css.lines().find(|l| l.starts_with("@import") && l.contains("colors.css")) else { continue };
+            let provider = gtk::CssProvider::new();
+            let name = path.display().to_string();
+            provider.connect_parsing_error(move |_, _, e| panic!("{name}: {e}"));
+            let result = provider.load_from_data((definitions.clone() + &css.replace(import, "")).as_bytes());
+            assert!(result.is_ok(), "{}: {result:?}", path.display());
+            checked += 1;
+        }
+        assert!(checked >= 8, "only {checked} stylesheets found");
+    }
+}

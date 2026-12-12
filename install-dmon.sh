@@ -29,7 +29,7 @@ head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock quickshell awww kitty btop
            thunar tumbler gvfs hostapd iw nftables rust pkgconf
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
-           python-gobject gtk-layer-shell libnm networkmanager dnsmasq
+           python-gobject gtk-layer-shell libsecret curl libnm networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
 OPT_PKGS=(fastfetch plymouth gamemode mangohud)
@@ -123,7 +123,7 @@ command -v cargo >/dev/null && command -v pkg-config >/dev/null || {
   exit 1
 }
 BUILD="${XDG_CACHE_HOME:-$HOME/.cache}/dmon"
-for crate in dmon-daemon dmon-popups; do
+for crate in dmon-daemon dmon-popups dmon-cli; do
   CARGO_TARGET_DIR="$BUILD/$crate-build" cargo build --release --locked --manifest-path "$REPO/rust/$crate/Cargo.toml" || {
     note "$crate could not be built - nothing was installed"
     exit 1
@@ -214,9 +214,6 @@ put "$REPO/portal/wlr-sway.conf" "$CFG/xdg-desktop-portal-wlr/sway"
 put "$REPO/portal/share-picker.py" "$CFG/xdg-desktop-portal-wlr/dmon-share-picker.py"
 say "done"
 
-# Dmon New Tab for Firefox: helper + manifests (the add-on itself needs one sudo, see its output)
-[[ -f "$REPO/browser/install.sh" ]] && bash "$REPO/browser/install.sh" | sed 's/^/  /' || :
-
 # ---------------------------------------------------------------- kitty / btop
 head_ "kitty, btop"
 put "$REPO/kitty/dmon.conf" "$CFG/kitty/dmon.conf"
@@ -282,12 +279,6 @@ cp -r "$REPO/cli/completions" "$DATA/cli/"
 cp "$REPO/boot/install-boot-splash.sh" "$DATA/boot/"
 cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
 put "$REPO/core/lib/dmon_theme.py" "$DATA/lib/dmon_theme.py"
-put "$REPO/core/lib/dmon_app_theme.py" "$DATA/lib/dmon_app_theme.py"
-put "$REPO/core/lib/dmon_account.py" "$DATA/lib/dmon_account.py"
-put "$REPO/core/lib/dmon_google.py" "$DATA/lib/dmon_google.py"
-put "$REPO/core/lib/dmon_cursor.py" "$DATA/lib/dmon_cursor.py"
-put "$REPO/core/lib/dmon_launch.py" "$DATA/lib/dmon_launch.py"
-put "$REPO/core/lib/dmon_progress.py" "$DATA/lib/dmon_progress.py"
 put "$REPO/core/lib/dmon_gaming.py" "$DATA/lib/dmon_gaming.py"
 put "$REPO/core/lib/dmon_gaming_art.py" "$DATA/lib/dmon_gaming_art.py"
 put "$REPO/core/lib/dmon_gaming_diagnostics.py" "$DATA/lib/dmon_gaming_diagnostics.py"
@@ -307,7 +298,10 @@ put "$REPO/assets/gaming/dashboard.css" "$DATA/assets/gaming/dashboard.css"
 put "$REPO/assets/gaming/expedition.jpg" "$DATA/assets/gaming/expedition.jpg"
 put "$REPO/assets/gaming/gamepad-master.png" "$DATA/assets/gaming/gamepad-master.png"
 put "$REPO/assets/gaming/dmon-gaming.png" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-gaming.png"
-put "$REPO/cli/dmon" "$HOME/.local/bin/dmon" 755
+rm -f "$DATA"/lib/dmon_{app_theme,account,google,cursor,launch,progress}.py   # now inside the dmon command
+put "$BUILD/dmon-cli-build/release/dmon" "$HOME/.local/bin/dmon" 755
+# Dmon New Tab for Firefox: helper + manifests (the add-on itself needs one sudo, see its output)
+[[ -f "$REPO/browser/install.sh" ]] && bash "$REPO/browser/install.sh" | sed 's/^/  /' || :
 put "$REPO/cli/completions/dmon.bash" "$HOME/.local/share/bash-completion/completions/dmon"
 put "$REPO/cli/completions/_dmon" "$HOME/.local/share/zsh/site-functions/_dmon"
 [[ -d $CFG/fish ]] && put "$REPO/cli/completions/dmon.fish" "$CFG/fish/completions/dmon.fish"
@@ -376,7 +370,7 @@ head_ "Dmon theme"
 # lines here start the new programs. Only this user's Dmon processes match.
 old_sway='autotiling|device-monitor|exam-focus-log|file-progress|keybindings-list|launch-toast|open-watch|power-mode|power-osd|screenshot-toast|sni-watcher|volume-osd-gtk|wifi-smart-switch|workspace-renumber'
 old_bar='gpu-status|hub-button|media_island|media-visualizer|openwhispr-ctl|window-title|animations|bar_anchor|popup_motion|popup_warm|[a-z]*_popup'
-for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr))" || true); do
+for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr)|/bin/dmon account watch)" || true); do
   case "$(cat "/proc/$p/comm" 2>/dev/null)" in python3|dmon*) kill "$p" 2>/dev/null || true ;; esac
 done
 # The Python programs they replace; scripts of your own stay.
