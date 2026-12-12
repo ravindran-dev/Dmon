@@ -50,7 +50,7 @@ trap stop TERM INT HUP
 trap '' USR1 USR2
 for ((n = $(kill -l RTMIN) + 1; n <= $(kill -l RTMAX); n++)); do trap '' "$n"; done
 
-# the tray needs sni-watcher.py on the bus first
+# the tray needs the sni-watcher on the bus first
 for _ in {1..20}; do
   busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break
   sleep 0.05

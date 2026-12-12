@@ -4,7 +4,7 @@
   "modules": ["custom/ai-claude", "custom/ai-codex", "custom/ai-antigravity"]
 },
 "custom/ai-claude": {
-  "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider claude",
+  "exec": "$HOME/.local/lib/dmon/dmon-daemon ai-usage bar claude",
   "return-type": "json",
   "interval": 10,
   "signal": 9,
@@ -13,7 +13,7 @@
   "on-click-right": "$HOME/.local/bin/ai-usage-refresh"
 },
 "custom/ai-codex": {
-  "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider codex",
+  "exec": "$HOME/.local/lib/dmon/dmon-daemon ai-usage bar codex",
   "return-type": "json",
   "interval": 10,
   "signal": 9,
@@ -22,7 +22,7 @@
   "on-click-right": "$HOME/.local/bin/ai-usage-refresh"
 },
 "custom/ai-antigravity": {
-  "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider antigravity",
+  "exec": "$HOME/.local/lib/dmon/dmon-daemon ai-usage bar antigravity",
   "return-type": "json",
   "interval": 10,
   "signal": 9,

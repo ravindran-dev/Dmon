@@ -9,6 +9,7 @@ description = "Dmon Desktop background daemons and Waybar modules"
 gio = "0.18"
 glib = "0.18"
 libc = "0.2"
+regex = "1"
 serde_json = "1"
 toml = "0.8"
 

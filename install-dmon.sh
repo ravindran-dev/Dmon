@@ -27,7 +27,7 @@ head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 
 # ---------------------------------------------------------------- packages
 REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock quickshell awww kitty btop
-           thunar tumbler gvfs hostapd iw nftables
+           thunar tumbler gvfs hostapd iw nftables rust pkgconf
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
            python-gobject gtk-layer-shell libnm networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
@@ -116,6 +116,21 @@ put() { # put <src> <dst> [mode]
   install -Dm"${3:-644}" "$1" "$2"
 }
 
+# Dmon's own programs are built first: if that fails, nothing has been touched.
+head_ "building the Rust programs"
+command -v cargo >/dev/null && command -v pkg-config >/dev/null || {
+  note "cargo and pkg-config are needed:  sudo pacman -S --needed rust pkgconf"
+  exit 1
+}
+BUILD="${XDG_CACHE_HOME:-$HOME/.cache}/dmon"
+for crate in dmon-daemon dmon-popups; do
+  CARGO_TARGET_DIR="$BUILD/$crate-build" cargo build --release --locked --manifest-path "$REPO/rust/$crate/Cargo.toml" || {
+    note "$crate could not be built - nothing was installed"
+    exit 1
+  }
+done
+say "built"
+
 head_ "backing up -> $BACKUP"
 backup "$CFG/sway" "$CFG/mako" "$CFG/swaylock" "$CFG/wofi" "$CFG/foot/foot.ini" "$CFG/open-whispr/.env" \
        "$CFG/kitty/kitty.conf" "$CFG/btop/btop.conf" "$CFG/rofi/hotspot.rasi" "$CFG/dmon/config.toml"
@@ -132,23 +147,16 @@ else
   rm -f "$CFG/sway/swayfx.conf"
   note "vanilla sway: swayfx.conf withheld - rerun this script after installing swayfx"
 fi
-for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh power-mode.sh power-mode.py power-osd.py open-watch.py wifi-smart-switch.py device-monitor.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh file-progress.py exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
-         lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
-         volume-osd-daemon.sh brightness.sh dmon-run.sh popups-serve.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py waybar-run.sh keybindings-list.py polkit-agent.sh polkit-center.sh; do
+for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh screenshot.sh launch.sh exam-mode.sh show_keybindings.sh before-sleep.sh clipboard-popup.sh \
+         lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh \
+         brightness.sh dmon-run.sh popups-serve.sh session-cleanup.sh waybar-run.sh polkit-agent.sh polkit-center.sh; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
 done
 say "config, swayfx.conf, helper scripts"
-if command -v cargo >/dev/null && command -v pkg-config >/dev/null; then
-  for crate in dmon-daemon dmon-popups; do
-    target="${XDG_CACHE_HOME:-$HOME/.cache}/dmon/$crate-build"
-    if CARGO_TARGET_DIR="$target" cargo build --release --locked --manifest-path "$REPO/rust/$crate/Cargo.toml"; then
-      put "$target/release/$crate" "$HOME/.local/lib/dmon/$crate" 755
-      say "Rust $crate"
-    else
-      note "$crate build failed. The Python versions will be used."
-    fi
-  done
-fi
+for crate in dmon-daemon dmon-popups; do
+  put "$BUILD/$crate-build/release/$crate" "$HOME/.local/lib/dmon/$crate" 755
+done
+say "Rust programs -> ~/.local/lib/dmon"
 
 # ---------------------------------------------------------------- waybar (sway-only copy)
 head_ "waybar -> ~/.config/sway/waybar"
@@ -161,23 +169,11 @@ put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
 for d in wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup; do
-  for f in "$REPO/waybar/$d"/*.py "$REPO/waybar/$d"/styles.css; do
-    [[ -f $f ]] || continue
-    put "$f" "$W/$d/$(basename "$f")"
-  done
-  chmod 755 "$W/$d/"*_popup.py
+  put "$REPO/waybar/$d/styles.css" "$W/$d/styles.css"
 done
 say "bar, popups, media visualizer"
 
-# ---------------------------------------------------------------- hotspot (dotfiles)
-head_ "hotspot suite (from $DOTFILES/hotspot)"
-if [[ -f $DOTFILES/hotspot/hotspot.py ]]; then
-  put "$DOTFILES/hotspot/hotspot.py"   "$W/scripts/hotspot.py" 755
-  put "$DOTFILES/hotspot/hotspot.rasi" "$CFG/rofi/hotspot.rasi"
-  say "hotspot.py -> waybar module + \$mod+Shift+h; rofi theme"
-else
-  note "skipped: $DOTFILES/hotspot not found"
-fi
+# ---------------------------------------------------------------- root pieces
 stale=0
 for pair in hotspot/graphite-hotspot-helper:graphite-hotspot-helper hotspot/graphite-hotspot-helper:graphite-hotspot-ap system/graphite-powerd:graphite-powerd; do
   cmp -s "$REPO/${pair%:*}" "/usr/local/bin/${pair#*:}" || stale=1
@@ -235,7 +231,6 @@ sed -i 's|^color_theme = .*|color_theme = "dmon"|; s|^theme_background = .*|them
 say "kitty includes dmon.conf; btop color_theme = dmon"
 
 # ---------------------------------------------------------------- wallpaper picker (awww)
-put "$REPO/wallpaper/wallpaper.py" "$CFG/sway/wallpaper/wallpaper.py" 755
 
 # ---------------------------------------------------------------- file manager
 # Thunar in neutral dark GTK wherever it is launched from (xdg "open folder")
@@ -377,14 +372,22 @@ head_ "Dmon theme"
 "$HOME/.local/bin/dmon" init | sed -n 's/^  //p' | sed 's/^/  /'
 
 # ---------------------------------------------------------------- warm popups
-# Restart the pre-imported popup servers so they run the code just installed.
-pkill -u "$(id -u)" -x dmon-popups 2>/dev/null || true
-for p in $(pgrep -f -- "_popup.py --serve" || true); do
-  [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null || true
+# Stop what an earlier version left running: the sway reload below and the
+# lines here start the new programs. Only this user's Dmon processes match.
+for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/[^ ]*\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr))" || true); do
+  case "$(cat "/proc/$p/comm" 2>/dev/null)" in python3|dmon*) kill "$p" 2>/dev/null || true ;; esac
 done
+# The Python programs they replace.
+find "$CFG/sway" -maxdepth 1 -type f -name '*.py' -delete
+find "$W/scripts" "$W"/*-popup -maxdepth 1 \( -name '*.py' -o -name __pycache__ \) -exec rm -rf {} + 2>/dev/null || true
+rm -f "$CFG/sway/wallpaper/wallpaper.py" "$CFG/sway/"{power-mode,volume-osd-daemon,workspace-renumber-daemon}.sh
 if [[ -n ${SWAYSOCK:-} ]]; then
-  (setsid "$CFG/sway/popups-serve.sh" >/dev/null 2>&1 &)
-  [[ -x $HOME/.local/bin/ai-usage-popup ]] && (setsid "$HOME/.local/bin/ai-usage-popup" --serve >/dev/null 2>&1 &)
+  # not started by a reload
+  (setsid "$CFG/sway/dmon-run.sh" sni-watcher >/dev/null 2>&1 &)
+fi
+# the AI usage monitor is optional: update it only where it is installed
+if [[ -x $HOME/.local/bin/ai-usage-popup ]]; then
+  if "$REPO/ai-usage/scripts/install.sh" >/dev/null; then say "AI usage monitor updated"; else note "AI usage monitor not updated"; fi
 fi
 
 # ---------------------------------------------------------------- apply

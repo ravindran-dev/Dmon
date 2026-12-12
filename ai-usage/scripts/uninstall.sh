@@ -5,9 +5,6 @@ DEST="${AI_USAGE_HOME:-$HOME/.local/share/ai-usage}"
 systemctl --user disable --now ai-usage.service 2>/dev/null
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ai-usage.service"
 systemctl --user daemon-reload
-for p in $(pgrep -f -- "ai_usage_popup.py" || true); do
-  [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null
-done
 rm -rf "$DEST" "$HOME/.local/bin/ai-usage-popup" "$HOME/.local/bin/ai-usage-refresh" \
        "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ai-usage"
 if [[ ${1:-} == --purge ]]; then

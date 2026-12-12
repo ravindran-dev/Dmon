@@ -463,7 +463,6 @@ def reload_components(quiet: bool = False) -> dict:
     if have("makoctl"):
         res["mako"] = "reloaded" if run(["makoctl", "reload"]).returncode == 0 else "not running"
     res["kitty"] = "reloaded" if run(["pkill", "-USR1", "-x", "kitty"]).returncode == 0 else "not running"
-    res["popups"] = restart_popups()
     res["cursor"] = apply_cursor()
     if not quiet:
         for k, v in res.items():
@@ -471,37 +470,9 @@ def reload_components(quiet: bool = False) -> dict:
     return res
 
 
-POPUPS = ["wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper",
-          "notifications", "media", "power", "launcher", "gpu"]
-
-
-def restart_popups() -> str:
-    """Warm popup servers pre-import GTK and the stylesheet; restart them so
-    they pick up new colours. Only restarts servers that were running."""
-    r = run(["pgrep", "-af", "_popup.py --serve"])
-    # only real popup servers: argv[0] is python, argv[1] a *_popup.py script
-    running = [ln for ln in r.stdout.splitlines()
-               if len(ln.split()) >= 3 and Path(ln.split()[1]).name.startswith("python")
-               and ln.split()[2].endswith("_popup.py")]
-    if not running:
-        return "not running"
-    for ln in running:
-        pid = ln.split()[0]
-        try:
-            os.kill(int(pid), 15)
-        except (ProcessLookupError, ValueError, PermissionError):
-            pass
-    w = XDG_CONFIG / "sway" / "waybar"
-    for p in POPUPS:
-        script = w / f"{p}-popup" / f"{p}_popup.py"
-        if script.exists():
-            subprocess.Popen(["python3", str(script), "--serve"], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-    au = HOME / ".local/bin/ai-usage-popup"
-    if au.exists():
-        subprocess.Popen([str(au), "--serve"], stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    return "restarted"
+def dmon_run(*args: str) -> list[str]:
+    """Command line for one of the Rust programs (see sway/dmon-run.sh)."""
+    return [str(XDG_CONFIG / "sway" / "dmon-run.sh"), *args]
 
 
 def apply_motion(level: str) -> str:
@@ -606,9 +577,8 @@ def apply_theme_live(theme: dict) -> None:
 
 def retint_wallpaper() -> None:
     """Redraw a theme-matched wallpaper in the new theme's colours."""
-    picker = XDG_CONFIG / "sway" / "wallpaper" / "wallpaper.py"
-    if picker.exists() and sway_running():
-        r = run(["python3", str(picker), "retheme"])
+    if sway_running():
+        r = run(dmon_run("wallpaper", "retheme"))
         if r.returncode == 0:
             ok("wallpaper: matched to the theme")
         else:
@@ -762,7 +732,7 @@ def _components() -> dict:
         "notifications (mako)": alive("mako"),
         "idle (swayidle)": alive("swayidle"),
         "wallpaper (awww)": alive("awww-daemon") or alive("swww-daemon"),
-        "popup servers": alive("_popup.py --serve", True),
+        "popup servers": alive("dmon-popups serve", True),
         "power daemon (graphite-powerd)": alive("graphite-powerd", True),
     }
 
@@ -1041,13 +1011,10 @@ def cmd_autolock(a) -> int:
 
 
 def cmd_gpu(a) -> int:
-    name = Path("waybar/scripts/gpu-status.py")
-    script = DATA / name
-    if not script.is_file():
-        script = XDG_CONFIG / "sway" / name
-    if not script.is_file():
+    command = dmon_run("gpu-status", f"--{a.action}")
+    if not Path(command[0]).is_file():
         fail("Dmon GPU support is missing from the panel installation.")
-    os.execv(sys.executable, [sys.executable, str(script), f"--{a.action}"])
+    os.execv(command[0], command)
 
 
 def cmd_fetch(a) -> int:
@@ -1060,7 +1027,6 @@ def cmd_fetch(a) -> int:
 
 
 def cmd_wallpaper(a) -> int:
-    picker = XDG_CONFIG / "sway" / "wallpaper" / "wallpaper.py"
     coll = HOME / "Pictures" / "wallpapers" / "Dmon"
     if a.action in (None, "list"):
         walls = sorted(coll.glob("*.png")) + sorted(coll.glob("*.jpg"))
@@ -1079,9 +1045,7 @@ def cmd_wallpaper(a) -> int:
             p = coll / a.path
         if not p.exists():
             fail(f"{a.path}: not found (see `dmon wallpaper list`)")
-        if not picker.exists():
-            fail(f"{picker} missing - run ./install-dmon.sh")
-        r = run(["python3", str(picker), "set", str(p.resolve()), "--color"])
+        r = run(dmon_run("wallpaper", "set", str(p.resolve()), "--color"))
         if r.returncode != 0:
             fail(r.stderr.strip() or "wallpaper backend failed")
         ok(f"wallpaper → {p.name} (lock screen image regenerated)")
@@ -1286,9 +1250,7 @@ def cmd_account(a) -> int:
             if not saved:
                 fail("no photos were saved", 1)
             ok(f"saved {len(saved)} photo(s) to {google.PHOTOS_DIR}")
-            picker = XDG_CONFIG / "sway" / "wallpaper" / "wallpaper.py"
-            if picker.exists():
-                run(["python3", str(picker), "set", str(saved[0]), "--color"])
+            if run(dmon_run("wallpaper", "set", str(saved[0]), "--color")).returncode == 0:
                 ok(f"wallpaper: {saved[0].name}")
         elif action == "calendars":
             sub = args[0] if args else "list"

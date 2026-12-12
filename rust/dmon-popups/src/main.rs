@@ -1,13 +1,18 @@
-//! One warm process that hosts the Dmon bar popups.
+//! One warm process that hosts the Dmon bar popups, and the small one-shot
+//! windows: toasts and on-screen displays.
 //!
-//! It speaks the same protocol as the Python popups so the two can be mixed:
 //! `popup.sh` writes `show` into `graphite-<name>.fifo`, the open popup publishes
 //! `<name>-popup.pid`, and SIGUSR1 closes it. Only one popup is open at a time.
 mod account;
+#[allow(dead_code)]
+#[path = "../../dmon-daemon/src/aiconf.rs"]
+mod aiconf;
+mod aiusage;
 mod anchor;
 mod bluetooth;
 mod calendar;
 mod clipboard;
+mod fileprogress;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/gpu.rs"]
 mod gpu;
@@ -24,14 +29,18 @@ mod motion;
 mod netspeed;
 mod nm;
 mod notifications;
+mod osd;
+mod overlay;
 mod picker;
 mod power;
 mod search;
+mod shottoast;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/sway.rs"]
 mod sway;
 mod symbols;
 mod theme;
+mod toast;
 mod ui;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/util.rs"]
@@ -43,8 +52,8 @@ mod wifi;
 mod wallpaper;
 
 /// Names as used in `<name>_popup` / `<name>-popup.pid`.
-pub const PORTED: [&str; 14] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
-    "notifications", "netspeed", "wifi", "hotspot", "hub"];
+pub const PORTED: [&str; 15] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
+    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage"];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,8 +63,16 @@ fn main() {
         Some("serve") => std::process::exit(host::serve(&args[1..])),
         // the bar's right click
         Some("hotspot-toggle") => std::process::exit(hotspotpanel::toggle_from_bar()),
+        Some("launch-toast") => std::process::exit(toast::main(&args[1..])),
+        Some("screenshot-toast") => std::process::exit(shottoast::main(&args[1..])),
+        Some("volume-osd") => std::process::exit(osd::volume()),
+        Some("power-osd") => std::process::exit(osd::power(&args[1..])),
+        Some("file-progress") => std::process::exit(fileprogress::main()),
         _ => {
-            eprintln!("usage: dmon-popups list | hotspot-toggle | serve <name_popup>...");
+            eprintln!(
+                "usage: dmon-popups list | serve <name_popup>... | hotspot-toggle | launch-toast NAME ... | \
+                 screenshot-toast FILE | volume-osd | power-osd PROFILE | file-progress"
+            );
             std::process::exit(2);
         }
     }

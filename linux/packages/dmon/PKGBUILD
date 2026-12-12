@@ -67,7 +67,6 @@ package_dmon-core() {
 }
 
 package_dmon-shell() {
-  arch=('any')
   pkgdesc="Dmon Shell: the SwayFX session, Dmon Panel, Hub, Control Centre, Pulse, notifications and lock"
   depends=('dmon-core' 'swayfx' 'waybar' 'mako' 'wofi' 'swayidle' 'swaylock' 'hyprlock' 'awww' 'kitty'
            'foot' 'wl-clipboard' 'cliphist' 'grim' 'slurp' 'jq' 'playerctl' 'brightnessctl'

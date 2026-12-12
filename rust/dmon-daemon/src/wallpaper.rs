@@ -1,5 +1,5 @@
 //! Wallpaper backend for awww: list, apply, restore, retheme, thumbnails.
-//! Cache names and the state file are those of wallpaper.py.
+//! Cache names and the state file are unchanged since the first Python version.
 use crate::{sway, util};
 use serde_json::{Value, json};
 use std::os::unix::fs::MetadataExt;

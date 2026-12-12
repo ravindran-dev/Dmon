@@ -20,7 +20,7 @@ on)
   swaymsg 'focus_on_window_activation none' >/dev/null
   command -v makoctl >/dev/null && makoctl mode -a do-not-disturb >/dev/null 2>&1
   [ "$prev" = on ] && "$DMON" autolock off >/dev/null 2>&1
-  setsid -f sh -c 'echo $$ > "$2"; exec "${0%/*}/dmon-run.sh" exam-log "$0" "$1"' "$S/exam-focus-log.py" "$LOG" "$RT.pid" >/dev/null 2>&1
+  setsid -f sh -c 'echo $$ > "$2"; exec "$0" exam-log "$1"' "$S/dmon-run.sh" "$LOG" "$RT.pid" >/dev/null 2>&1
   echo "exam mode ON: focus-steal blocked, notifications muted, auto-lock off (log: $LOG)"
   ;;
 off)

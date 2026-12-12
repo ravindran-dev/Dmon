@@ -29,7 +29,7 @@ fn renumber() {
 }
 
 pub fn main() -> i32 {
-    let Some(_lock) = util::single_instance(&util::runtime_dir().join("workspace-renumber-rs.lock")) else {
+    let Some(_lock) = util::single_instance(&util::runtime_dir().join("workspace-renumber.lock")) else {
         return 0;
     };
     loop {

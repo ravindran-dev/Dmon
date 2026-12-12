@@ -1,13 +1,14 @@
 #!/bin/sh
-# dmon-run.sh <command> <python-fallback> [args...]
-# Runs the Rust program when it is installed, else the Python original.
-cmd=$1 py=$2
-shift 2
-case "$cmd" in
-  hotspot-toggle) name=dmon-popups chosen=${DMON_POPUPS:-} ;;
+# dmon-run.sh <command> [args...]
+# Runs a command of the Dmon programs: windows live in dmon-popups, everything
+# else in dmon-daemon.
+case "${1:-}" in
+  hotspot-toggle|launch-toast|screenshot-toast|volume-osd|power-osd|file-progress|serve|list)
+    name=dmon-popups chosen=${DMON_POPUPS:-} ;;
   *) name=dmon-daemon chosen=${DMON_DAEMON:-} ;;
 esac
 for bin in "$chosen" "$HOME/.local/lib/dmon/$name" "/usr/lib/dmon/$name"; do
-  [ -n "$bin" ] && [ -x "$bin" ] && exec "$bin" "$cmd" "$@"
+  [ -n "$bin" ] && [ -x "$bin" ] && exec "$bin" "$@"
 done
-exec python3 "$py" "$@"
+echo "$name is not installed: run install-dmon.sh" >&2
+exit 127

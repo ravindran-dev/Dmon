@@ -93,6 +93,12 @@ pub fn run(args: &[&str], timeout: Duration) -> (bool, String) {
     (ok, String::from_utf8_lossy(&out).into_owned())
 }
 
+/// The program with the popups and toasts, installed next to this one.
+#[allow(dead_code)] // not used by dmon-popups, which shares this file
+pub fn popups_program() -> PathBuf {
+    env_path("DMON_POPUPS").unwrap_or_else(|| env::current_exe().unwrap_or_default().with_file_name("dmon-popups"))
+}
+
 /// Start a detached process that outlives us (toasts and the like).
 pub fn spawn_detached(command: &mut Command) {
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
@@ -129,6 +135,12 @@ pub fn emit(value: &serde_json::Value) {
     if writeln!(out, "{value}").and_then(|_| out.flush()).is_err() {
         std::process::exit(0);
     }
+}
+
+/// Seconds since 1970.
+#[allow(dead_code)]
+pub fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
 pub fn html_escape(text: &str) -> String {

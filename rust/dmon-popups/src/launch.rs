@@ -1,6 +1,6 @@
 //! The "Opening…" toast for apps, files and commands. Only decoration: every
 //! failure here is ignored.
-use crate::{sway, ui, util};
+use crate::{sway, ui};
 use gtk::gio::{self, prelude::*};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -34,14 +34,21 @@ struct Toast<'a> {
     single: &'a str,
 }
 
+/// This program's path, also right after an update replaced the file.
+pub fn own_program() -> std::path::PathBuf {
+    let path = std::env::current_exe().unwrap_or_default();
+    let text = path.to_string_lossy();
+    text.strip_suffix(" (deleted)").map_or_else(|| path.clone(), Into::into)
+}
+
 fn toast(t: Toast) {
-    let script = util::config_home().join("sway/launch-toast.py");
-    if !script.is_file() || std::env::var_os("WAYLAND_DISPLAY").is_none() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
         return;
     }
-    let mut args: Vec<String> = ["python3", &script.to_string_lossy(), t.name]
+    let mut args: Vec<String> = [&*own_program().to_string_lossy(), "launch-toast"]
         .into_iter()
         .chain(["--icon", t.icon, "--match", t.matching, "--sub", t.sub, "--done", t.done, "--timeout", "30.0"])
+
         .map(String::from)
         .collect();
     let mut add = |flag: &str, value: String| args.extend([flag.to_string(), value]);
@@ -59,6 +66,7 @@ fn toast(t: Toast) {
     if delay > 0.0 {
         add("--delay", delay.to_string());
     }
+    args.extend(["--".to_string(), t.name.to_string()]);
     ui::spawn(&args.iter().map(String::as_str).collect::<Vec<_>>());
 }
 

@@ -47,11 +47,13 @@ No root. It installs to `~/.local/share/ai-usage`, puts `ai-usage-popup` and
 `ai-usage.service` (starts at login, `default.target`). Then add the Waybar
 module and CSS that the installer prints (also in `waybar/`), and reload Waybar.
 
-Dependencies (Arch): `python python-gobject gtk3 gtk-layer-shell libnotify waybar`.
+It needs the Dmon programs (`../install-dmon.sh` builds them) and, on Arch,
+`gtk3 gtk-layer-shell libnotify curl waybar`.
 
 Optional instant popup (pre-started, GTK already loaded):
 
-* **sway:** `exec_always ~/.local/bin/ai-usage-popup --serve`
+* **Dmon:** nothing to do, the process behind the other popups serves this one too
+* **sway without Dmon:** `exec ~/.local/bin/ai-usage-popup --serve`
 * **Hyprland:** see `waybar/hyprland.conf` (`exec-once` + `layerrule = noanim`)
 
 ## Use
@@ -80,19 +82,19 @@ separately per provider and per window; each fires once per reset period
 ## How it works
 
 ```
-collectors/claude   ~/.claude.json + session logs ─┐
-collectors/codex    ~/.codex/sessions (tail/offsets)├─ daemon/  inotify (Gio) + 10 s tick
-notifications/      thresholds, once per period    ┘    │  writes $XDG_RUNTIME_DIR/ai-usage/state.json
-waybar-module/      prints module JSON  ◀── SIGRTMIN+9 ─┤  (only when the bar text changes)
-popup/              GTK3 layer-shell, watches state.json, live rings + countdowns
+Claude Code   ~/.claude.json + session logs ─┐
+Codex         ~/.codex/sessions              ├─ dmon-daemon ai-usage daemon   (Gio file monitors + 10 s tick)
+Antigravity   ~/.gemini/antigravity-cli      ┘    │  writes $XDG_RUNTIME_DIR/ai-usage/state.json
+dmon-daemon ai-usage bar   module JSON ◀── SIGRTMIN+9 ─┤  (only when the bar text changes)
+dmon-popups                GTK3 layer-shell, watches state.json, live rings + countdowns
 ```
+
+The sources are `rust/dmon-daemon/src/aiusage/` and `rust/dmon-popups/src/aiusage.rs`.
 
 * One daemon (flock), event-driven; the 10 s tick only re-evaluates
   countdowns/staleness and re-attaches watches for new session folders.
 * Large Codex logs are read from the end (limits) and by byte offset (tokens),
   never re-scanned.
-* Python 3 + GTK3/gtk-layer-shell was chosen over Rust/GTK4 to share the
-  desktop's existing popup stack (no extra runtime, instant warm start).
 
 ## Uninstall
 

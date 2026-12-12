@@ -64,7 +64,7 @@ fn app_details(desktop_file: &str) -> (String, String, String) {
     (name, icon, tokens.into_iter().collect::<Vec<_>>().join(","))
 }
 
-/// Arguments for launch-toast.py, or None for an app started without a file.
+/// Arguments of the launch toast, or None for an app started without a file.
 fn toast_args(desktop_file: &str, pid: i64, uris: &[String], before_ids: &str) -> Option<Vec<String>> {
     let first = uris.first()?;
     let (app, icon, matcher) = app_details(desktop_file);
@@ -74,13 +74,15 @@ fn toast_args(desktop_file: &str, pid: i64, uris: &[String], before_ids: &str) -
     }
     let sub = format!("Opening in {app}");
     let mut args: Vec<String> = [
-        name.as_str(), "--icon", &icon, "--match", &matcher, "--sub", &sub, "--done", "Opened", "--before-ids", before_ids,
+        "--icon", &icon, "--match", &matcher, "--sub", &sub, "--done", "Opened", "--before-ids", before_ids,
     ]
     .map(String::from)
     .to_vec();
     if pid > 0 {
         args.extend(["--pid".into(), pid.to_string()]);
     }
+    // last, so a file called "--something" is still a name
+    args.extend(["--".into(), name]);
     Some(args)
 }
 
@@ -98,7 +100,6 @@ fn window_ids() -> String {
 pub fn main() -> i32 {
     let Some(_lock) = util::single_instance(&util::runtime_dir().join("dmon-open-watch.lock")) else { return 0 };
     let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else { return 1 };
-    let toast = util::config_home().join("sway/launch-toast.py");
     let last: RefCell<HashMap<(String, Vec<String>), Instant>> = Default::default();
     let _sub = bus.signal_subscribe(
         None,
@@ -124,9 +125,7 @@ pub fn main() -> i32 {
                 return;
             }
             if let Some(args) = toast_args(&desktop, pid, &uris, &window_ids()) {
-                if toast.is_file() {
-                    util::spawn_detached(Command::new("python3").arg(&toast).args(args));
-                }
+                util::spawn_detached(Command::new(util::popups_program()).arg("launch-toast").args(args));
             }
         },
     );
@@ -144,10 +143,10 @@ mod tests {
         std::fs::write(&entry, "[Desktop Entry]\nType=Application\nName=Document Viewer\nExec=env X=1 evince %U\nIcon=evince\n").unwrap();
         let args = toast_args(entry.to_str().unwrap(), 42, &["file:///tmp/My%20Notes.pdf".into()], "1,2").unwrap();
         std::fs::remove_file(entry).unwrap();
-        assert_eq!(args[0], "My Notes.pdf");
         assert!(args.contains(&"Opening in Document Viewer".to_string()));
         assert_eq!(args[args.iter().position(|a| a == "--match").unwrap() + 1], "evince,org.gnome.evince");
-        assert_eq!(args[args.len() - 2..], ["--pid", "42"]);
+        assert_eq!(args[args.len() - 2..], ["--", "My Notes.pdf"]);
+        assert_eq!(args[args.len() - 4..args.len() - 2], ["--pid", "42"]);
         assert_eq!(toast_args("/nowhere.desktop", 1, &[], ""), None);
     }
 }

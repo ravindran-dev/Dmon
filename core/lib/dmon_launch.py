@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 
-TOAST = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "sway" / "launch-toast.py"
+RUNNER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "sway" / "dmon-run.sh"
 _GENERIC_WORDS = {"app", "application", "browser", "desktop", "for", "new", "open", "system", "the", "web"}
 
 
@@ -48,15 +48,15 @@ def _spawn_toast(
     before_ids: str | None = None,
     single_instance_id: str = "",
 ) -> subprocess.Popen | None:
-    """Launch launch-toast.py detached. Never raises."""
+    """Show the launch toast, detached. Never raises."""
     try:
-        if not TOAST.is_file() or not os.environ.get("WAYLAND_DISPLAY"):
+        if not RUNNER.is_file() or not os.environ.get("WAYLAND_DISPLAY"):
             return None
         before_focus = None
         if before_ids is None and pid <= 0 and (snapshot := _window_snapshot()) is not None:
             before_ids, before_focus = snapshot
         argv = [
-            "python3", str(TOAST), name,
+            str(RUNNER), "launch-toast",
             "--icon", icon or "",
             "--match", match or "",
             "--sub", sub,
@@ -74,6 +74,7 @@ def _spawn_toast(
             argv += ["--pid", str(pid)]
         if delay > 0:
             argv += ["--delay", str(delay)]
+        argv += ["--", name]
         return subprocess.Popen(
             argv,
             start_new_session=True,

@@ -17,10 +17,11 @@ lint:
 	@echo "lint ok"
 
 test:
+	@for c in rust/dmon-daemon rust/dmon-popups; do \
+	  cargo build --release --locked --manifest-path $$c/Cargo.toml && \
+	  cargo test --release --locked --manifest-path $$c/Cargo.toml || exit 1; done
 	python3 -m unittest discover -s tests
 	python3 -m unittest discover -s linux/tests
-	cargo test --release --locked --manifest-path rust/dmon-daemon/Cargo.toml
-	cargo test --release --locked --manifest-path rust/dmon-popups/Cargo.toml
 
 keys:
 	$(B)/keys.sh dev

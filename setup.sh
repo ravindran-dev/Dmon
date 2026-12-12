@@ -74,7 +74,7 @@ PKGS=(
   # files and viewers
   thunar thunar-volman tumbler gvfs imv evince
   # fonts and build tools for the AUR step
-  ttf-jetbrains-mono-nerd git base-devel
+  ttf-jetbrains-mono-nerd git base-devel rust pkgconf
 )
 # pipewire-pulse replaces pulseaudio; pacman asks before swapping them.
 run sudo pacman -Syu --needed "${PKGS[@]}"

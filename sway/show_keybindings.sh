@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Dmon shortcuts (Super+H): every binding in this user's sway config, described
-# in plain words by keybindings-list.py, searchable; Enter copies the keys.
+# in plain words, searchable; Enter copies the keys.
 set -euo pipefail
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/sway/config"
@@ -11,7 +11,7 @@ if [[ ! -r "$config" ]]; then
   exit 1
 fi
 
-list="$(python3 "$here/keybindings-list.py" "$config")"
+list="$("$here/dmon-run.sh" keybindings "$config")"
 
 chosen="$(printf '%s\n' "$list" | wofi --dmenu -i -p "Search Dmon shortcuts" \
   --width 820 --lines 12 --location center \

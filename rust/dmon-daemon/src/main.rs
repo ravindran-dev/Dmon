@@ -1,12 +1,17 @@
 //! Dmon Desktop background daemons and Waybar modules, one binary.
+mod aiconf;
+mod aiusage;
 mod autotiling;
+mod config;
 mod devices;
 mod examlog;
 mod gpu;
 mod hotspot;
 mod hubbutton;
+mod keybindings;
 mod openwatch;
 mod openwhispr;
+mod powermode;
 mod renumber;
 mod sni;
 mod sway;
@@ -17,7 +22,7 @@ mod wallpaper;
 mod wifi;
 
 const COMMANDS: &str = "autotiling workspace-renumber device-monitor wifi-smart-switch window-title \
-media-visualizer exam-log sni-watcher open-watch openwhispr gpu-status hub-button hotspot-status wallpaper";
+media-visualizer exam-log sni-watcher open-watch openwhispr gpu-status hub-button hotspot-status wallpaper power-mode keybindings config ai-usage";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -45,6 +50,10 @@ fn main() {
         "hub-button" => hubbutton::main(rest),
         "hotspot-status" => hotspot::main(rest),
         "wallpaper" => wallpaper::main(rest),
+        "power-mode" => powermode::main(rest),
+        "keybindings" => keybindings::main(rest),
+        "config" => config::main(rest),
+        "ai-usage" => aiusage::main(rest),
         _ => {
             eprintln!("usage: dmon-daemon <{}>", COMMANDS.replace(' ', "|"));
             2

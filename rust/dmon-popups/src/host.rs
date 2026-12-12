@@ -1,5 +1,5 @@
 //! Popup lifecycle: warm FIFO triggers, PID files and "one popup at a time".
-use crate::{bluetooth, calendar, clipboard, gpupanel, hotspotpanel, hub, launcher, media, motion, netspeed, notifications, picker, power, util, volume, wifi};
+use crate::{aiusage, bluetooth, calendar, clipboard, gpupanel, hotspotpanel, hub, launcher, media, motion, netspeed, notifications, picker, power, util, volume, wifi};
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -39,6 +39,11 @@ pub fn has_arg(name: &str) -> bool {
     STATE.with(|s| s.borrow().args.iter().any(|a| a == name))
 }
 
+/// What a new trigger is compared with, for a popup with several bar buttons.
+pub fn set_args(args: Vec<String>) {
+    STATE.with(|s| s.borrow_mut().args = args);
+}
+
 /// The word after `name`, e.g. the output in `--output eDP-1`.
 pub fn arg_value(name: &str) -> Option<String> {
     STATE.with(|s| {
@@ -66,6 +71,11 @@ impl Handle {
 }
 
 pub fn popup_dir(name: &str) -> PathBuf {
+    if name == "ai-usage" {
+        // installed on its own, also without the rest of Dmon
+        let home = util::env_path("AI_USAGE_HOME").unwrap_or_else(|| util::data_home().join("ai-usage"));
+        return home.join("popup");
+    }
     util::config_home().join("sway/waybar").join(format!("{name}-popup"))
 }
 
@@ -94,13 +104,12 @@ fn pid_path(name: &str) -> PathBuf {
 fn active_pid(path: &Path) -> Option<i32> {
     let pid: i32 = util::read_trim(path).parse().ok().filter(|p| *p > 1)?;
     let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
-    let expected = path.file_stem()?.to_str()?.replace('-', "_");
+    let expected = format!("{}_popup", path.file_stem()?.to_str()?.strip_suffix("-popup")?);
     let args: Vec<&[u8]> = cmdline.split(|&b| b == 0).collect();
     let base = |a: &[u8]| a.rsplit(|&b| b == b'/').next().map(<[u8]>::to_vec);
-    let python = args.get(1).and_then(|a| base(a)) == Some(format!("{expected}.py").into_bytes());
     let host = args.first().and_then(|a| base(a)) == Some(b"dmon-popups".to_vec())
         && args.iter().any(|a| *a == expected.as_bytes());
-    (python || host).then_some(pid)
+    host.then_some(pid)
 }
 
 /// Close any popup another process has open, then publish ourselves.
@@ -159,9 +168,13 @@ fn close_current() {
 
 fn show(name: &'static str, args: Vec<String>) {
     // a second trigger for the open popup toggles it closed
-    let current = STATE.with(|s| s.borrow().open.as_ref().map(|o| o.name));
+    // (another of the AI usage buttons moves it there instead)
+    let same = STATE.with(|s| {
+        let s = s.borrow();
+        s.open.as_ref().is_some_and(|o| o.name == name && (name != "ai-usage" || s.args == args))
+    });
     close_current();
-    if current == Some(name) {
+    if same {
         return;
     }
     let generation = STATE.with(|s| {
@@ -172,6 +185,7 @@ fn show(name: &'static str, args: Vec<String>) {
     });
     let handle = Handle(generation);
     let popup = match name {
+        "ai-usage" => aiusage::build(handle),
         "power" => power::build(handle),
         "volume" => volume::build(handle),
         "calendar" => calendar::build(handle),

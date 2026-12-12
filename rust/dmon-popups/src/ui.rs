@@ -57,6 +57,11 @@ pub fn close_on_release(widget: &impl IsA<gtk::Widget>, handle: Handle, armed: R
 
 /// Close when a click lands outside the panel.
 pub fn close_on_outside_click(window: &gtk::Window, panel: &gtk::Box, handle: Handle) {
+    close_on_outside_click_unless(window, panel, handle, Rc::default());
+}
+
+/// The same for a popup that can be pinned open.
+pub fn close_on_outside_click_unless(window: &gtk::Window, panel: &gtk::Box, handle: Handle, pinned: Rc<Cell<bool>>) {
     let armed = Rc::new(Cell::new(false));
     close_on_release(window, handle, armed.clone());
     let panel = panel.clone();
@@ -69,7 +74,7 @@ pub fn close_on_outside_click(window: &gtk::Window, panel: &gtk::Box, handle: Ha
         });
         if let Some((x, y)) = point {
             let a = panel.allocation();
-            armed.set(!(a.x() <= x && x < a.x() + a.width() && a.y() <= y && y < a.y() + a.height()));
+            armed.set(!pinned.get() && !(a.x() <= x && x < a.x() + a.width() && a.y() <= y && y < a.y() + a.height()));
         }
         glib::Propagation::Proceed
     });

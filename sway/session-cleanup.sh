@@ -16,7 +16,7 @@ for p in /proc/[0-9]*; do
   [ -O "$p" ] || continue
   cmd="$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)"
   case "$cmd" in
-    *"/.config/sway/"*.py*|*"/ai_usage_popup.py --serve"*|*"/dmon-daemon "*|*"/dmon-popups serve "*|*"volume-osd"*|*"swayidle -w"*)
+    *"/dmon-daemon "*|*"/dmon-popups "*|*"swayidle -w"*)
       pid="${p#/proc/}"
       [ "$pid" != "$$" ] && kill "$pid" 2>/dev/null ;;
   esac

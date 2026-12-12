@@ -303,17 +303,15 @@ impl Tracker {
 }
 
 fn notify(n: &Notice) {
-    let toast = util::config_home().join("sway/launch-toast.py");
-    if !toast.is_file() || std::env::var_os("WAYLAND_DISPLAY").is_none() {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
         return;
     }
     let status = if n.connected { "Connected" } else { "Disconnected" };
     util::spawn_detached(
-        Command::new("python3")
-            .arg(toast)
-            .arg(&n.title)
+        Command::new(util::popups_program())
+            .arg("launch-toast")
             .args(["--icon", n.icon, "--sub", status, "--done", status, "--instant", "--hold", "1.8"])
-            .args(["--tone", if n.connected { "ok" } else { "warn" }, "--timeout", "5.0"]),
+            .args(["--tone", if n.connected { "ok" } else { "warn" }, "--timeout", "5.0", "--", &n.title]),
     );
 }
 

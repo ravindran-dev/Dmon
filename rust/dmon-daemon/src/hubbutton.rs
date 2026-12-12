@@ -14,8 +14,8 @@ fn popup_is_open(runtime: &std::path::Path) -> bool {
     let args: Vec<&[u8]> = cmdline.split(|&b| b == 0).collect();
     let named = |arg: Option<&&[u8]>, name: &[u8]| arg.is_some_and(|a| a.rsplit(|&b| b == b'/').next() == Some(name));
     pid > 1
-        && (named(args.get(1), b"hub_popup.py")
-            || named(args.first(), b"dmon-popups") && args.contains(&b"hub_popup".as_slice()))
+        && named(args.first(), b"dmon-popups")
+        && args.contains(&b"hub_popup".as_slice())
 }
 
 pub fn main(args: &[String]) -> i32 {

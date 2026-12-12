@@ -253,12 +253,14 @@ class Cli(unittest.TestCase):
         r = e.run("restore", str(arc), check=False, stdin="")
         self.assertEqual(r.returncode, 1)
 
+    @unittest.skipUnless((REPO / "rust/dmon-daemon/target/release/dmon-daemon").is_file(), "build rust/dmon-daemon first")
     def test_autolock_toggle_and_helper_script(self):
         e = Env()
         e.run("init")
         self.assertEqual(e.run("autolock").stdout.strip(), "on")
         self.assertTrue(json.loads(e.run("autolock", "status", "--json").stdout)["autolock"])
         helper = REPO / "sway" / "autolock-enabled.sh"
+        e.env["DMON_DAEMON"] = str(REPO / "rust/dmon-daemon/target/release/dmon-daemon")
         self.assertEqual(subprocess.run([str(helper)], env=e.env).returncode, 0)
 
         e.run("autolock", "off")
@@ -282,8 +284,7 @@ class Cli(unittest.TestCase):
             return Mock(returncode=0, stdout="", stderr="")
 
         with patch.dict(mod["reload_components"].__globals__,
-                        sway_running=lambda: True, run=fake_run, have=lambda _c: False,
-                        restart_popups=lambda: "restarted"):
+                        sway_running=lambda: True, run=fake_run, have=lambda _c: False):
             res = mod["reload_components"](quiet=True)
 
         self.assertEqual(res["sway"], "reloaded")
@@ -292,8 +293,7 @@ class Cli(unittest.TestCase):
 
         calls.clear()
         with patch.dict(mod["reload_components"].__globals__,
-                        sway_running=lambda: False, run=fake_run, have=lambda _c: False,
-                        restart_popups=lambda: "restarted"):
+                        sway_running=lambda: False, run=fake_run, have=lambda _c: False):
             res = mod["reload_components"](quiet=True)
 
         self.assertEqual(res["waybar"], "reloaded")
@@ -322,104 +322,7 @@ class Cli(unittest.TestCase):
         self.assertIn("prefer-$mode", sway_cfg)
 
 
-class PopupPlacement(unittest.TestCase):
-    def test_popup_handoff_closes_old_window_before_publishing_new_pid(self):
-        present = runpy.run_path(str(REPO / "waybar/scripts/popup_warm.py"))["present"]
-        with tempfile.TemporaryDirectory() as directory:
-            old = Path(directory) / "calendar-popup.pid"
-            new = Path(directory) / "power-popup.pid"
-            old.write_text("100")
-
-            def close(_pid, _signal):
-                old.unlink()
-
-            def show():
-                self.assertFalse(old.exists())
-                self.assertEqual(new.read_text(), str(os.getpid()))
-
-            with patch.dict(present.__globals__, active_pid=lambda path: 100 if path.exists() else None):
-                with patch("os.kill", side_effect=close) as kill:
-                    present(Mock(show_animated=show), new)
-            kill.assert_called_once()
-
-    def test_right_edge_clamp_uses_logical_output_width(self):
-        try:
-            motion = runpy.run_path(str(REPO / "waybar/scripts/popup_motion.py"))
-        except (ImportError, ValueError) as error:
-            self.skipTest(str(error))
-        margin = motion["_margin_end"]
-        self.assertEqual(margin(1920, 1785, 412, 10), 10)
-        self.assertEqual(margin(1280, 1145, 412, 10), 10)
-        self.assertEqual(margin(1920, 1280, 400, 10), 440)
-        self.assertEqual(margin(320, 280, 400, 10), 0)
-
-    def test_clock_anchor_uses_live_bar_extent_without_probes(self):
-        try:
-            anchor = runpy.run_path(str(REPO / "waybar/scripts/bar_anchor.py"))
-        except (ImportError, ValueError) as error:
-            self.skipTest(str(error))
-        center = anchor["button_center_x"]
-        with patch.dict(center.__globals__, _text_width=lambda *_: 100, _ipc_query=lambda _: {}):
-            with patch("subprocess.check_output") as probe:
-                wide = center("calendar", 1920, extent={"x": 10, "width": 1900})
-                scaled = center("calendar", 1280, extent={"x": 10, "width": 1260})
-            probe.assert_not_called()
-        self.assertEqual(wide, 1920 / 2 + 63)
-        self.assertEqual(scaled, 1280 / 2 + 63)
-        self.assertEqual(anchor["resolve_button_key"]("netspeed_popup.py"), "wifi")
-
-
 class GpuPanel(unittest.TestCase):
-    SCRIPT = REPO / "waybar/scripts/gpu-status.py"
-
-    def test_status_reads_gpu_and_audio_without_starting_processes(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for address, pci_class, state in (("0000:01:00.0", "0x030000", "suspended"),
-                                              ("0000:01:00.1", "0x040300", "active")):
-                device = root / address
-                (device / "power").mkdir(parents=True)
-                (device / "vendor").write_text("0x10de")
-                (device / "class").write_text(pci_class)
-                (device / "power/runtime_status").write_text(state)
-                (device / "power/control").write_text("auto")
-                (device / "driver").symlink_to(root / "nvidia")
-            module = runpy.run_path(str(self.SCRIPT))
-            with patch.dict(module["nvidia_gpu"].__globals__, PCI=root), patch("subprocess.run") as run:
-                gpu = module["nvidia_gpu"]()
-                value, css_class, tooltip = module["status"](gpu)
-            self.assertEqual((value, css_class), ("sleep", "suspended"))
-            self.assertIn("HDMI audio · active", tooltip)
-            run.assert_not_called()
-
-    def test_click_targets_gpu_helper_and_selected_pci_device(self):
-        toggle = runpy.run_path(str(self.SCRIPT))["toggle_gpu"]
-        gpu = Path("/sys/bus/pci/devices/0000:01:00.0")
-        with tempfile.TemporaryDirectory() as directory:
-            helper = Path(directory) / "dmon-gpu-control"
-            helper.touch()
-            with patch.dict(toggle.__globals__, HELPER=helper), patch("subprocess.run") as run:
-                self.assertEqual(toggle(gpu), 0)
-            run.assert_called_once_with(
-                ["pkexec", "--disable-internal-agent", str(helper), gpu.name, "toggle"],
-                capture_output=True, text=True, timeout=15, check=True,
-            )
-
-    def test_telemetry_runs_only_when_explicitly_awake(self):
-        status = runpy.run_path(str(self.SCRIPT))["status"]
-        with tempfile.TemporaryDirectory() as directory:
-            gpu = Path(directory) / "0000:01:00.0"
-            power = gpu / "power"
-            power.mkdir(parents=True)
-            (power / "runtime_status").write_text("active")
-            (power / "control").write_text("auto")
-            with patch("subprocess.run") as run:
-                self.assertEqual(status(gpu)[:2], ("awake", "active"))
-                run.assert_not_called()
-                (power / "control").write_text("on")
-                run.return_value.stdout = "8, 47\n"
-                self.assertEqual(status(gpu)[:2], ("8% 47°C", "forced-on"))
-                self.assertIn(f"--id={gpu.name}", run.call_args.args[0])
 
     def test_privileged_helper_toggles_only_valid_nvidia_display_function(self):
         set_policy = runpy.run_path(str(REPO / "nvidia/dmon-gpu-control"))["set_policy"]

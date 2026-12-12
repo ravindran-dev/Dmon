@@ -14,7 +14,7 @@
   // A native GTK image button, refreshed only when the hub opens or closes.
   "image#dmon": {
     "multiple": true,
-    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh\" hub-button \"${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/hub-button.py\"",
+    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh\" hub-button",
     "size": 18,
     "signal": 17,
     "on-click-right": "$HOME/.config/sway/waybar/scripts/popup.sh power",
@@ -27,7 +27,7 @@
   },
 
   "custom/ai-claude": {
-    "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider claude",
+    "exec": "$HOME/.local/lib/dmon/dmon-daemon ai-usage bar claude",
     "return-type": "json",
     "interval": 60,
     "signal": 9,
@@ -37,7 +37,7 @@
   },
 
   "custom/ai-codex": {
-    "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider codex",
+    "exec": "$HOME/.local/lib/dmon/dmon-daemon ai-usage bar codex",
     "return-type": "json",
     "interval": 60,
     "signal": 9,
@@ -47,7 +47,7 @@
   },
 
   "custom/ai-antigravity": {
-    "exec": "$HOME/.local/share/ai-usage/waybar-module/module.py --provider antigravity",
+    "exec": "$HOME/.local/lib/dmon/dmon-daemon ai-usage bar antigravity",
     "return-type": "json",
     "interval": 60,
     "signal": 9,
@@ -83,18 +83,18 @@
   },
 
   "custom/window": {
-    "exec": "\"$HOME/.config/sway/dmon-run.sh\" window-title \"$HOME/.config/sway/waybar/scripts/window-title.py\"",
+    "exec": "\"$HOME/.config/sway/dmon-run.sh\" window-title",
     "return-type": "json",
     "escape": false,
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh notifications",
-    "on-click-right": "python3 $HOME/.config/sway/waybar/notifications-popup/notifications_popup.py --toggle-dnd",
-    "on-click-middle": "python3 $HOME/.config/sway/waybar/notifications-popup/notifications_popup.py --clear"
+    "on-click-right": "makoctl mode -t do-not-disturb",
+    "on-click-middle": "makoctl dismiss --all"
   },
 
 
   "custom/media": {
-    "exec": "\"$HOME/.config/sway/dmon-run.sh\" media-visualizer \"$HOME/.config/sway/waybar/scripts/media-visualizer.py\"",
+    "exec": "\"$HOME/.config/sway/dmon-run.sh\" media-visualizer",
     "return-type": "json",
     "escape": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/media-click.sh",
@@ -105,14 +105,14 @@
   },
 
   "custom/hotspot": {
-    "exec": "\"$HOME/.config/sway/dmon-run.sh\" hotspot-status \"$HOME/.config/sway/waybar/hotspot-popup/status.py\" --watch",
+    "exec": "\"$HOME/.config/sway/dmon-run.sh\" hotspot-status --watch",
     "return-type": "json",
     "restart-interval": 2,
     "exec-on-event": false,
     "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰀂 </span>{}",
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh hotspot",
-    "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" hotspot-toggle \"$HOME/.config/sway/waybar/hotspot-popup/hotspot_popup.py\" --toggle"
+    "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" hotspot-toggle"
   },
 
   "tray": {
@@ -164,12 +164,12 @@
   },
 
   "custom/gpu": {
-    "exec": "\"$HOME/.config/sway/dmon-run.sh\" gpu-status \"$HOME/.config/sway/waybar/scripts/gpu-status.py\"",
+    "exec": "\"$HOME/.config/sway/dmon-run.sh\" gpu-status",
     "return-type": "json",
     "interval": 3,
     "signal": 11,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh gpu",
-    "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" gpu-status \"$HOME/.config/sway/waybar/scripts/gpu-status.py\" --toggle",
+    "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" gpu-status --toggle",
     "tooltip": true
   },
 

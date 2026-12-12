@@ -141,10 +141,7 @@ class Stager:
             if script.is_file() and not WAYBAR_SCRIPTS_SKIP.search(script.name):
                 self.put(p, script, f"{w}/scripts/{script.name}", 0o755)
         for d in POPUPS:
-            for f in sorted((self.repo / "waybar" / d).glob("*")):
-                if f.is_file() and (f.suffix == ".py" or f.name == "styles.css"):
-                    mode = 0o755 if f.name.endswith("_popup.py") else 0o644
-                    self.put(p, f, f"{w}/{d}/{f.name}", mode)
+            self.put(p, f"waybar/{d}/styles.css", f"{w}/{d}/styles.css", 0o644)
         # lock, launcher, portal, terminals
         self.put(p, "lock/hyprlock.conf", f"{cfg}/sway/graphite/hyprlock.conf")
         self.put(p, "lock/lockinfo.sh", f"{cfg}/sway/graphite/lockinfo.sh", 0o755)
@@ -157,7 +154,6 @@ class Stager:
         self.put(p, "kitty/dmon.conf", f"{cfg}/kitty/dmon.conf")
         self.put(p, "foot/foot.ini", f"{cfg}/foot/foot.ini")
         self.put(p, "xdg-terminals.list", f"{cfg}/xdg-terminals.list")
-        self.put(p, "wallpaper/wallpaper.py", f"{cfg}/sway/wallpaper/wallpaper.py", 0o755)
         self.put(p, "pipewire-clean-mic.conf", f"{cfg}/pipewire/pipewire.conf.d/60-graphite-clean-mic.conf")
         self.put(p, "applications/thunar.desktop", "/usr/share/dmon/desktop/data/applications/thunar.desktop")
         self.put(p, "applications/org.dmon.Gaming.desktop", "/usr/share/applications/org.dmon.Gaming.desktop")

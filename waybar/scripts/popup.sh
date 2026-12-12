@@ -1,14 +1,12 @@
 #!/bin/sh
-# Open/close a Dmon popup FAST.
-#   popup.sh <wifi|bluetooth|volume|calendar|hotspot> [args]
-# Open already -> close it (toggle). Otherwise wake the warm (pre-imported)
-# popup through its FIFO - no Python/GTK start-up on the click path. If no warm
-# popup is listening (first boot, just updated), fall back to a cold launch.
-W="${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar"
+# Open or close a Dmon popup.
+#   popup.sh <wifi|bluetooth|volume|calendar|hotspot|...> [args]
+# Open already -> close it. Otherwise tell the warm popup process to open it,
+# starting that process first if it is not running (first boot, just updated).
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 name="$1"; shift
 case "$name" in
-  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard) script="$W/$name-popup/${name}_popup.py" ;;
+  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard) ;;
   *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard [args]" >&2; exit 2 ;;
 esac
 
@@ -22,7 +20,12 @@ if [ -n "$pid" ] && grep -qa "${name}_popup" "/proc/$pid/cmdline" 2>/dev/null; t
 fi
 
 fifo="$R/graphite-${name}_popup.fifo"
-if [ -p "$fifo" ] && printf 'show %s\n' "$*" | dd of="$fifo" oflag=nonblock status=none 2>/dev/null; then
-  exit 0                                      # warm popup is building now
-fi
-exec python3 "$script" "$@"                   # cold fallback
+show() { [ -p "$fifo" ] && printf 'show %s\n' "$*" | dd of="$fifo" oflag=nonblock status=none 2>/dev/null; }
+show "$@" && exit 0
+setsid -f "${XDG_CONFIG_HOME:-$HOME/.config}/sway/popups-serve.sh" >/dev/null 2>&1
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  sleep 0.1
+  show "$@" && exit 0
+done
+notify-send -a Dmon "The $name popup did not start" "Run install-dmon.sh to repair Dmon."
+exit 1

@@ -13,6 +13,9 @@ const BAR_GAP: i32 = 6;
 
 /// Leave with the sway session.
 pub fn watch_session() {
+    if sway::session_gone() {
+        return; // another compositor: its own end closes our display
+    }
     glib::timeout_add_seconds_local(5, || {
         if sway::session_gone() {
             std::process::exit(0);
