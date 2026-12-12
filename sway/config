@@ -58,7 +58,8 @@ exec python3 /home/ravi/.config/sway/sni-watcher.py
 exec_always sh -c 'tokens="${XDG_CONFIG_HOME:-$HOME/.config}/dmon/theme/tokens.json"; if [ -f "$tokens" ]; then mode="$(jq -r .mode "$tokens" 2>/dev/null || (grep -q mode...light "$tokens" && echo light || echo dark))"; [ "$mode" = light ] || mode=dark; gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode"; cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)"; if [ "$mode" = light ]; then case "$cur" in *Adwaita-dark*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita;; *Breeze-Dark*) gsettings set org.gnome.desktop.interface gtk-theme Breeze;; esac; else case "$cur" in *Adwaita-dark*|*Breeze-Dark*) ;; *Adwaita*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark;; *Breeze*) gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark;; esac; fi; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark; fi'
 # The sway bar lives in ~/.config/sway/waybar so the Hyprland waybar setup in
 # ~/.config/waybar stays untouched.
-exec_always sh -c 'pkill -x waybar 2>/dev/null && for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x waybar >/dev/null || break; sleep 0.1; done; pkill -KILL -x waybar 2>/dev/null || true; for _ in 1 2 3 4 5 6 7 8 9 10; do busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1 && break; sleep 0.05; done; exec waybar -c "$HOME/.config/sway/waybar/config" -s "$HOME/.config/sway/waybar/style.css"'
+# waybar-run.sh shields the bar from early refresh signals and restarts it if it dies.
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar-run.sh"
 # mako owns notifications in sway; swaync (Hyprland's daemon) is D-Bus
 # activated and would otherwise grab org.freedesktop.Notifications first.
 exec sh -c 'pkill -x swaync; sleep 0.3; if [ -x "$HOME/.local/libexec/dmon/mako" ]; then exec "$HOME/.local/libexec/dmon/mako"; fi; exec mako'
