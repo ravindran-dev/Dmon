@@ -14,7 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import VERSION, executor, hardware, packages, storage, targetconf
+from . import VERSION, executor, hardware, menu, packages, storage, targetconf
 from .model import GiB, Disk, InstallPlan, Secrets, human
 
 LIME, DIM, BOLD, RED, OFF = "\033[38;2;184;245;61m", "\033[2m", "\033[1m", "\033[38;2;255;92;122m", "\033[0m"
@@ -55,6 +55,11 @@ def ask(prompt: str, default: str = "") -> str:
 
 def choose(prompt: str, options: list[tuple[str, str]], default: str = "") -> str:
     out(f"\n{BOLD}{prompt}{OFF}")
+    if menu.interactive():
+        keys = [k for k, _ in options]
+        picked = menu.select([k or "(off)" for k in keys], [(desc, DIM) for _, desc in options],
+                             keys.index(default) if default in keys else 0)
+        return keys[picked]
     for i, (key, desc) in enumerate(options, 1):
         mark = f"{LIME}*{OFF}" if key == default else " "
         out(f" {mark} {i:>2}) {key:<14} {DIM}{desc}{OFF}")
@@ -63,6 +68,12 @@ def choose(prompt: str, options: list[tuple[str, str]], default: str = "") -> st
         if v.isdigit() and 1 <= int(v) <= len(options):
             return options[int(v) - 1][0]
         out(f"{RED}enter 1-{len(options)}{OFF}")
+
+
+def pause() -> None:
+    """Keep a message on screen until it is read; the menu clears the screen."""
+    if menu.interactive():
+        ask("press Enter to continue")
 
 
 def yes(prompt: str, default: bool = False) -> bool:
@@ -134,6 +145,7 @@ class Wizard:
 
     def menu(self) -> bool:
         """Main menu. Returns True when the user chose Install and confirmed."""
+        last = 0
         while True:
             p, d = self.plan, self.disk()
             rows = [
@@ -151,29 +163,40 @@ class Wizard:
                 ("Optional software", ", ".join(p.extra_packages) or "none"),
                 ("Bootloader", f"GRUB{' + other OS detection' if p.os_prober else ''}"),
             ]
-            out(f"\n{BOLD}Dmon installation{OFF}  {DIM}(pick a number to change it){OFF}")
-            for i, (k, v) in enumerate(rows, 1):
-                out(f"  {i:>2}) {k:<18} {LIME if 'not' not in v else RED}{v}{OFF}")
-            out(f"  {len(rows) + 1:>2}) {BOLD}Review and install{OFF}")
-            out(f"  {len(rows) + 2:>2}) Save plan to a file    {len(rows) + 3:>2}) Quit")
-            v = ask("choice")
-            if not v.isdigit():
+            entries = rows + [("Review and install", ""), ("Save plan to a file", ""), ("Quit", "")]
+            n = self.pick(entries, last) + 1
+            if not n:
                 continue
-            n = int(v)
+            last = n - 1
+            menu.clear()
             if n == len(rows) + 1:
                 if self.review():
                     return True
-                continue
-            if n == len(rows) + 2:
+                pause()
+            elif n == len(rows) + 2:
                 path = ask("save to", "/root/dmon-plan.json")
                 Path(path).write_text(self.plan.to_json() + "\n")
                 os.chmod(path, 0o600)
                 out(f"saved (passwords are never saved): {path}")
-                continue
-            if n == len(rows) + 3:
+                pause()
+            elif n == len(rows) + 3:
                 return False
-            if 1 <= n <= len(rows):
+            else:
                 self.edit(rows[n - 1][0])
+            if menu.interactive():
+                menu.clear()
+                self.welcome()
+
+    def pick(self, entries: list[tuple[str, str]], last: int) -> int:
+        """Show the main menu; returns the chosen row, or -1 for unusable input."""
+        out(f"\n{BOLD}Dmon installation{OFF}  {DIM}(choose a setting to change it){OFF}")
+        values = [(v, RED if "not" in v else LIME) for _, v in entries]
+        if menu.interactive():
+            return menu.select([k for k, _ in entries], values, last)
+        for i, ((k, v), (_, colour)) in enumerate(zip(entries, values), 1):
+            out(f"  {i:>2}) {k:<18} {colour}{v}{OFF}")
+        v = ask("choice")
+        return int(v) - 1 if v.isdigit() and 1 <= int(v) <= len(entries) else -1
 
     def _net(self) -> bool:
         if not hasattr(self, "_net_cache"):
@@ -192,6 +215,7 @@ class Wizard:
         elif key == "Internet":
             out("Connect with:  nmtui  (or the network icon on the live desktop).  Wired networks connect"
                 " automatically. The Full ISO can install without internet.")
+            pause()
             self.__dict__.pop("_net_cache", None)
         elif key == "Mirrors region":
             p.mirror_region = ask("country for mirror ranking (empty = automatic)", p.mirror_region)
@@ -201,6 +225,7 @@ class Wizard:
                 p.timezone = tz
             else:
                 out(f"{RED}unknown timezone{OFF}")
+                pause()
         elif key == "Disk":
             self.pick_disk()
         elif key == "Storage mode":
@@ -270,6 +295,7 @@ class Wizard:
         ds = self.disks()
         if not ds:
             out(f"{RED}no installable disks found (the live USB itself is never offered){OFF}")
+            pause()
             return
         out(f"\n{BOLD}Disks{OFF} {DIM}(the live USB is not listed){OFF}")
         for i, d in enumerate(ds, 1):
@@ -294,10 +320,12 @@ class Wizard:
         d = self.disk()
         if not d:
             out(f"{RED}choose a disk first{OFF}")
+            pause()
             return
         if not d.free:
             out(f"{RED}{d.path} has no unallocated space. Nothing will be changed. Shrink a partition with "
                 f"its own operating system's tools first.{OFF}")
+            pause()
             return
         opts = [(str(f.start), f"{human(f.size * d.sector_size)} at sector {f.start}") for f in d.free]
         self.plan.free_region_start = int(choose("Unallocated region", opts, str(self.plan.free_region_start)))
@@ -307,6 +335,7 @@ class Wizard:
         d = self.disk()
         if not d:
             out(f"{RED}choose a disk first{OFF}")
+            pause()
             return
         out(f"Manual partitioning of {d.path}. Add assignments; empty mount point when done.")
         self.plan.manual = []
