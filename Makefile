@@ -19,6 +19,8 @@ lint:
 test:
 	python3 -m unittest discover -s tests
 	python3 -m unittest discover -s linux/tests
+	cargo test --release --locked --manifest-path rust/dmon-daemon/Cargo.toml
+	cargo test --release --locked --manifest-path rust/dmon-popups/Cargo.toml
 
 keys:
 	$(B)/keys.sh dev

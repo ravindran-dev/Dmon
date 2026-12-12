@@ -1,0 +1,53 @@
+//! Dmon Desktop background daemons and Waybar modules, one binary.
+mod autotiling;
+mod devices;
+mod examlog;
+mod gpu;
+mod hotspot;
+mod hubbutton;
+mod openwatch;
+mod openwhispr;
+mod renumber;
+mod sni;
+mod sway;
+mod title;
+mod util;
+mod visualizer;
+mod wallpaper;
+mod wifi;
+
+const COMMANDS: &str = "autotiling workspace-renumber device-monitor wifi-smart-switch window-title \
+media-visualizer exam-log sni-watcher open-watch openwhispr gpu-status hub-button hotspot-status wallpaper";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (name, rest) = match args.split_first() {
+        Some((n, r)) => (n.as_str(), r),
+        None => ("", &args[..]),
+    };
+    // show up as e.g. "dmon:autotiling" in ps/top (15 characters at most)
+    if let Ok(comm) = std::ffi::CString::new(format!("dmon:{name}")) {
+        // SAFETY: a valid NUL-terminated string; the kernel truncates it.
+        unsafe { libc::prctl(libc::PR_SET_NAME, comm.as_ptr()) };
+    }
+    std::process::exit(match name {
+        "autotiling" => autotiling::main(),
+        "workspace-renumber" => renumber::main(),
+        "device-monitor" => devices::main(rest),
+        "wifi-smart-switch" => wifi::main(rest),
+        "window-title" => title::main(),
+        "media-visualizer" => visualizer::main(),
+        "exam-log" => examlog::main(rest),
+        "sni-watcher" => sni::main(),
+        "open-watch" => openwatch::main(),
+        "openwhispr" => openwhispr::main(rest),
+        "gpu-status" => gpu::main(rest),
+        "hub-button" => hubbutton::main(rest),
+        "hotspot-status" => hotspot::main(rest),
+        "wallpaper" => wallpaper::main(rest),
+        _ => {
+            eprintln!("usage: dmon-daemon <{}>", COMMANDS.replace(' ', "|"));
+            2
+        }
+    });
+}

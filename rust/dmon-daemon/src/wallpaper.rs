@@ -1,0 +1,342 @@
+//! Wallpaper backend for awww: list, apply, restore, retheme, thumbnails.
+//! Cache names and the state file are those of wallpaper.py.
+use crate::{sway, util};
+use serde_json::{Value, json};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+const SYSTEM_DIR: &str = "/usr/share/backgrounds/dmon"; // shipped by dmon-wallpapers
+const SYSTEM_SUFFIX: &str = "-1920x1080";
+const EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+const THUMB: &str = "440x248"; // 2x of the 220x124 tile
+const TRANSITION: [&str; 8] = [
+    "--transition-fps", "60", "--transition-type", "any",
+    "--transition-duration", "2", "--transition-bezier", ".43,1.19,1,.4",
+];
+const USAGE: &str = "usage: wallpaper list | set <path> [--mono|--color] | random [--mono|--color] \
+| restore | retheme | thumbs";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wallpaper {
+    pub path: String,
+    pub name: String,
+    pub group: String,
+}
+
+fn cache(kind: &str) -> PathBuf {
+    util::home().join(".cache/graphite-wallpapers").join(kind)
+}
+
+fn sway_dir() -> PathBuf {
+    util::home().join(".config/sway/graphite")
+}
+
+fn files_under(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => files_under(&entry.path(), found), // links to folders are not followed
+            Ok(_) if entry.path().is_file() => found.push(entry.path()),
+            _ => {}
+        }
+    }
+}
+
+fn scan(root: &Path, system: bool) -> Vec<Wallpaper> {
+    let mut files = Vec::new();
+    files_under(root, &mut files);
+    files.retain(|p| {
+        let known = p.extension().is_some_and(|e| EXTENSIONS.contains(&e.to_string_lossy().to_lowercase().as_str()));
+        known && (!system || p.to_string_lossy().ends_with("-1920x1080.png"))
+    });
+    files.sort_by_cached_key(|p| (p.components().count(), p.to_string_lossy().to_lowercase()));
+    files
+        .iter()
+        .map(|p| {
+            let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+            let stem = if system { stem.trim_end_matches(SYSTEM_SUFFIX) } else { &stem };
+            let folders = p.parent().and_then(|d| d.strip_prefix(root).ok());
+            let folders: Vec<_> = folders.into_iter().flatten().map(|c| c.to_string_lossy()).collect();
+            Wallpaper {
+                path: p.to_string_lossy().into_owned(),
+                name: stem.replace(['_', '-'], " ").split_whitespace().collect::<Vec<_>>().join(" "),
+                group: if system { "Dmon".into() } else { folders.join(" / ") },
+            }
+        })
+        .collect()
+}
+
+pub fn wallpapers() -> Vec<Wallpaper> {
+    let mut all = scan(&util::home().join("Pictures/wallpapers"), false);
+    all.extend(scan(Path::new(SYSTEM_DIR), true));
+    all
+}
+
+fn cache_key(path: &str) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
+    let modified = meta.mtime() as i128 * 1_000_000_000 + meta.mtime_nsec() as i128;
+    let text = format!("{path}:{modified}:{}", meta.size());
+    let sum = glib::compute_checksum_for_bytes(glib::ChecksumType::Sha1, &glib::Bytes::from(text.as_bytes())).ok_or("no SHA-1")?;
+    Ok(sum[..16].to_string())
+}
+
+fn run(args: &[&str]) -> Result<(), String> {
+    let out = Command::new(args[0]).args(&args[1..]).stdin(Stdio::null()).output();
+    let out = out.map_err(|e| format!("{}: {e}", args[0]))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&out.stderr);
+    Err(format!("{}: {}", args[0], error.lines().next().unwrap_or("failed")))
+}
+
+/// Render into a private file first: two processes may want the same one.
+fn magick(source: &str, args: &[&str], format: &str, target: &Path) -> Result<(), String> {
+    if target.exists() {
+        return Ok(());
+    }
+    if let Some(dir) = target.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let extension = target.extension().unwrap_or_default().to_string_lossy();
+    let staged = target.with_extension(format!("{}.tmp.{extension}", std::process::id()));
+    let (input, output) = (format!("{source}[0]"), format!("{format}{}", staged.display()));
+    let mut command = vec!["magick", input.as_str()];
+    command.extend_from_slice(args);
+    command.push(&output);
+    let done = run(&command).and_then(|()| std::fs::rename(&staged, target).map_err(|e| e.to_string()));
+    if done.is_err() {
+        let _ = std::fs::remove_file(staged);
+    }
+    done
+}
+
+/// Cached, centre-cropped JPEG thumbnail, generated on demand.
+pub fn thumb(path: &str) -> Result<PathBuf, String> {
+    let target = cache("thumbs").join(format!("{}.jpg", cache_key(path)?));
+    let fill = format!("{THUMB}^");
+    magick(path, &["-thumbnail", &fill, "-gravity", "center", "-extent", THUMB, "-quality", "86"], "", &target)?;
+    Ok(target)
+}
+
+fn output_size() -> (i64, i64) {
+    let outputs = sway::outputs();
+    let mode = outputs.iter().find(|o| o["active"] == true).map(|o| &o["current_mode"]);
+    mode.and_then(|m| Some((m["width"].as_i64()?, m["height"].as_i64()?))).unwrap_or((1920, 1080))
+}
+
+#[derive(Debug, PartialEq)]
+enum Grade {
+    Original,
+    /// Two to four colours running from shadow to highlight.
+    Ramp(Vec<String>),
+    Graphite,
+}
+
+/// The active theme's wallpaper style.
+fn grade(tokens: &Value) -> Grade {
+    let colour = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    match &tokens["wallpaper"] {
+        Value::String(s) if s == "original" => Grade::Original,
+        Value::Array(list) if (2..=4).contains(&list.len()) => {
+            let ramp: Option<Vec<String>> =
+                list.iter().map(|c| c.as_str().filter(|c| colour(c)).map(String::from)).collect();
+            ramp.map_or(Grade::Graphite, Grade::Ramp)
+        }
+        _ => Grade::Graphite,
+    }
+}
+
+/// Theme-matched copy, cached per image, screen size and style.
+fn themed(path: &str) -> Result<String, String> {
+    let (w, h) = output_size();
+    let (size, fill) = (format!("{w}x{h}"), format!("{w}x{h}^"));
+    let fit = ["-resize", &fill, "-gravity", "center", "-extent", &size];
+    let tokens = std::fs::read_to_string(util::home().join(".config/dmon/theme/tokens.json")).unwrap_or_default();
+    let style = grade(&serde_json::from_str(&tokens).unwrap_or(Value::Null));
+    let mut colours = Vec::new();
+    let mut ops: Vec<&str> = Vec::new();
+    let mut suffix = String::new();
+    match &style {
+        Grade::Original => {
+            // full colour, lifted a little for daylight
+            suffix.push_str("-original");
+            ops.extend(fit);
+            ops.extend(["-modulate", "112,95,100", "-clamp", "-sigmoidal-contrast", "2x45%"]);
+        }
+        Grade::Ramp(ramp) => {
+            // gradient map: keeps the picture's depth
+            suffix = ramp.iter().fold("-".into(), |s, c| s + &c[1..]);
+            colours.extend(ramp.iter().map(|c| format!("xc:{c}")));
+            ops.extend(["-colorspace", "Gray"]);
+            ops.extend(fit);
+            ops.extend(["-colorspace", "sRGB", "(", "-size", "1x1"]);
+            ops.extend(colours.iter().map(String::as_str));
+            ops.extend(["+append", "-filter", "triangle", "-resize", "256x1!", ")", "-clut"]);
+        }
+        Grade::Graphite => {
+            // pulled down so brights never glare
+            ops.extend(["-colorspace", "Gray"]);
+            ops.extend(fit);
+            ops.extend(["-level", "0%,140%", "-modulate", "65"]);
+        }
+    }
+    let target = cache("mono").join(format!("{}-{size}{suffix}.png", cache_key(path)?));
+    magick(path, &ops, "PNG24:", &target)?;
+    Ok(target.to_string_lossy().into_owned())
+}
+
+pub struct State {
+    pub path: Option<String>,
+    pub mono: bool,
+}
+
+pub fn state() -> State {
+    let text = std::fs::read_to_string(sway_dir().join("wallpaper.json")).unwrap_or_default();
+    let data: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    State { path: data["path"].as_str().map(String::from), mono: data["mono"] == true }
+}
+
+fn ensure_daemon() {
+    let ready = || run(&["awww", "query"]).is_ok();
+    if ready() {
+        return;
+    }
+    // --no-cache: the choice lives in our state file; awww's own cache would
+    // restore whatever another desktop showed last over it
+    util::spawn_detached(Command::new("awww-daemon").args(["--format", "argb", "--no-cache"]));
+    for _ in 0..50 {
+        if ready() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Blurred, darkened copy for the lock screen, made in the background.
+fn lockscreen(image: &str) {
+    let script = "magick \"$1\" -resize 1920x1080^ -gravity center -extent 1920x1080 \
+                  -blur 0x28 -modulate 55 \"$2\" && mv \"$2\" \"$3\"";
+    let dir = sway_dir();
+    util::spawn_detached(
+        Command::new("sh")
+            .args(["-c", script, "_", image])
+            .arg(dir.join("lockscreen.tmp.png"))
+            .arg(dir.join("lockscreen.png")),
+    );
+}
+
+pub fn apply(path: &str, mono: bool, transition: bool) -> Result<(), String> {
+    let image = if mono { themed(path)? } else { path.to_string() };
+    ensure_daemon();
+    let mut command = vec!["awww", "img", image.as_str()];
+    command.extend_from_slice(if transition { &TRANSITION } else { &["--transition-type", "none"] });
+    run(&command)?;
+    let dir = sway_dir();
+    let save = || {
+        std::fs::create_dir_all(&dir)?;
+        let data = json!({ "path": path, "mono": mono, "image": image });
+        let staged = dir.join(format!("wallpaper.{}.tmp", std::process::id()));
+        std::fs::write(&staged, format!("{}\n", serde_json::to_string_pretty(&data)?))?;
+        std::fs::rename(staged, dir.join("wallpaper.json"))
+    };
+    save().map_err(|e: std::io::Error| format!("could not save the choice: {e}"))?;
+    lockscreen(&image);
+    Ok(())
+}
+
+/// Any wallpaper but the current one.
+pub fn pick_random(all: &[Wallpaper], current: Option<&str>) -> Option<String> {
+    let choices: Vec<&Wallpaper> = all.iter().filter(|w| Some(w.path.as_str()) != current).collect();
+    let mut bytes = [0u8; 8];
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).ok()?;
+    let index = u64::from_ne_bytes(bytes) as usize % choices.len().max(1);
+    choices.get(index).map(|w| w.path.clone())
+}
+
+fn restore(state: State) -> Result<(), String> {
+    if let Some(path) = state.path.filter(|p| Path::new(p).exists()) {
+        return apply(&path, state.mono, false);
+    }
+    // first run: the theme's default render, or the one Dmon Linux installs
+    let default = sway_dir().join("wallpaper.png");
+    let shipped = format!("{SYSTEM_DIR}/dmon-void{SYSTEM_SUFFIX}.png");
+    if default.exists() {
+        ensure_daemon();
+        return run(&["awww", "img", &default.to_string_lossy(), "--transition-type", "none"]);
+    }
+    if Path::new(&shipped).exists() { apply(&shipped, false, false) } else { Ok(()) }
+}
+
+pub fn main(args: &[String]) -> i32 {
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let state = state();
+    let mono = if has("--mono") { true } else { !has("--color") && state.mono };
+    let result = match (args.first().map_or("restore", String::as_str), args.get(1)) {
+        ("list", _) => {
+            let list: Vec<Value> =
+                wallpapers().iter().map(|w| json!({"path": w.path, "name": w.name, "group": w.group})).collect();
+            util::emit(&Value::Array(list));
+            Ok(())
+        }
+        ("set", Some(path)) => apply(path, mono, true),
+        ("random", _) => match pick_random(&wallpapers(), state.path.as_deref()).or(state.path) {
+            Some(path) => apply(&path, mono, true),
+            None => Err("no wallpapers in ~/Pictures/wallpapers".into()),
+        },
+        ("restore", _) => restore(state),
+        ("retheme", _) => match state.path.filter(|p| state.mono && Path::new(p).exists()) {
+            Some(path) => apply(&path, true, true),
+            None => Ok(()),
+        },
+        ("thumbs", _) => {
+            wallpapers().iter().for_each(|w| drop(thumb(&w.path)));
+            Ok(())
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return 2;
+        }
+    };
+    if let Err(e) = &result {
+        eprintln!("wallpaper: {e}");
+    }
+    i32::from(result.is_err())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_pictures_by_depth_then_name() {
+        let root = std::env::temp_dir().join(format!("dmon-wallpaper-test-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Night/City")).unwrap();
+        for f in ["b_second-one.PNG", "A first.jpg", "notes.txt", "Night/City/lights.webp"] {
+            std::fs::write(root.join(f), "x").unwrap();
+        }
+        let found = scan(&root, false);
+        std::fs::remove_dir_all(&root).unwrap();
+        let names: Vec<_> = found.iter().map(|w| (w.name.as_str(), w.group.as_str())).collect();
+        assert_eq!(names, [("A first", ""), ("b second one", ""), ("lights", "Night / City")]);
+    }
+
+    #[test]
+    fn theme_styles_are_validated() {
+        assert_eq!(grade(&json!({"wallpaper": "original"})), Grade::Original);
+        let ramp = json!({"wallpaper": ["#000000", "#B8F53D"]});
+        assert_eq!(grade(&ramp), Grade::Ramp(vec!["#000000".into(), "#B8F53D".into()]));
+        for bad in [json!({}), Value::Null, json!({"wallpaper": ["#000000"]}), json!({"wallpaper": ["#000000", "red; x"]})] {
+            assert_eq!(grade(&bad), Grade::Graphite);
+        }
+    }
+
+    #[test]
+    fn random_avoids_the_current_one() {
+        let all = ["/a", "/b"].map(|p| Wallpaper { path: p.into(), name: String::new(), group: String::new() });
+        assert_eq!(pick_random(&all, Some("/a")).as_deref(), Some("/b"));
+        assert_eq!(pick_random(&all[..1], Some("/a")), None);
+    }
+}

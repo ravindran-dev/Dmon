@@ -1,0 +1,18 @@
+[package]
+name = "dmon-daemon"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Dmon Desktop background daemons and Waybar modules"
+
+[dependencies]
+gio = "0.18"
+glib = "0.18"
+libc = "0.2"
+serde_json = "1"
+toml = "0.8"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

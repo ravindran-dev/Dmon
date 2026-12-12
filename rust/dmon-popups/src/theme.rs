@@ -1,0 +1,91 @@
+//! Design tokens of the active Dmon theme.
+use crate::{host, util};
+use gtk::prelude::*;
+use std::collections::BTreeMap;
+
+pub fn void() -> BTreeMap<String, String> {
+    [
+        ("bg0", "#090B0E"), ("bg1", "#101419"), ("surface", "#181D24"), ("elevated", "#222831"),
+        ("border", "#2A323C"), ("faint", "#46505C"), ("fg", "#F4F6F8"), ("fg2", "#A4ADB8"),
+        ("fg3", "#747E8A"), ("accent", "#B8F53D"), ("accent_hover", "#CCFF65"), ("on_accent", "#0B1003"),
+        ("success", "#48D597"), ("warning", "#F5C451"), ("error", "#F87171"), ("info", "#79AAFF"),
+        ("magenta", "#C49BFF"), ("cyan", "#5FD7E6"), ("overlay", "#FFFFFF"), ("shadow", "#000000"),
+    ]
+    .iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
+}
+
+pub fn tokens_path() -> std::path::PathBuf {
+    util::config_home().join("dmon/theme/tokens.json")
+}
+
+/// The active theme's colours, falling back to Dmon Void.
+pub fn tokens() -> BTreeMap<String, String> {
+    let mut colors = void();
+    let data = std::fs::read_to_string(tokens_path())
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    if let Some(map) = data.as_ref().and_then(|d| d["colors"].as_object()) {
+        for (k, v) in map {
+            if let Some(v) = v.as_str() {
+                colors.insert(k.clone(), v.to_string());
+            }
+        }
+    }
+    colors
+}
+
+pub fn rgb(colors: &BTreeMap<String, String>, name: &str) -> (f64, f64, f64) {
+    let hex = colors.get(name).map_or("#808080", String::as_str).trim_start_matches('#');
+    let part = |i| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).unwrap_or(128) as f64 / 255.0;
+    (part(0), part(2), part(4))
+}
+
+/// A stylesheet written against the palette itself instead of popup.css.
+pub fn css(name: &str, extra: &str, colors: &BTreeMap<String, String>) -> String {
+    let definitions: String = colors.iter().map(|(k, v)| format!("@define-color {k} {v};\n")).collect();
+    let sheet = std::fs::read_to_string(host::popup_dir(name).join("styles.css")).unwrap_or_default();
+    definitions + extra + &sheet.replace("@import url(\"dmon-colors.css\");\n", "")
+}
+
+pub fn install_sheet(name: &str, extra: &str, colors: &BTreeMap<String, String>) {
+    let provider = gtk::CssProvider::new();
+    if let Err(e) = provider.load_from_data(css(name, extra, colors).as_bytes()) {
+        eprintln!("{name} styles failed to load: {e}");
+    }
+    host::install_css(provider);
+}
+
+pub fn rounded_rect(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    use std::f64::consts::PI;
+    let r = r.min(w / 2.0).min(h / 2.0);
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -PI / 2.0, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, PI / 2.0);
+    cr.arc(x + r, y + h - r, r, PI / 2.0, PI);
+    cr.arc(x + r, y + r, r, PI, 3.0 * PI / 2.0);
+    cr.close_path();
+}
+
+/// Stroke the current path with the accent-to-violet edge of Dmon's cards.
+pub fn stroke_edge(cr: &gtk::cairo::Context, colors: &BTreeMap<String, String>, (w, h): (f64, f64), alphas: [f64; 3]) {
+    let edge = gtk::cairo::LinearGradient::new(0.0, 0.0, w, h);
+    for ((stop, name), alpha) in [(0.0, "accent"), (0.5, "border"), (1.0, "magenta")].into_iter().zip(alphas) {
+        let (red, green, blue) = rgb(colors, name);
+        edge.add_color_stop_rgba(stop, red, green, blue, alpha);
+    }
+    let _ = cr.set_source(&edge);
+    cr.set_line_width(1.5);
+    let _ = cr.stroke();
+}
+
+/// The 24 px rounded card behind the launcher and the clipboard.
+pub fn draw_card(colors: &BTreeMap<String, String>, alpha: f64, widget: &gtk::Box, cr: &gtk::cairo::Context) {
+    let (w, h) = (widget.allocated_width() as f64, widget.allocated_height() as f64);
+    rounded_rect(cr, 1.0, 1.0, w - 2.0, h - 2.0, 23.0);
+    let (red, green, blue) = rgb(colors, "bg0");
+    cr.set_source_rgba(red, green, blue, alpha);
+    let _ = cr.fill_preserve();
+    stroke_edge(cr, colors, (w, h), [0.8, 0.9, 0.65]);
+}

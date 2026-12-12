@@ -1,0 +1,232 @@
+//! Waybar "now playing": playerctl metadata plus a cava waveform while playing.
+use crate::util;
+use serde_json::json;
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+const BAR_COUNT: usize = 8;
+const MAX_LABEL: usize = 20;
+const SEP: char = '\x1f';
+/// Resting waveform when nothing is playing.
+const STATIC_WAVE: &str = "▂▂▂▂▂▂▂▂";
+const FORMAT: &str = "{{status}}\x1f{{title}}\x1f{{artist}}";
+
+enum Msg {
+    Track(String),
+    FollowExited,
+    Levels(u64, String),
+}
+
+#[derive(Default)]
+struct State {
+    status: String,
+    title: String,
+    artist: String,
+    wave: String,
+    cache_key: Option<(String, String, String, usize)>,
+}
+
+impl State {
+    fn view(&self) -> (String, &'static str, String) {
+        if self.status.is_empty() {
+            return (STATIC_WAVE.into(), "idle", "Nothing playing".into());
+        }
+        let title = if self.title.is_empty() { "Unknown" } else { &self.title };
+        let label = if self.artist.is_empty() { title.to_string() } else { format!("{title} — {}", self.artist) };
+        let label = util::clip(&label, MAX_LABEL);
+        let by = if self.artist.is_empty() { String::new() } else { format!("\nby {}", self.artist) };
+        let tooltip = format!("{title}{by}\n{}", self.status);
+        if self.status != "Playing" {
+            return (format!("{STATIC_WAVE}  {label}"), "paused", tooltip);
+        }
+        let wave = if self.wave.is_empty() { STATIC_WAVE } else { &self.wave };
+        (format!("{wave}  {label}"), "playing", tooltip)
+    }
+
+    fn render(&mut self) {
+        let (text, class, tooltip) = self.view();
+        let key = (self.status.clone(), self.title.clone(), self.artist.clone(), text.chars().count());
+        if self.cache_key.as_ref() != Some(&key) {
+            self.cache_key = Some(key);
+            let _ = std::fs::write(util::runtime_dir().join("graphite-bar-media.txt"), &text);
+        }
+        util::emit(&json!({"text": text, "class": class, "tooltip": tooltip}));
+    }
+}
+
+fn wave(line: &str) -> Option<String> {
+    let levels: Vec<i64> = line.trim().split(';').filter(|v| !v.is_empty()).map(str::parse).collect::<Result<_, _>>().ok()?;
+    (levels.len() == BAR_COUNT).then(|| levels.iter().map(|&v| BARS[v.clamp(0, 7) as usize]).collect())
+}
+
+fn follow(tx: &Sender<Msg>) -> Option<Child> {
+    let mut cmd = Command::new("playerctl");
+    cmd.args(["--follow", "--format", FORMAT, "metadata"]).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = util::die_with_parent(&mut cmd).spawn().ok()?;
+    let out = child.stdout.take()?;
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
+            if tx.send(Msg::Track(String::from_utf8_lossy(&line).into_owned())).is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(Msg::FollowExited);
+    });
+    Some(child)
+}
+
+/// cava runs only while something is playing.
+struct Cava {
+    child: Option<Child>,
+    generation: u64,
+}
+
+impl Cava {
+    fn start(&mut self, tx: &Sender<Msg>) {
+        if self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None))) {
+            return;
+        }
+        self.stop();
+        let config = util::config_home().join("sway/waybar/media-visualizer-cava.conf");
+        let mut cmd = Command::new("cava");
+        cmd.arg("-p").arg(config).stdout(Stdio::piped()).stderr(Stdio::null());
+        let Ok(mut child) = util::die_with_parent(&mut cmd).spawn() else { return };
+        let Some(out) = child.stdout.take() else { return };
+        self.child = Some(child);
+        let (tx, generation) = (tx.clone(), self.generation);
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some(w) = wave(&line) {
+                    if tx.send(Msg::Levels(generation, w)).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    fn stop(&mut self) {
+        self.generation += 1;
+        if let Some(mut child) = self.child.take() {
+            // SAFETY: signalling our own, not yet reaped, child.
+            unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+pub fn main() -> i32 {
+    let saver_flag = util::runtime_dir().join("graphite-saver");
+    let (tx, rx) = mpsc::channel();
+    let mut state = State::default();
+    let mut cava = Cava { child: None, generation: 0 };
+    let mut saver = false;
+    let mut last_wave = Instant::now() - Duration::from_secs(1);
+    state.render();
+
+    macro_rules! sync {
+        () => {{
+            saver = saver_flag.exists();
+            if state.status == "Playing" {
+                cava.start(&tx);
+            } else {
+                cava.stop();
+                state.wave.clear();
+            }
+        }};
+    }
+    macro_rules! track {
+        ($line:expr) => {{
+            let parts: Vec<&str> = $line.split(SEP).collect();
+            if let [status, title, artist] = parts[..] {
+                (state.status, state.title, state.artist) = (status.into(), title.into(), artist.into());
+                sync!();
+                state.render();
+            }
+        }};
+    }
+
+    // --follow only reports the NEXT change: read what is already playing.
+    match Command::new("playerctl").args(["--format", FORMAT, "metadata"]).stderr(Stdio::null()).output() {
+        Ok(out) => {
+            let line = String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string();
+            if !line.is_empty() {
+                track!(line);
+            }
+        }
+        Err(_) => {
+            util::emit(&json!({"text": STATIC_WAVE, "class": "idle", "tooltip": "playerctl not installed"}));
+            return 1;
+        }
+    }
+    let mut follower = follow(&tx);
+    let mut next_poll = Instant::now() + Duration::from_secs(2);
+    let mut restart_at = None;
+
+    loop {
+        match rx.recv_timeout(next_poll.saturating_duration_since(Instant::now())) {
+            Ok(Msg::Track(line)) => track!(line),
+            Ok(Msg::Levels(generation, w)) => {
+                let due = !saver || last_wave.elapsed() >= Duration::from_millis(143);
+                if generation == cava.generation && state.status == "Playing" && w != state.wave && due {
+                    state.wave = w;
+                    last_wave = Instant::now();
+                    state.render();
+                }
+            }
+            Ok(Msg::FollowExited) => {
+                if let Some(mut c) = follower.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+                restart_at = Some(Instant::now() + Duration::from_millis(1500));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return 1,
+        }
+        if Instant::now() < next_poll {
+            continue;
+        }
+        next_poll = Instant::now() + Duration::from_secs(2);
+        if restart_at.is_some_and(|t| Instant::now() >= t) {
+            follower = follow(&tx);
+            restart_at = None;
+        }
+        if state.status.is_empty() {
+            continue;
+        }
+        sync!(); // follows power-saver on/off
+        // --follow stays silent when a player quits: ask whether any is left
+        let (_, players) = util::run(&["playerctl", "-l"], Duration::from_secs(2));
+        if players.trim().is_empty() {
+            (state.status, state.title, state.artist) = Default::default();
+            sync!();
+            state.render();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_each_state_like_the_bar_expects() {
+        let mut s = State::default();
+        assert_eq!(s.view(), (STATIC_WAVE.into(), "idle", "Nothing playing".into()));
+        (s.status, s.title, s.artist) = ("Paused".into(), "A very long track title".into(), "Band".into());
+        assert_eq!(s.view().0, format!("{STATIC_WAVE}  A very long track t…"));
+        assert_eq!(s.view().2, "A very long track title\nby Band\nPaused");
+        assert_eq!(wave("0;1;2;3;4;5;6;9;"), Some("▁▂▃▄▅▆▇█".into()));
+        assert_eq!(wave("1;2;"), None);
+    }
+}

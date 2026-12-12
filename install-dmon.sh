@@ -134,10 +134,21 @@ else
 fi
 for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh power-mode.sh power-mode.py power-osd.py open-watch.py wifi-smart-switch.py device-monitor.py screenshot.sh screenshot-toast.py launch-toast.py launch.sh file-progress.py exam-mode.sh exam-focus-log.py show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh volume-osd-gtk.py \
-         volume-osd-daemon.sh brightness.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py waybar-run.sh keybindings-list.py polkit-agent.sh polkit-center.sh; do
+         volume-osd-daemon.sh brightness.sh dmon-run.sh popups-serve.sh session-cleanup.sh workspace-renumber.py workspace-renumber-daemon.sh autotiling.py sni-watcher.py waybar-run.sh keybindings-list.py polkit-agent.sh polkit-center.sh; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
 done
 say "config, swayfx.conf, helper scripts"
+if command -v cargo >/dev/null && command -v pkg-config >/dev/null; then
+  for crate in dmon-daemon dmon-popups; do
+    target="${XDG_CACHE_HOME:-$HOME/.cache}/dmon/$crate-build"
+    if CARGO_TARGET_DIR="$target" cargo build --release --locked --manifest-path "$REPO/rust/$crate/Cargo.toml"; then
+      put "$target/release/$crate" "$HOME/.local/lib/dmon/$crate" 755
+      say "Rust $crate"
+    else
+      note "$crate build failed. The Python versions will be used."
+    fi
+  done
+fi
 
 # ---------------------------------------------------------------- waybar (sway-only copy)
 head_ "waybar -> ~/.config/sway/waybar"
@@ -367,13 +378,12 @@ head_ "Dmon theme"
 
 # ---------------------------------------------------------------- warm popups
 # Restart the pre-imported popup servers so they run the code just installed.
+pkill -u "$(id -u)" -x dmon-popups 2>/dev/null || true
 for p in $(pgrep -f -- "_popup.py --serve" || true); do
   [[ "$(cat /proc/$p/comm 2>/dev/null)" == python3 ]] && kill "$p" 2>/dev/null || true
 done
 if [[ -n ${SWAYSOCK:-} ]]; then
-  for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power hub launcher gpu; do
-    (setsid python3 "$W/$p-popup/${p}_popup.py" --serve >/dev/null 2>&1 &)
-  done
+  (setsid "$CFG/sway/popups-serve.sh" >/dev/null 2>&1 &)
   [[ -x $HOME/.local/bin/ai-usage-popup ]] && (setsid "$HOME/.local/bin/ai-usage-popup" --serve >/dev/null 2>&1 &)
 fi
 

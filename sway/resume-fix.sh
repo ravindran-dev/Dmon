@@ -22,4 +22,4 @@ swaymsg 'output * power on'
 "$S/brightness.sh" restore >/dev/null 2>&1
 
 # Re-apply saved wallpaper (awww-daemon --no-cache can reset to 000000 across DPMS/sleep).
-python3 "$S/wallpaper/wallpaper.py" restore >/dev/null 2>&1 9>&- &
+"$S/dmon-run.sh" wallpaper "$S/wallpaper/wallpaper.py" restore >/dev/null 2>&1 9>&- &

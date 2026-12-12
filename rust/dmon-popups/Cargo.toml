@@ -1,0 +1,24 @@
+[package]
+name = "dmon-popups"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Dmon Desktop bar popups, hosted by one warm process"
+
+[dependencies]
+cairo-rs = { version = "0.18", features = ["png"] }
+glib = "0.18"
+gtk = "0.18"
+gtk-layer-shell = { version = "0.8", features = ["v0_6"] }
+libc = "0.2"
+pangocairo = "0.18"
+regex = "1"
+rusqlite = "0.37"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.8"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

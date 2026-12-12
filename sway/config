@@ -41,8 +41,8 @@ include /home/ravi/.config/sway/dmon-theme.conf
 # choice restored at login). swaybg is disabled: sway restarts it on every
 # reload and, being newer on the same background layer, it covers awww.
 swaybg_command -
-exec_always python3 /home/ravi/.config/sway/wallpaper/wallpaper.py restore
-exec python3 /home/ravi/.config/sway/wallpaper/wallpaper.py thumbs
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" wallpaper "${XDG_CONFIG_HOME:-$HOME/.config}/sway/wallpaper/wallpaper.py" restore
+exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" wallpaper "${XDG_CONFIG_HOME:-$HOME/.config}/sway/wallpaper/wallpaper.py" thumbs
 
 ### AUTOSTART
 exec_always systemctl --user set-environment XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
@@ -54,7 +54,7 @@ exec sh -c '[ -x /usr/lib/pam_kwallet_init ] && /usr/lib/pam_kwallet_init'
 # Tray registry that outlives waybar restarts (waybar then only hosts it);
 # without this, every sway reload kills Electron tray icons - and OpenWhispr's
 # control menu with them. Must start before waybar.
-exec python3 /home/ravi/.config/sway/sni-watcher.py
+exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" sni-watcher "${XDG_CONFIG_HOME:-$HOME/.config}/sway/sni-watcher.py"
 exec_always sh -c 'tokens="${XDG_CONFIG_HOME:-$HOME/.config}/dmon/theme/tokens.json"; if [ -f "$tokens" ]; then mode="$(jq -r .mode "$tokens" 2>/dev/null || (grep -q mode...light "$tokens" && echo light || echo dark))"; [ "$mode" = light ] || mode=dark; gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode"; cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)"; if [ "$mode" = light ]; then case "$cur" in *Adwaita-dark*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita;; *Breeze-Dark*) gsettings set org.gnome.desktop.interface gtk-theme Breeze;; esac; else case "$cur" in *Adwaita-dark*|*Breeze-Dark*) ;; *Adwaita*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark;; *Breeze*) gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark;; esac; fi; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark; fi'
 # The sway bar lives in ~/.config/sway/waybar so the Hyprland waybar setup in
 # ~/.config/waybar stays untouched.
@@ -82,11 +82,11 @@ exec sh -c 'agent="${XDG_CONFIG_HOME:-$HOME/.config}/sway/polkit-agent.sh"; if [
 # Stops this session's background scripts on logout so they can't linger and
 # block the next login's copies.
 exec_always /home/ravi/.config/sway/session-cleanup.sh
-exec_always python3 /home/ravi/.config/sway/wifi-smart-switch.py
-exec_always python3 /home/ravi/.config/sway/device-monitor.py
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" wifi-smart-switch "${XDG_CONFIG_HOME:-$HOME/.config}/sway/wifi-smart-switch.py"
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" device-monitor "${XDG_CONFIG_HOME:-$HOME/.config}/sway/device-monitor.py"
 exec_always python3 "${XDG_CONFIG_HOME:-$HOME/.config}/sway/file-progress.py"
 # loading toast while a file is opening
-exec_always python3 "${XDG_CONFIG_HOME:-$HOME/.config}/sway/open-watch.py"
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" open-watch "${XDG_CONFIG_HOME:-$HOME/.config}/sway/open-watch.py"
 # Volume OSD bar. NOT wob: wob has no rounded-corner support at all, and
 # swayfx can't round a layer-shell surface's own content either (only its
 # shadow - see volume-osd-gtk.py's docstring for the full story) - this is
@@ -103,16 +103,16 @@ exec_always /home/ravi/.config/sway/volume-osd-daemon.sh
 exec_always /home/ravi/.config/sway/workspace-renumber-daemon.sh
 # Hyprland-style dwindle: each new window splits along the focused window's
 # longer side (wide -> side by side, tall -> stacked). Single instance via lock.
-exec_always python3 /home/ravi/.config/sway/autotiling.py
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" autotiling "${XDG_CONFIG_HOME:-$HOME/.config}/sway/autotiling.py"
 # OpenWhispr state for the bar button (listening/ready/off). Runs OUTSIDE
 # waybar: waybar's tray is the StatusNotifierWatcher, so asking it from the
 # bar's own image-module exec would deadlock the bar.
-exec_always python3 /home/ravi/.config/sway/waybar/scripts/openwhispr-ctl.py watch
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" openwhispr "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/openwhispr-ctl.py" watch
 # Warm bar popups: GTK pre-imported, waiting on a FIFO, so a click shows the
 # popup without ~0.3 s of Python/GTK start-up (scripts/popup.sh; one lock each).
 # AI usage popup (Claude/Codex limits) pre-started for an instant open
 exec_always $HOME/.local/bin/ai-usage-popup --serve
-exec_always sh -c 'for p in wifi bluetooth volume calendar hotspot wallpaper notifications media power hub launcher gpu clipboard; do [ "$p" = gpu ] && ! grep -qs "^0x10de$" /sys/bus/pci/devices/*/vendor && continue; python3 "$HOME/.config/sway/waybar/$p-popup/${p}_popup.py" --serve & done'
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/popups-serve.sh"
 
 ### TERMINAL
 bindsym $mod+Return exec /home/ravi/.config/sway/launch.sh Terminal utilities-terminal kitty $term
@@ -205,7 +205,7 @@ for_window [class="(?i)open-?whispr" title="Control Panel"] floating enable, res
 
 ### WALLPAPER
 bindsym $mod+w exec $HOME/.config/sway/waybar/scripts/popup.sh wallpaper
-bindsym Ctrl+Alt+w exec python3 $HOME/.config/sway/wallpaper/wallpaper.py random
+bindsym Ctrl+Alt+w exec $HOME/.config/sway/dmon-run.sh wallpaper $HOME/.config/sway/wallpaper/wallpaper.py random
 
 ### KEYBINDINGS POPUP
 # Searchable list of every bindsym in this file, grouped by section (requires wofi).

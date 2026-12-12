@@ -1,0 +1,258 @@
+//! Popup lifecycle: warm FIFO triggers, PID files and "one popup at a time".
+use crate::{bluetooth, calendar, clipboard, gpupanel, hotspotpanel, hub, launcher, media, motion, netspeed, notifications, picker, power, util, volume, wifi};
+use gtk::prelude::*;
+use std::cell::RefCell;
+use std::ffi::CString;
+use std::fs::{File, OpenOptions};
+use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// A built, not yet visible popup.
+pub struct Popup {
+    pub window: gtk::Window,
+    /// Position the panel and map the window.
+    pub show: Box<dyn FnOnce()>,
+    /// Stop timers and child processes before the window goes away.
+    pub cleanup: Box<dyn FnOnce()>,
+}
+
+struct Open {
+    name: &'static str,
+    generation: u64,
+    window: gtk::Window,
+    cleanup: Box<dyn FnOnce()>,
+}
+
+#[derive(Default)]
+struct State {
+    open: Option<Open>,
+    generation: u64,
+    provider: Option<gtk::CssProvider>,
+    args: Vec<String>,
+}
+
+/// Arguments of the trigger that opened the current popup, e.g. `--fixed`.
+pub fn has_arg(name: &str) -> bool {
+    STATE.with(|s| s.borrow().args.iter().any(|a| a == name))
+}
+
+/// The word after `name`, e.g. the output in `--output eDP-1`.
+pub fn arg_value(name: &str) -> Option<String> {
+    STATE.with(|s| {
+        let args = &s.borrow().args;
+        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+    })
+}
+
+thread_local!(static STATE: RefCell<State> = RefCell::default());
+
+/// Lets a popup close itself; a stale handle never closes a newer popup.
+#[derive(Clone, Copy)]
+pub struct Handle(u64);
+
+impl Handle {
+    pub fn close(self) {
+        if STATE.with(|s| s.borrow().open.as_ref().is_some_and(|o| o.generation == self.0)) {
+            close_current();
+        }
+    }
+
+    pub fn is_open(self) -> bool {
+        STATE.with(|s| s.borrow().open.as_ref().is_some_and(|o| o.generation == self.0))
+    }
+}
+
+pub fn popup_dir(name: &str) -> PathBuf {
+    util::config_home().join("sway/waybar").join(format!("{name}-popup"))
+}
+
+/// Apply a popup's stylesheet for as long as it is open (themes are re-read
+/// on every open, so `dmon theme set` needs no restart).
+pub fn install_css(provider: gtk::CssProvider) {
+    let Some(screen) = gtk::gdk::Screen::default() else { return };
+    gtk::StyleContext::add_provider_for_screen(&screen, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    STATE.with(|s| s.borrow_mut().provider = Some(provider));
+}
+
+pub fn load_stylesheet(name: &str) {
+    let provider = gtk::CssProvider::new();
+    let path = popup_dir(name).join("styles.css");
+    if let Err(e) = provider.load_from_path(&path.to_string_lossy()) {
+        eprintln!("{} failed to load: {e}", path.display());
+    }
+    install_css(provider);
+}
+
+fn pid_path(name: &str) -> PathBuf {
+    util::runtime_dir().join(format!("{name}-popup.pid"))
+}
+
+/// The process holding a popup PID file, if it really is that popup.
+fn active_pid(path: &Path) -> Option<i32> {
+    let pid: i32 = util::read_trim(path).parse().ok().filter(|p| *p > 1)?;
+    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let expected = path.file_stem()?.to_str()?.replace('-', "_");
+    let args: Vec<&[u8]> = cmdline.split(|&b| b == 0).collect();
+    let base = |a: &[u8]| a.rsplit(|&b| b == b'/').next().map(<[u8]>::to_vec);
+    let python = args.get(1).and_then(|a| base(a)) == Some(format!("{expected}.py").into_bytes());
+    let host = args.first().and_then(|a| base(a)) == Some(b"dmon-popups".to_vec())
+        && args.iter().any(|a| *a == expected.as_bytes());
+    (python || host).then_some(pid)
+}
+
+/// Close any popup another process has open, then publish ourselves.
+fn publish(name: &str, show: impl FnOnce()) {
+    let runtime = util::runtime_dir();
+    let lock = OpenOptions::new().create(true).append(true).open(runtime.join("dmon-popup-transition.lock")).ok();
+    if let Some(lock) = &lock {
+        // SAFETY: flock on a descriptor we own; released when it is dropped.
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
+    }
+    let own = pid_path(name);
+    let me = std::process::id() as i32;
+    let mut closing = Vec::new();
+    for entry in std::fs::read_dir(&runtime).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path == own || !path.to_string_lossy().ends_with("-popup.pid") {
+            continue;
+        }
+        match active_pid(&path) {
+            Some(pid) if pid != me => {
+                // SAFETY: signalling a process verified to be a Dmon popup.
+                unsafe { libc::kill(pid, libc::SIGUSR1) };
+                closing.push((path, pid));
+            }
+            _ => {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    let deadline = Instant::now() + Duration::from_millis(160);
+    while Instant::now() < deadline && closing.iter().any(|(p, pid)| active_pid(p) == Some(*pid)) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let staged = own.with_extension("pid.new");
+    if std::fs::write(&staged, me.to_string()).is_ok() {
+        let _ = std::fs::rename(staged, &own);
+    }
+    show();
+}
+
+fn close_current() {
+    // take everything out first: cleanup and destroy may call back into us
+    let (open, provider) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        (s.open.take(), s.provider.take())
+    });
+    let Some(open) = open else { return };
+    (open.cleanup)();
+    let _ = std::fs::remove_file(pid_path(open.name));
+    // SAFETY: the window is a toplevel we created and no longer reference.
+    unsafe { open.window.destroy() };
+    if let (Some(provider), Some(screen)) = (provider, gtk::gdk::Screen::default()) {
+        gtk::StyleContext::remove_provider_for_screen(&screen, &provider);
+    }
+}
+
+fn show(name: &'static str, args: Vec<String>) {
+    // a second trigger for the open popup toggles it closed
+    let current = STATE.with(|s| s.borrow().open.as_ref().map(|o| o.name));
+    close_current();
+    if current == Some(name) {
+        return;
+    }
+    let generation = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.generation += 1;
+        s.args = args;
+        s.generation
+    });
+    let handle = Handle(generation);
+    let popup = match name {
+        "power" => power::build(handle),
+        "volume" => volume::build(handle),
+        "calendar" => calendar::build(handle),
+        "clipboard" => clipboard::build(handle),
+        "bluetooth" => bluetooth::build(handle),
+        "media" => media::build(handle),
+        "wallpaper" => picker::build(handle),
+        "hub" => hub::build(handle),
+        "gpu" => gpupanel::build(handle),
+        "launcher" => launcher::build(handle),
+        "notifications" => notifications::build(handle),
+        "netspeed" => netspeed::build(handle),
+        "wifi" => wifi::build(handle),
+        "hotspot" => hotspotpanel::build(handle),
+        _ => return,
+    };
+    STATE.with(|s| {
+        s.borrow_mut().open = Some(Open { name, generation, window: popup.window, cleanup: popup.cleanup })
+    });
+    publish(name, popup.show);
+}
+
+/// The arguments of a `show [args]` line from the FIFO, if there is one.
+fn wants_show(text: &str) -> Option<Vec<String>> {
+    text.lines().find_map(|l| {
+        let mut words = l.split_whitespace().map(String::from);
+        (words.next()? == "show").then(|| words.collect())
+    })
+}
+
+/// Own the warm-start FIFO of one popup. None if a Python server holds it.
+fn listen(name: &'static str) -> Option<(File, File)> {
+    let runtime = util::runtime_dir();
+    let lock = util::single_instance(&runtime.join(format!("graphite-{name}_popup.serve.lock")))?;
+    let path = runtime.join(format!("graphite-{name}_popup.fifo"));
+    if let Ok(c) = CString::new(path.as_os_str().as_encoded_bytes()) {
+        // SAFETY: a valid path; failure (already there) is fine.
+        unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+    }
+    // read+write so there is always a reader for popup.sh and never an EOF
+    let fifo = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(&path).ok()?;
+    let mut reader = fifo.try_clone().ok()?;
+    let source = fifo.as_raw_fd();
+    gtk::glib::source::unix_fd_add_local(source, gtk::glib::IOCondition::IN, move |_, _| {
+        let mut text = Vec::new();
+        let mut chunk = [0u8; 256];
+        while let Ok(n @ 1..) = reader.read(&mut chunk) {
+            text.extend_from_slice(&chunk[..n]);
+        }
+        if let Some(args) = wants_show(&String::from_utf8_lossy(&text)) {
+            show(name, args);
+        }
+        gtk::glib::ControlFlow::Continue
+    });
+    Some((lock, fifo))
+}
+
+pub fn serve(args: &[String]) -> i32 {
+    if gtk::init().is_err() {
+        eprintln!("dmon-popups: no display");
+        return 1;
+    }
+    let held: Vec<_> = crate::PORTED
+        .iter()
+        .filter(|n| args.iter().any(|a| a.strip_suffix("_popup") == Some(n)))
+        .filter_map(|n| listen(n))
+        .collect();
+    if held.is_empty() {
+        return 0; // another warm instance is already waiting
+    }
+    for signal in [libc::SIGUSR1, libc::SIGTERM] {
+        gtk::glib::unix_signal_add_local(signal, move || {
+            close_current();
+            if signal == libc::SIGTERM {
+                gtk::main_quit();
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+    }
+    motion::watch_session();
+    gtk::main();
+    drop(held);
+    0
+}

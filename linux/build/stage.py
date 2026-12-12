@@ -340,6 +340,8 @@ def main(argv=None) -> int:
     ap.add_argument("--keyring", type=Path, help="directory with dmon.gpg, dmon-trusted, dmon-revoked")
     ap.add_argument("--repo-url", help="Server line for dmon-mirrorlist (https:// or file:///)")
     ap.add_argument("--gaming-engine", type=Path, help="prebuilt Rust Gaming Hub engine")
+    ap.add_argument("--daemon", type=Path, help="prebuilt Rust dmon-daemon")
+    ap.add_argument("--popups", type=Path, help="prebuilt Rust popup host")
     ap.add_argument("--only", action="append", choices=ALL + ("keyring", "mirrorlist"))
     a = ap.parse_args(argv)
     repo, out = a.repo.resolve(), a.out.resolve()
@@ -355,6 +357,10 @@ def main(argv=None) -> int:
             getattr(st, name)()
     if a.gaming_engine is not None and (not a.only or "core" in a.only):
         st.put("dmon-core", a.gaming_engine.resolve(), "/usr/lib/dmon/dmon-gaming-engine", 0o755)
+    if a.daemon is not None and (not a.only or "shell" in a.only):
+        st.put("dmon-shell", a.daemon.resolve(), "/usr/lib/dmon/dmon-daemon", 0o755)
+    if a.popups is not None and (not a.only or "shell" in a.only):
+        st.put("dmon-shell", a.popups.resolve(), "/usr/lib/dmon/dmon-popups", 0o755)
     # Normalise permissions: no group/world write anywhere in a package.
     for path in out.rglob("*"):
         if not path.is_symlink():

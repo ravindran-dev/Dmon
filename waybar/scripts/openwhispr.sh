@@ -7,6 +7,7 @@
 set -u
 BIN=/opt/openwhispr/open-whispr
 CTL="$(dirname "$(readlink -f "$0")")/openwhispr-ctl.py"
+RUN="${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh"
 GLYPH=$''   # OpenWhisprFont logo
 running() { pgrep -f "^$BIN" >/dev/null 2>&1; }
 
@@ -33,16 +34,16 @@ case "${1:-status}" in
     fi
     ;;
   toggle)
-    if running; then python3 "$CTL" dictate || notify-send -a "OpenWhispr" "OpenWhispr" "Couldn't reach the app's tray menu"
+    if running; then "$RUN" openwhispr "$CTL" dictate || notify-send -a "OpenWhispr" "OpenWhispr" "Couldn't reach the app's tray menu"
     else setsid -f "$BIN" >/dev/null 2>&1; fi
     ;;
   agent)
-    running && python3 "$CTL" agent
+    running && "$RUN" openwhispr "$CTL" agent
     ;;
   popup)
     exec python3 "$(dirname "$(readlink -f "$0")")/../openwhispr-popup/openwhispr_popup.py"
     ;;
   panel)
-    if running; then python3 "$CTL" panel; else setsid -f "$BIN" >/dev/null 2>&1; fi
+    if running; then "$RUN" openwhispr "$CTL" panel; else setsid -f "$BIN" >/dev/null 2>&1; fi
     ;;
 esac

@@ -11,4 +11,4 @@ LOCK="$XDG_RUNTIME_DIR/workspace-renumber.lock"
 exec 9>"$LOCK"
 flock -n 9 || exit 0
 
-exec python3 "$HOME/.config/sway/workspace-renumber.py"
+exec "$HOME/.config/sway/dmon-run.sh" workspace-renumber "$HOME/.config/sway/workspace-renumber.py"

@@ -38,6 +38,9 @@ def active_pid(path):
         args = (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
         if len(args) >= 2 and os.path.basename(os.fsdecode(args[1])) == expected:
             return pid
+        # the Rust popup host keeps the names of the popups it serves in argv
+        if os.path.basename(os.fsdecode(args[0])) == "dmon-popups" and os.fsencode(expected[:-3]) in args:
+            return pid
     except (OSError, ValueError):
         pass
     return None

@@ -1,0 +1,264 @@
+//! Estimate bar button centres from Dmon's Waybar layout.
+use crate::host;
+use crate::motion::Extent;
+use crate::util::{self, read_trim, run};
+use crate::sway;
+use gtk::pango;
+use gtk::prelude::*;
+use serde_json::Value;
+use std::path::Path;
+use std::time::Duration;
+
+const IGNORE: [&str; 6] = ["lo", "veth", "docker", "br-", "virbr", "p2p-"];
+const PROBE: Duration = Duration::from_millis(350);
+
+fn text_width(text: &str) -> f64 {
+    let window = gtk::OffscreenWindow::new();
+    let label = gtk::Label::new(None);
+    window.add(&label);
+    let layout = pango::Layout::new(&label.pango_context());
+    layout.set_font_description(Some(&pango::FontDescription::from_string("JetBrainsMono Nerd Font 13px")));
+    layout.set_text(text);
+    let width = layout.pixel_size().0;
+    // SAFETY: a throwaway window nobody else holds.
+    unsafe { window.destroy() };
+    width as f64
+}
+
+pub fn active_output() -> Option<Value> {
+    let outputs: Vec<Value> =
+        sway::outputs().into_iter().filter(|o| o["active"] == true && o["rect"].is_object()).collect();
+    if let Some(name) = host::arg_value("--output").or_else(|| std::env::var("WAYBAR_OUTPUT_NAME").ok()) {
+        if let Some(o) = outputs.iter().find(|o| o["name"] == name.as_str()) {
+            return Some(o.clone());
+        }
+    }
+    outputs.iter().find(|o| o["focused"] == true).or(outputs.first()).cloned()
+}
+
+/// The monitor showing the focused sway output.
+pub fn active_monitor(window: &gtk::Window) -> Option<gtk::gdk::Monitor> {
+    use gtk::gdk::prelude::*;
+    let display = gtk::prelude::WidgetExt::display(window);
+    let rect = active_output().map(|o| o["rect"].clone());
+    let at = |k: &str| rect.as_ref().and_then(|r| r[k].as_i64()).map(|v| v as i32);
+    (0..display.n_monitors())
+        .filter_map(|i| display.monitor(i))
+        .find(|m| Some(m.geometry().x()) == at("x") && Some(m.geometry().y()) == at("y"))
+        .or_else(|| display.monitor(0))
+}
+
+fn media_text() -> String {
+    let cached = read_trim(util::runtime_dir().join("graphite-bar-media.txt"));
+    if cached.is_empty() { "▁▁▁▁▁▁▁▁".into() } else { cached }
+}
+
+fn left_position(key: &str, extent: Option<Extent>) -> Option<f64> {
+    let mut x = extent.map_or(10.0, |e| e.x) + 1.0;
+    x += 18.0 + 20.0 + 2.0 + 4.0; // monogram, padding, margin and module gap
+    x += 6.0;
+    let mut names: Vec<String> =
+        sway::workspaces().iter().filter_map(|w| w["name"].as_str().map(String::from)).collect();
+    if names.is_empty() {
+        names.push("1".into());
+    }
+    for name in names {
+        x += text_width(&name).max(22.0) + 14.0 + 3.0;
+    }
+    x += 4.0;
+    let media = text_width(&media_text()) + 24.0;
+    let media_cx = x + media / 2.0;
+    x += media + 6.0 + 4.0 + 6.0 + 1.0 + 3.0;
+    match key {
+        "media" => Some(media_cx),
+        "ai-claude" => Some(x + 14.0),
+        "ai-codex" => Some(x + 42.0),
+        "ai-antigravity" => Some(x + 70.0),
+        "ai-all" => Some(x + 42.0),
+        _ => None,
+    }
+}
+
+fn probe_pulseaudio() -> String {
+    let (ok, mute) = run(&["pactl", "get-sink-mute", "@DEFAULT_SINK@"], PROBE);
+    if ok && mute.to_lowercase().contains("yes") {
+        return "\u{F075F} mute".into();
+    }
+    let (ok2, volume) = run(&["pactl", "get-sink-volume", "@DEFAULT_SINK@"], PROBE);
+    let percent = volume
+        .split_whitespace()
+        .find(|t| t.strip_suffix('%').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())));
+    match percent {
+        Some(p) if ok && ok2 => format!("\u{F057E} {p}"),
+        _ => "\u{F057E} 50%".into(),
+    }
+}
+
+fn probe_network() -> String {
+    let mut iface = std::fs::read_to_string("/proc/net/route").ok().and_then(|routes| {
+        routes.lines().skip(1).find_map(|line| {
+            let p: Vec<&str> = line.split_whitespace().collect();
+            (p.len() >= 8 && p[1] == "00000000" && u32::from_str_radix(p[3], 16).is_ok_and(|f| f & 1 != 0))
+                .then(|| p[0].to_string())
+        })
+    });
+    if iface.is_none() {
+        let mut names: Vec<String> = std::fs::read_dir("/sys/class/net")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        iface = names.into_iter().find(|n| {
+            !IGNORE.iter().any(|p| n.starts_with(p)) && read_trim(format!("/sys/class/net/{n}/operstate")) == "up"
+        });
+    }
+    let Some(iface) = iface else { return "\u{F092E} offline".into() };
+    if Path::new(&format!("/sys/class/net/{iface}/wireless")).is_dir() {
+        let (ok, ssid) = run(&["iwgetid", &iface, "-r"], PROBE);
+        return match ssid.trim() {
+            s if ok && !s.is_empty() => format!("\u{F0928} {s}"),
+            _ => "\u{F0928} wifi".into(),
+        };
+    }
+    "\u{F0200} wired".into()
+}
+
+fn probe_hotspot() -> String {
+    let on = Path::new("/run/graphite-hotspot/active").exists() || {
+        let (ok, out) = run(&["nmcli", "-t", "-e", "no", "-f", "NAME", "connection", "show", "--active"], PROBE);
+        ok && out.lines().any(|l| l == "Waybar-Hotspot")
+    };
+    format!("\u{F0002} {}", if on { "on" } else { "off" })
+}
+
+fn probe_bluetooth() -> String {
+    let (ok, show) = run(&["bluetoothctl", "show"], PROBE);
+    if !ok {
+        return "\u{F00AF} on".into();
+    }
+    if !show.contains("Powered: yes") {
+        return "\u{F00B2} off".into();
+    }
+    let (_, devices) = run(&["bluetoothctl", "devices", "Connected"], PROBE);
+    match devices.trim().lines().next().map(|l| l.splitn(3, ' ').collect::<Vec<_>>()) {
+        Some(p) if p.len() == 3 => format!("\u{F00B1} {}", p[2]),
+        _ => "\u{F00AF} on".into(),
+    }
+}
+
+fn probe_memory() -> String {
+    let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let field = |key: &str| {
+        info.lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix(':')?.split_whitespace().next()?.parse::<f64>().ok())
+    };
+    match (field("MemTotal"), field("MemAvailable")) {
+        (Some(total), Some(free)) if total > 0.0 => {
+            format!("\u{F035B} {}%", ((1.0 - free / total) * 100.0).round_ties_even())
+        }
+        _ => "\u{F035B} 40%".into(),
+    }
+}
+
+/// "" when there is no NVIDIA GPU (the module is hidden).
+fn probe_gpu() -> String {
+    let nvidia = std::fs::read_dir("/sys/bus/pci/devices").into_iter().flatten().flatten().any(|d| {
+        read_trim(d.path().join("vendor")) == "0x10de" && read_trim(d.path().join("class")).starts_with("0x03")
+    });
+    if !nvidia {
+        return String::new();
+    }
+    let cached = read_trim(util::runtime_dir().join("graphite-bar-gpu.txt"));
+    if cached.is_empty() { "\u{F08AE} n/a".into() } else { cached }
+}
+
+/// "" on computers without a battery.
+fn probe_battery() -> String {
+    let mut names: Vec<_> = std::fs::read_dir("/sys/class/power_supply")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("BAT"))
+        .map(|e| e.path())
+        .collect();
+    names.sort();
+    let Some(battery) = names.first() else { return String::new() };
+    let mut capacity = read_trim(battery.join("capacity"));
+    if capacity.is_empty() {
+        capacity = "80".into();
+    }
+    match read_trim(battery.join("status")).as_str() {
+        "Charging" => format!("\u{F140B} \u{F0079} {capacity}%"),
+        "Not charging" => format!("\u{F06A5} {capacity}%"),
+        _ => format!("\u{F0079} {capacity}%"),
+    }
+}
+
+/// Width of a bar module; hidden (empty) modules take no space.
+fn module_width(text: &str, inset: f64) -> f64 {
+    if text.is_empty() { 0.0 } else { text_width(text) + inset }
+}
+
+fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> {
+    let mut rx = extent.map_or(width as f64 - 10.0, |e| e.x + e.width) - 1.0;
+    let (group_edge, inset, group_gap) = (3.0, 18.0, 4.0);
+    rx -= 4.0 + group_edge;
+    let power = text_width("\u{F0425}").max(16.0) + inset;
+    if key == "power" {
+        return Some(rx - power / 2.0);
+    }
+    rx -= power + group_edge + group_gap;
+    if key == "gpu" {
+        let sx = rx - group_edge;
+        let battery = module_width(&probe_battery(), inset);
+        let gpu = module_width(&probe_gpu(), inset);
+        return Some(sx - battery - (16.0 + inset) - gpu / 2.0);
+    }
+    let system = module_width("\u{F0EE0} 15%", inset)
+        + module_width(&probe_memory(), inset)
+        + module_width(&probe_gpu(), inset)
+        + 16.0
+        + inset
+        + module_width(&probe_battery(), inset)
+        + 2.0 * group_edge;
+    rx -= system + group_gap + group_edge;
+    let probes: [(&str, fn() -> String); 4] = [
+        ("bluetooth", probe_bluetooth),
+        ("hotspot", probe_hotspot),
+        ("wifi", probe_network),
+        ("volume", probe_pulseaudio),
+    ];
+    let texts: Vec<_> = probes.map(|(k, f)| (k, std::thread::spawn(f))).into_iter().collect();
+    for (name, handle) in texts {
+        let w = text_width(&handle.join().unwrap_or_default()) + inset;
+        if name == key {
+            return Some(rx - w / 2.0);
+        }
+        rx -= w;
+    }
+    None
+}
+
+pub fn button_center_x(key: &str, width: i32, extent: Option<Extent>) -> Option<f64> {
+    if key == "calendar" {
+        let center = extent.map_or(width as f64 / 2.0, |e| e.x + e.width / 2.0);
+        // the clock is the right half of the centre group, after the window title
+        let mut title = None;
+        if let Some(tree) = sway::tree() {
+            sway::walk(&tree, |n, _| {
+                if title.is_none() && n["focused"] == true && matches!(n["type"].as_str(), Some("con" | "floating_con")) {
+                    title = Some(n["name"].as_str().unwrap_or("").to_string());
+                }
+            });
+        }
+        let title = util::clip(&title.unwrap_or_default(), 26);
+        let label = text_width(format!("\u{F05AF} {title}").trim_end()) + 26.0;
+        return Some(center + label / 2.0);
+    }
+    if key == "media" || key.starts_with("ai-") {
+        return left_position(key, extent);
+    }
+    right_position(width, extent, key)
+}
