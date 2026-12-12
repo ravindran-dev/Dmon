@@ -185,7 +185,9 @@ class Stager:
         bar = cfg / "sway/waybar/config"
         text = bar.read_text()
         for mod in WAYBAR_DROP_MODULES:
-            text = re.sub(rf',\s*"{re.escape(mod)}"', "", text)
+            # only list entries: "name": {...} is the module's definition, and cutting
+            # its key out left invalid JSON (no bar at all on installed systems)
+            text = re.sub(rf',\s*"{re.escape(mod)}"(?!\s*:)', "", text)
             text = re.sub(rf'"{re.escape(mod)}"\s*,\s*', "", text)
         bar.write_text(text)
         # author home -> placeholder in every text file
