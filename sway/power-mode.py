@@ -51,6 +51,25 @@ def _run(cmd: list[str]) -> str:
         return ""
 
 
+OSD = pathlib.Path(__file__).resolve().with_name("power-osd.py")
+OSD_PROFILES = ("performance", "balanced", "power-saver")
+_shown_profile = None
+
+
+def _show_osd(profile: str):
+    """Centre-screen popup, only when the profile really changed."""
+    global _shown_profile
+    if profile == _shown_profile or profile not in OSD_PROFILES:
+        return
+    _shown_profile = profile
+    if OSD.is_file():
+        try:
+            subprocess.Popen([sys.executable, str(OSD), profile], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+
+
 def _current_profile() -> str:
     return _run(["powerprofilesctl", "get"]) or "balanced"
 
@@ -207,11 +226,12 @@ def _clear_timer():
 
 def _acquire_lock():
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-    fd = open(LOCK_FILE, "w")
+    fd = open(LOCK_FILE, "a+")                # "w" would wipe the running daemon's PID
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         sys.exit(0)
+    fd.truncate(0)
     fd.write(str(os.getpid()))
     fd.flush()
     return fd
@@ -260,10 +280,13 @@ def main():
     if _last_on_battery and _current_profile() != "power-saver":
         _run(["powerprofilesctl", "set", "power-saver"])
     apply_for_profile()
+    global _shown_profile
+    _shown_profile = _current_profile()      # no popup just for logging in
 
     def on_pp_changed(_proxy, changed, _invalidated):
         d = changed.unpack()
         if "ActiveProfile" in d:
+            _show_osd(str(d["ActiveProfile"]))
             _schedule_apply(str(d["ActiveProfile"]))
 
     def on_up_changed(_proxy, changed, _invalidated):
