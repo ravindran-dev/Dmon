@@ -22,7 +22,8 @@ repo="$DMON_OUT/repo/$DMON_CHANNEL/$ARCH"
 kind="$variant"
 if [[ ${DMON_TEST_HOOKS:-0} == 1 ]]; then kind="$variant-test"; fi
 work="$DMON_OUT/iso/work-$kind"; prof="$DMON_OUT/iso/profile-$kind"; isodir="$DMON_OUT/iso"
-rm -rf "$work" "$prof"; mkdir -p "$isodir"
+# a rootless build leaves files owned by mapped users: remove them in the same namespace
+"${key_command[@]}" rm -rf "$work" "$prof"; mkdir -p "$isodir"
 
 say "assembling profile from releng + linux/iso/profile ($variant)"
 cp -a "$releng" "$prof"
