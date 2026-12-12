@@ -34,6 +34,7 @@ mod overlay;
 mod picker;
 mod power;
 mod search;
+mod sharepicker;
 mod shottoast;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/sway.rs"]
@@ -68,10 +69,11 @@ fn main() {
         Some("volume-osd") => std::process::exit(osd::volume()),
         Some("power-osd") => std::process::exit(osd::power(&args[1..])),
         Some("file-progress") => std::process::exit(fileprogress::main()),
+        Some("share-picker") => std::process::exit(sharepicker::main()),
         _ => {
             eprintln!(
                 "usage: dmon-popups list | serve <name_popup>... | hotspot-toggle | launch-toast NAME ... | \
-                 screenshot-toast FILE | volume-osd | power-osd PROFILE | file-progress"
+                 screenshot-toast FILE | volume-osd | power-osd PROFILE | file-progress | share-picker"
             );
             std::process::exit(2);
         }

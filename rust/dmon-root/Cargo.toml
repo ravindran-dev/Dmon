@@ -1,0 +1,19 @@
+[package]
+name = "dmon-root"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The two Dmon helpers that run as root: power daemon and NVIDIA runtime power"
+
+[dependencies]
+gio = "0.18"
+glib = "0.18"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

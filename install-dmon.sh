@@ -176,7 +176,8 @@ say "bar, popups, media visualizer"
 
 # ---------------------------------------------------------------- root pieces
 stale=0
-for pair in hotspot/graphite-hotspot-helper:graphite-hotspot-helper hotspot/graphite-hotspot-helper:graphite-hotspot-ap system/graphite-powerd:graphite-powerd; do
+"$REPO/rust/dmon-root/build.sh" >/dev/null || stale=1
+for pair in hotspot/graphite-hotspot-helper:graphite-hotspot-helper hotspot/graphite-hotspot-helper:graphite-hotspot-ap rust/dmon-root/target/release/graphite-powerd:graphite-powerd; do
   cmp -s "$REPO/${pair%:*}" "/usr/local/bin/${pair#*:}" || stale=1
 done
 if ((stale)); then
@@ -211,7 +212,7 @@ fi
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/style.css"       "$CFG/wofi/style.css"
 put "$REPO/portal/wlr-sway.conf" "$CFG/xdg-desktop-portal-wlr/sway"
-put "$REPO/portal/share-picker.py" "$CFG/xdg-desktop-portal-wlr/dmon-share-picker.py"
+rm -f "$CFG/xdg-desktop-portal-wlr/dmon-share-picker.py"   # now in dmon-popups
 say "done"
 
 # ---------------------------------------------------------------- kitty / btop

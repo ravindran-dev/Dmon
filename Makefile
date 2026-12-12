@@ -17,7 +17,7 @@ lint:
 	@echo "lint ok"
 
 test:
-	@for c in rust/dmon-daemon rust/dmon-popups rust/dmon-cli; do \
+	@for c in rust/dmon-daemon rust/dmon-popups rust/dmon-cli rust/dmon-root; do \
 	  cargo build --release --locked --manifest-path $$c/Cargo.toml && \
 	  cargo test --release --locked --manifest-path $$c/Cargo.toml || exit 1; done
 	python3 -m unittest discover -s tests

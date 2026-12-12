@@ -7,7 +7,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::Duration;
 
-const TOPICS: [&str; 6] = ["theme", "config", "sway.workspace", "sway.window", "sway.output", "task"];
+pub const TOPICS: [&str; 6] = ["theme", "config", "sway.workspace", "sway.window", "sway.output", "task"];
 
 pub fn socket_path() -> PathBuf {
     util::env_path("DMON_CORE_SOCKET").unwrap_or_else(|| util::runtime_dir().join("dmon/core.sock"))

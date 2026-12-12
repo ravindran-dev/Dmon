@@ -57,6 +57,18 @@ pub fn command(cmd: &str) {
     let _ = request(RUN_COMMAND, cmd);
 }
 
+/// For callers that need to know why there is no answer.
+#[allow(dead_code)] // used by dmon-cli, which shares this file
+pub fn ask(what: &str, payload: &str) -> io::Result<Value> {
+    let kind = match what {
+        "workspaces" => GET_WORKSPACES,
+        "outputs" => GET_OUTPUTS,
+        "tree" => GET_TREE,
+        _ => RUN_COMMAND,
+    };
+    request(kind, payload)
+}
+
 pub fn tree() -> Option<Value> {
     request(GET_TREE, "").ok()
 }

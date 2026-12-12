@@ -13,6 +13,7 @@ if ((EUID != 0)); then
 fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+helpers="$("$REPO/rust/dmon-root/build.sh")"
 
 # Runtime PM only. Turbo / writeback are NOT set from udev: matching any
 # power_supply with online=0 also caught the idle USB-C port, which left turbo
@@ -23,7 +24,7 @@ ACTION=="add", SUBSYSTEM=="pci", TEST=="power/control", ATTR{power/control}="aut
 ACTION=="add", SUBSYSTEM=="i2c", TEST=="power/control", ATTR{power/control}="auto"
 EOF
 
-install -Dm755 "$REPO/system/graphite-powerd" /usr/local/bin/graphite-powerd
+install -Dm755 "$helpers/graphite-powerd" /usr/local/bin/graphite-powerd
 install -Dm644 "$REPO/system/graphite-powerd.service" /etc/systemd/system/graphite-powerd.service
 systemctl daemon-reload
 systemctl enable graphite-powerd.service

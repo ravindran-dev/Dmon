@@ -205,9 +205,9 @@ def cmd_package(a) -> int:
 
 def private_core(sock: Path) -> subprocess.Popen | None:
     """Start a throwaway dmon-core on a private socket for tests/previews."""
-    for cand in (HERE.parent.parent / "core/dmon-core", Path("/usr/lib/dmon/dmon-core")):
+    for cand in (HERE.parents[2] / "rust/dmon-cli/target/release/dmon", Path("/usr/bin/dmon")):
         if cand.is_file():
-            proc = subprocess.Popen([sys.executable, str(cand), "--socket", str(sock)],
+            proc = subprocess.Popen(["dmon-core", "--socket", str(sock)], executable=cand,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for _ in range(50):
                 if sock.exists():

@@ -50,7 +50,6 @@ build() {
 
 check() {
   cd "$srcdir/dmon-${pkgver}"
-  python3 -I -m py_compile linux/core/dmon-core linux/session/dmon-seed
   CARGO_TARGET_DIR="$srcdir/gaming-target" cargo test --frozen --manifest-path core/gaming-engine/Cargo.toml
   CARGO_TARGET_DIR="$srcdir/daemon-target" cargo test --frozen --manifest-path rust/dmon-daemon/Cargo.toml
   CARGO_TARGET_DIR="$srcdir/popups-target" cargo test --frozen --manifest-path rust/dmon-popups/Cargo.toml

@@ -12,6 +12,7 @@ mod accountcmd;
 mod apptheme;
 mod browser;
 mod conf;
+mod core;
 mod cursor;
 mod desktop;
 mod gaming;
@@ -20,7 +21,11 @@ mod google;
 mod ipc;
 mod out;
 mod progress;
+mod seed;
 mod signin;
+#[allow(dead_code)]
+#[path = "../../dmon-daemon/src/sway.rs"]
+mod sway;
 mod theme;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/util.rs"]
@@ -276,9 +281,13 @@ enum GamingCmd {
 
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // one program, installed under several names
     let called = std::env::args_os().next().unwrap_or_default();
-    if std::path::Path::new(&called).file_name().is_some_and(|n| n == browser::HOST) {
-        std::process::exit(browser::host(&args));
+    match std::path::Path::new(&called).file_name().and_then(|n| n.to_str()) {
+        Some(browser::HOST) => std::process::exit(browser::host(&args)),
+        Some("dmon-core") => std::process::exit(core::main()),
+        Some("dmon-seed") => std::process::exit(seed::main()),
+        _ => {}
     }
     if args.first().is_some_and(|a| a == "sdk") {
         gaming::sdk(&args[1..]); // pass every option through to the SDK unchanged

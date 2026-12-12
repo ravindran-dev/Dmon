@@ -1,0 +1,44 @@
+window.dmon-share { background-color: alpha(@bg0, 0.55); }
+.dmon-share * { font-family: "JetBrainsMono Nerd Font", monospace; font-size: 13px; color: @fg; }
+.share-panel {
+  background-color: alpha(@bg1, 0.97);
+  border: 1.5px solid alpha(@accent, 0.72);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px alpha(@shadow, 0.55);
+  padding: 20px 22px 18px 22px;
+}
+.share-title { font-size: 16px; font-weight: bold; }
+.share-sub { color: @fg2; }
+.share-tabs { border-bottom: 1px solid @border; }
+.share-tab {
+  background: none; border: none; box-shadow: none; border-radius: 0;
+  padding: 8px 18px; color: @fg2; border-bottom: 2px solid transparent;
+}
+.share-tab:hover { color: @fg; }
+.share-tab.active { color: @accent; border-bottom: 2px solid @accent; }
+.share-grid { background: transparent; }
+flowboxchild { padding: 0; border-radius: 12px; outline: none; }
+.share-card {
+  background-color: alpha(@surface, 0.9);
+  border: 2px solid transparent;
+  border-radius: 12px;
+  padding: 8px;
+}
+flowboxchild:hover .share-card { background-color: alpha(@elevated, 0.95); }
+flowboxchild:selected .share-card { border-color: @accent; background-color: alpha(@elevated, 1); }
+flowboxchild:selected { background: transparent; }
+.share-thumb { background-color: @bg0; border-radius: 8px; }
+.share-name { color: @fg; }
+.share-empty { color: @fg2; padding: 40px; }
+.share-hint { color: @fg2; font-size: 11px; }
+button.share-btn {
+  background-image: none; box-shadow: none; text-shadow: none;
+  border-radius: 10px; padding: 7px 20px; border: 1px solid @border;
+  background-color: @surface;
+}
+button.share-btn:hover { background-color: @elevated; }
+button.share-primary { background-color: @accent; border-color: @accent; }
+button.share-primary label { color: @on_accent; font-weight: bold; }
+button.share-primary:hover { background-color: @accent_hover; }
+button.share-primary:disabled { opacity: 0.45; }
+scrolledwindow, viewport, undershoot, overshoot { background: transparent; border: none; }

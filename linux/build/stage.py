@@ -77,6 +77,12 @@ class Stager:
         target.chmod(mode)
         return target
 
+    def link(self, pkg: str, program: str, dst: str) -> None:
+        """Another name of a packaged program, which looks at the name it is called by."""
+        target = self.out / pkg / dst.lstrip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(program)
+
     def tree(self, pkg: str, src: str, dst: str, skip=lambda p: False) -> None:
         base = self.repo / src
         if not base.is_dir():
@@ -108,7 +114,7 @@ class Stager:
         self.put(p, "boot/install-boot-splash.sh", "/usr/share/dmon/boot/install-boot-splash.sh", 0o755)
         self.tree(p, "boot/plymouth/dmon", "/usr/share/dmon/boot/plymouth/dmon")
         self.tree(p, "linux/schemas", "/usr/share/dmon/schemas")
-        self.put(p, "linux/core/dmon-core", "/usr/lib/dmon/dmon-core", 0o755)
+        self.link(p, "/usr/bin/dmon", "/usr/lib/dmon/dmon-core")
         self.put(p, "linux/core/dmon_ipc.py", "/usr/share/dmon/lib/dmon_ipc.py", 0o644)
         self.put(p, "linux/core/dmon-core.service", "/usr/lib/systemd/user/dmon-core.service", 0o644)
         self.put(p, "cli/completions/dmon.bash", "/usr/share/bash-completion/completions/dmon", 0o644)
@@ -149,7 +155,6 @@ class Stager:
         for f in ("config", "style.css"):
             self.put(p, f"wofi/{f}", f"{cfg}/wofi/{f}")
         self.put(p, "portal/wlr-sway.conf", f"{cfg}/xdg-desktop-portal-wlr/sway")
-        self.put(p, "portal/share-picker.py", f"{cfg}/xdg-desktop-portal-wlr/dmon-share-picker.py", 0o755)
         self.put(p, "kitty/dmon.conf", f"{cfg}/kitty/dmon.conf")
         self.put(p, "foot/foot.ini", f"{cfg}/foot/foot.ini")
         self.put(p, "xdg-terminals.list", f"{cfg}/xdg-terminals.list")
@@ -165,7 +170,7 @@ class Stager:
         self.put(p, "linux/session/sway.d/10-dmon-core.conf", "/usr/share/dmon/sway.d/10-dmon-core.conf", 0o644)
         # session entry and first-login seeding
         self.put(p, "linux/session/dmon-session", "/usr/bin/dmon-session", 0o755)
-        self.put(p, "linux/session/dmon-seed", "/usr/lib/dmon/dmon-seed", 0o755)
+        self.link(p, "/usr/bin/dmon", "/usr/lib/dmon/dmon-seed")
         self.put(p, "linux/session/dmon.desktop", "/usr/share/wayland-sessions/dmon.desktop", 0o644)
         self.put(p, "LICENSE", "/usr/share/licenses/dmon-shell/LICENSE", 0o644)
         self.manifest(self.out / p / "usr/share/dmon/desktop")

@@ -5,6 +5,7 @@ set -euo pipefail
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH=/usr/sbin:/usr/bin
 
+helpers="$("$REPO/rust/dmon-root/build.sh")"
 helper=/usr/local/libexec/dmon-gpu-control
 policy=/usr/share/polkit-1/actions/org.dmon.gpu-control.policy
 daemon=/usr/local/bin/graphite-powerd
@@ -43,11 +44,11 @@ rollback() {
 }
 trap rollback ERR
 
-install -Dm755 "$REPO/nvidia/dmon-gpu-control" "$helper"
+install -Dm755 "$helpers/dmon-gpu-control" "$helper"
 install -Dm644 "$REPO/nvidia/org.dmon.gpu-control.policy" "$policy"
 if [[ -x $daemon ]] && systemctl cat graphite-powerd.service >/dev/null 2>&1; then
   systemd_changed=1
-  install -Dm755 "$REPO/system/graphite-powerd" "$daemon"
+  install -Dm755 "$helpers/graphite-powerd" "$daemon"
 fi
 if [[ -e $override ]]; then
   rm -f -- "$override"
