@@ -12,8 +12,8 @@ TOAST = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "sw
 _GENERIC_WORDS = {"app", "application", "browser", "desktop", "for", "new", "open", "system", "the", "web"}
 
 
-def _current_window_ids() -> str | None:
-    """Return comma-separated Sway container IDs before launch, or None if unavailable."""
+def _window_snapshot() -> tuple[str, int] | None:
+    """Return existing container IDs and the focused container before launch."""
     if not os.environ.get("WAYLAND_DISPLAY") or not shutil.which("swaymsg"):
         return None
     try:
@@ -22,14 +22,17 @@ def _current_window_ids() -> str | None:
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     ids = []
+    focused = 0
     stack = [tree]
     while stack:
         node = stack.pop()
         if node.get("type") in ("con", "floating_con") and node.get("id") is not None:
             ids.append(str(node["id"]))
+            if node.get("focused"):
+                focused = node["id"]
         stack.extend(node.get("nodes") or ())
         stack.extend(node.get("floating_nodes") or ())
-    return ",".join(ids)
+    return ",".join(ids), focused
 
 
 def _spawn_toast(
@@ -43,13 +46,15 @@ def _spawn_toast(
     timeout: float = 30.0,
     delay: float = 0.0,
     before_ids: str | None = None,
+    single_instance_id: str = "",
 ) -> subprocess.Popen | None:
     """Launch launch-toast.py detached. Never raises."""
     try:
         if not TOAST.is_file() or not os.environ.get("WAYLAND_DISPLAY"):
             return None
-        if before_ids is None and pid <= 0:
-            before_ids = _current_window_ids()
+        before_focus = None
+        if before_ids is None and pid <= 0 and (snapshot := _window_snapshot()) is not None:
+            before_ids, before_focus = snapshot
         argv = [
             "python3", str(TOAST), name,
             "--icon", icon or "",
@@ -60,6 +65,11 @@ def _spawn_toast(
         ]
         if before_ids is not None:
             argv += ["--before-ids", before_ids]
+        if before_focus is not None:
+            argv += ["--before-focus", str(before_focus)]
+        if single_instance_id:
+            argv += ["--single-instance-id", single_instance_id]
+            delay = max(delay, 0.15)
         if pid > 0:
             argv += ["--pid", str(pid)]
         if delay > 0:
@@ -114,11 +124,13 @@ def announce(app_info, *, delay: float = 0.0) -> None:
     try:
         app_id = (app_info.get_id() or "").removesuffix(".desktop")
         icon = app_info.get_icon()
+        single_instance = getattr(app_info, "get_boolean", lambda _key: False)("X-Dmon-SingleInstance")
         _spawn_toast(
             app_info.get_display_name() or app_id or "Application",
             icon=(icon.to_string() if icon else ""),
             match=_tokens_for_app(app_info),
             delay=delay,
+            single_instance_id=app_id if single_instance is True else "",
         )
     except Exception:
         pass

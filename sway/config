@@ -264,6 +264,7 @@ for_window [app_id="^(pavucontrol|nm-connection-editor|blueman-manager|polkit-gn
 for_window [app_id="^org[.]kde[.]polkit-kde-authentication-agent-1$"] floating enable, move position center, exec /home/ravi/.config/sway/polkit-center.sh
 for_window [app_id="^(org\.gnome\.Calculator|gnome-calculator|galculator|qalculate-gtk)$"] floating enable, move position center
 for_window [title="^Picture-in-Picture$"] floating enable, sticky enable
+for_window [app_id="^org[.]dmon[.]Gaming$"] floating enable, move position center
 
 
 

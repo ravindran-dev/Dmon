@@ -220,7 +220,9 @@ class Toast(Gtk.Window):
         self.prog.connect("draw", self.draw_prog)
         body.pack_start(self.prog, False, False, 0)
 
-        self.initial_focus_id = _focused_window_id() if not args.progress_stdin and (self.tokens or not args.pid) else None
+        self.initial_focus_id = args.before_focus
+        if self.initial_focus_id is None and not args.progress_stdin and (self.tokens or not args.pid):
+            self.initial_focus_id = _focused_window_id()
         self.before_ids = (
             {int(x) for x in args.before_ids.split(",") if x.strip().isdigit()}
             if args.before_ids is not None else None
@@ -244,9 +246,9 @@ class Toast(Gtk.Window):
                 GLib.timeout_add(80, self.poll_pid)
             if not self.watch_pid_only:
                 self.watch_windows()
-                if self.before_ids is not None:
-                    GLib.idle_add(self.check_new_windows)
-                    GLib.timeout_add(300, self.check_new_windows)
+                if self.before_ids is not None or args.single_instance_id:
+                    GLib.idle_add(self.check_windows_once)
+                    GLib.timeout_add(300, self.check_windows)
         if not args.progress_stdin:
             GLib.timeout_add(int(args.timeout * 1000), self.timed_out)
         if args.delay > 0:
@@ -335,17 +337,26 @@ class Toast(Gtk.Window):
 
         self._fallback_timer = GLib.timeout_add(600, fire)
 
-    def check_new_windows(self):
-        if self.state != "loading" or self.before_ids is None:
+    def check_windows_once(self):
+        self.check_windows()
+        return False
+
+    def check_windows(self):
+        if self.state != "loading":
             return False
         for wid, node in _tree_windows():
-            if wid in self.before_ids:
-                continue
-            if matches_window(self.tokens, {"change": "new", "container": node}, self.initial_focus_id, self.args.pid):
+            if self.args.single_instance_id and node.get("app_id") == self.args.single_instance_id:
                 self.finish()
                 return False
-            self._schedule_new_fallback()
-        return False
+            is_new = self.before_ids is not None and wid not in self.before_ids
+            change = "new" if is_new else "focus" if node.get("focused") else None
+            if change and matches_window(self.tokens, {"change": change, "container": node},
+                                         self.initial_focus_id, self.args.pid):
+                self.finish()
+                return False
+            if is_new:
+                self._schedule_new_fallback()
+        return True
 
     def on_line(self, stream, res):
         try:
@@ -606,6 +617,8 @@ def main():
     ap.add_argument("--progress-stdin", action="store_true")
     ap.add_argument("--tone", choices=("ok", "warn"), default="ok")
     ap.add_argument("--before-ids", default=None)
+    ap.add_argument("--before-focus", type=int, default=None)
+    ap.add_argument("--single-instance-id", default="")
     ap.add_argument("--timeout", type=float, default=30.0)
     args = ap.parse_args()
     if not os.environ.get("WAYLAND_DISPLAY"):

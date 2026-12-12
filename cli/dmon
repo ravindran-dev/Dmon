@@ -280,6 +280,20 @@ def render_panel_mark(theme: dict) -> Path:
     return mark
 
 
+def render_gaming_icon(theme: dict) -> None:
+    source = DATA / "assets/gaming/gamepad-master.png"
+    if not source.is_file():
+        return
+    destination = XDG_DATA / "icons/hicolor/256x256/apps/dmon-gaming.png"
+    try:
+        from dmon_gaming import render_launcher_icon
+        changed = render_launcher_icon(source, destination, theme["colors"]["accent"])
+        if changed and have("gtk-update-icon-cache"):
+            run(["gtk-update-icon-cache", "-fqt", str(destination.parents[2])])
+    except Exception as error:
+        info(f"Gaming Hub icon not rebuilt: {error}")
+
+
 def render_theme(tid: str, dry: bool = False) -> list[Path]:
     t = load_theme(tid)
     extra = {
@@ -326,6 +340,7 @@ def render_theme(tid: str, dry: bool = False) -> list[Path]:
     else:
         mark = render_panel_mark(t)
         render_codex_icon(t)
+        render_gaming_icon(t)
         render_cursor(t)
         render_firefox(t, extra)
     written.append(mark)
@@ -977,6 +992,8 @@ def cmd_restore(a) -> int:
 LOGS = {
     "session": XDG_DATA / "sddm" / "wayland-session.log",   # sway + everything it spawns
     "lock": RUNTIME / "graphite-lock.log",
+    "gaming": STATE_DIR / "gaming.log",
+    "gaming-crash": STATE_DIR / "gaming-crash.log",
 }
 
 
@@ -1468,6 +1485,30 @@ def cmd_hub(a) -> int:
     os.execv(str(popup), [str(popup), "hub"])
 
 
+def cmd_gaming(a) -> int:
+    if a.gaming_action is None:
+        if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+            fail("Dmon Gaming Hub requires a graphical session.")
+        from dmon_gaming_diagnostics import session_log
+        with session_log(STATE_DIR):
+            from dmon_gaming_ui import main as gaming_main
+            return gaming_main()
+
+    from dmon_gaming import launch_prefix
+    command = a.command[1:] if a.command[:1] == ["--"] else a.command
+    if not command:
+        fail("provide a game command after --", 2)
+    try:
+        argv = launch_prefix(performance=a.performance, boost=a.boost, hud=a.hud,
+                             discrete=a.discrete, fps=a.fps) + command
+        if a.dry_run:
+            print(shlex.join(argv))
+            return 0
+        os.execvp(argv[0], argv)
+    except (OSError, ValueError) as error:
+        fail(str(error))
+
+
 def cmd_sdk(a) -> int:
     for base in (Path(__file__).resolve().parent.parent / "linux/sdk", Path("/usr/lib/dmon/sdk")):
         if (base / "dmon_sdk").is_dir():
@@ -1583,6 +1624,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("-y", "--yes", action="store_true")
     add("uninstall", cmd_uninstall, "how to remove Dmon Desktop (never deletes your config)")
     add("hub", cmd_hub, "open Dmon Hub")
+    sp = add("gaming", cmd_gaming, "open Dmon Gaming Hub or launch a game")
+    gaming_sub = sp.add_subparsers(dest="gaming_action")
+    game_run = gaming_sub.add_parser("run", help="launch a game with per-game options")
+    game_run.add_argument("--performance", action="store_true", help="hold the performance power profile")
+    game_run.add_argument("--boost", action="store_true", help="request Feral GameMode")
+    game_run.add_argument("--hud", action="store_true", help="enable MangoHud")
+    game_run.add_argument("--discrete", action="store_true", help="request PRIME GPU offload")
+    game_run.add_argument("--fps", type=int, help="limit FPS through MangoHud")
+    game_run.add_argument("--dry-run", action="store_true", help="print the wrapped command")
+    game_run.add_argument("command", nargs=argparse.REMAINDER, help="game command and arguments")
     sp = add("sdk", cmd_sdk, "Dmon SDK: scaffold, validate, build and package extensions")
     sp.add_argument("args", nargs=argparse.REMAINDER)
     sp = add("ipc", cmd_ipc, "call Dmon Core IPC methods or watch events")

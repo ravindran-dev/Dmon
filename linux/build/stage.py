@@ -99,6 +99,7 @@ class Stager:
         self.tree(p, "branding/profiles", "/usr/share/dmon/branding/profiles")
         self.put(p, "branding/logo.py", "/usr/share/dmon/branding/logo.py", 0o644)
         self.tree(p, "assets/brand", "/usr/share/dmon/assets/brand")
+        self.tree(p, "assets/gaming", "/usr/share/dmon/assets/gaming")
         if (self.repo / "assets/sounds").is_dir():
             self.tree(p, "assets/sounds", "/usr/share/dmon/assets/sounds")
         self.tree(p, "cli/completions", "/usr/share/dmon/cli/completions")
@@ -159,6 +160,8 @@ class Stager:
         self.put(p, "wallpaper/wallpaper.py", f"{cfg}/sway/wallpaper/wallpaper.py", 0o755)
         self.put(p, "pipewire-clean-mic.conf", f"{cfg}/pipewire/pipewire.conf.d/60-graphite-clean-mic.conf")
         self.put(p, "applications/thunar.desktop", "/usr/share/dmon/desktop/data/applications/thunar.desktop")
+        self.put(p, "applications/org.dmon.Gaming.desktop", "/usr/share/applications/org.dmon.Gaming.desktop")
+        self.put(p, "assets/gaming/dmon-gaming.png", "/usr/share/icons/hicolor/256x256/apps/dmon-gaming.png")
         # the Orbitron face is used by the lock screen (OFL, licence alongside)
         self.put(p, "lock/quickshell/Orbitron.ttf", "/usr/share/fonts/dmon/Orbitron.ttf", 0o644)
         self.put(p, "lock/quickshell/Orbitron-OFL.txt", "/usr/share/licenses/dmon-shell/Orbitron-OFL.txt", 0o644)
@@ -336,6 +339,7 @@ def main(argv=None) -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--keyring", type=Path, help="directory with dmon.gpg, dmon-trusted, dmon-revoked")
     ap.add_argument("--repo-url", help="Server line for dmon-mirrorlist (https:// or file:///)")
+    ap.add_argument("--gaming-engine", type=Path, help="prebuilt Rust Gaming Hub engine")
     ap.add_argument("--only", action="append", choices=ALL + ("keyring", "mirrorlist"))
     a = ap.parse_args(argv)
     repo, out = a.repo.resolve(), a.out.resolve()
@@ -349,6 +353,8 @@ def main(argv=None) -> int:
             st.mirrorlist(a.repo_url)
         else:
             getattr(st, name)()
+    if a.gaming_engine is not None and (not a.only or "core" in a.only):
+        st.put("dmon-core", a.gaming_engine.resolve(), "/usr/lib/dmon/dmon-gaming-engine", 0o755)
     # Normalise permissions: no group/world write anywhere in a package.
     for path in out.rglob("*"):
         if not path.is_symlink():

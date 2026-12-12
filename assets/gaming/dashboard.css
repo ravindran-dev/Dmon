@@ -1,0 +1,357 @@
+.gaming-window {
+  background-image: linear-gradient(170deg, @bg1, @bg0 58%);
+  color: @fg;
+  font-family: "Inter", "Adwaita Sans", sans-serif;
+  font-size: 13px;
+}
+.gaming-window label { color: @fg; }
+.gaming-window label.muted { color: @fg2; }
+.gaming-window label.good,
+.gaming-window .section-icon,
+.gaming-window .achievement-unlocked { color: @accent; }
+.gaming-window label.section { font-size: 15px; font-weight: 700; }
+.gaming-window label.strong { font-weight: 700; }
+.gaming-window label.eyebrow {
+  color: @accent;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: .8px;
+}
+.gaming-window button,
+.gaming-window entry {
+  background: @surface;
+  color: @fg;
+  border: 1px solid @border;
+  border-radius: 8px;
+  box-shadow: none;
+  text-shadow: none;
+  min-height: 23px;
+  padding: 4px 9px;
+  transition: background-color 100ms ease, box-shadow 100ms ease;
+}
+.gaming-window button:hover { background: @elevated; }
+.gaming-window button:active {
+  box-shadow: inset 0 2px 4px alpha(@shadow, .55);
+  transition-duration: 0s;
+}
+.gaming-window button:focus,
+.gaming-window entry:focus { border-color: @accent; }
+.gaming-window button.primary { background: @accent; color: @on_accent; border-color: @accent; font-weight: 700; }
+.gaming-window button.primary label,
+.gaming-window button.primary image,
+.gaming-window button.primary .line-icon { color: @on_accent; }
+.gaming-window button.primary:hover { background: @accent_hover; }
+.gaming-window button:disabled { opacity: .52; }
+.gaming-window .tool-icon { padding: 4px; min-width: 24px; }
+.gaming-window separator { background: @border; min-width: 1px; min-height: 1px; }
+.gaming-window treeview,
+.gaming-window list,
+.gaming-window viewport,
+.gaming-window flowbox { background: transparent; color: @fg; }
+
+/* App chrome and navigation. */
+.gaming-header {
+  background-image: linear-gradient(to bottom, @surface, @bg1);
+  color: @fg;
+  border-bottom: 1px solid @border;
+  box-shadow: none;
+  min-height: 43px;
+  padding: 4px 12px;
+}
+.gaming-header label.brand { font-size: 20px; font-weight: 800; }
+.gaming-header label.app-title { font-size: 14px; font-weight: 600; color: @fg2; }
+.gaming-header separator { margin: 7px 2px; }
+.gaming-window .header-search {
+  background: @bg0;
+  border: 1px solid @border;
+  border-radius: 10px;
+  padding: 0 6px 0 2px;
+}
+.gaming-window .header-search entry {
+  background: transparent;
+  border-color: transparent;
+  padding: 3px 7px;
+}
+.gaming-window .header-search entry:focus { border-color: transparent; }
+.gaming-window .keycap {
+  border: 1px solid @border;
+  background: @bg1;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  box-shadow: none;
+  text-shadow: none;
+}
+.gaming-window .header-actions,
+.gaming-window .window-controls {
+  padding: 2px;
+  border: 1px solid @border;
+  border-radius: 9px;
+  background: @bg0;
+}
+.gaming-window .header-profile { padding: 0 3px 0 2px; }
+.gaming-window label.profile-label {
+  min-width: 76px;
+  color: @fg;
+  font-size: 11px;
+  font-weight: 700;
+}
+.gaming-window .profile-emblem {
+  min-width: 22px;
+  min-height: 22px;
+  background: alpha(@accent, .13);
+  border-radius: 5px;
+  color: @accent;
+}
+.gaming-window .header-profile.unavailable .profile-emblem { background: @surface; color: @fg2; }
+.gaming-window .header-profile.unavailable .profile-label { color: @fg2; }
+.gaming-window .header-actions .profile-divider { margin: 4px 2px; background: @border; }
+.gaming-window button.window-control,
+.gaming-window button.header-settings {
+  padding: 0;
+  margin: 0;
+  min-height: 26px;
+  min-width: 30px;
+  border-color: transparent;
+  border-radius: 6px;
+  background: transparent;
+}
+.gaming-window button.header-settings .line-icon { color: @fg2; }
+.gaming-window button.window-control:hover,
+.gaming-window button.header-settings:hover { background: @elevated; }
+.gaming-window button.window-control:focus,
+.gaming-window button.header-settings:focus { border-color: @accent; }
+.gaming-window button.header-settings.current {
+  background: alpha(@accent, .13);
+  border-color: alpha(@accent, .24);
+}
+.gaming-window button.header-settings:hover .line-icon { color: @fg; }
+.gaming-window button.header-settings.current .line-icon { color: @accent; }
+.gaming-window button.window-close:hover { background: @error; color: @bg0; }
+.gaming-window .rail {
+  background-image: linear-gradient(162deg, @bg1, @bg0 74%);
+  border-right: 1px solid @border;
+  padding: 13px 9px 10px;
+}
+.gaming-window .rail button.nav-link {
+  border-color: transparent;
+  background: transparent;
+  color: @fg2;
+  padding: 4px 10px;
+  min-height: 28px;
+  border-radius: 8px;
+  outline: none;
+}
+.gaming-window .nav-link label { color: inherit; font-size: 12px; font-weight: 600; }
+.gaming-window .nav-link .nav-icon { color: @fg2; margin-right: 3px; }
+.gaming-window .rail .nav-link:hover { background: @surface; color: @fg; }
+.gaming-window .rail .nav-link:hover .nav-icon { color: @fg; }
+.gaming-window .rail .nav-link.current {
+  background-image: linear-gradient(to right, alpha(@accent, .18), alpha(@accent, .05));
+  border-color: alpha(@accent, .33);
+  box-shadow: inset 2px 0 @accent;
+  color: @accent;
+}
+.gaming-window .rail .nav-link.current label { font-weight: 700; }
+.gaming-window .rail .nav-link:focus { border-color: @accent; }
+.gaming-window .rail .nav-link.current .nav-icon { color: @accent; }
+.gaming-window .rail-divider { margin: 5px 5px; background: alpha(@border, .70); }
+.gaming-window .rail-system { padding: 4px 7px; font-size: 11px; }
+.gaming-window .rail-system .line-icon { color: @fg2; }
+
+/* Dashboard panels share title height, corner radius and gutters. */
+.gaming-window .work-area { padding: 12px 10px 12px 12px; }
+.gaming-window .dashboard-side { padding: 12px 12px 12px 0; }
+.gaming-window .panel {
+  padding: 9px 10px;
+  border: 1px solid @border;
+  border-radius: 12px;
+  background-image: linear-gradient(155deg, mix(@surface, @bg1, .24), @bg1 76%);
+}
+.gaming-window .panel-head { min-height: 25px; }
+.gaming-window .panel-head button.tool-icon {
+  border-color: transparent;
+  background: transparent;
+  min-height: 19px;
+  min-width: 22px;
+  padding: 3px;
+}
+.gaming-window .panel-head button.tool-icon:hover {
+  background: @elevated;
+  border-color: @border;
+}
+.gaming-window .dashboard-side .panel {
+  padding: 9px;
+  background-image: linear-gradient(145deg, mix(@surface, @bg1, .2), @bg1 72%);
+}
+.gaming-window .sidebar-emblem { padding: 5px; border-radius: 7px; }
+.gaming-window .sidebar-status {
+  padding: 6px 7px;
+  border: 1px solid alpha(@border, .7);
+  border-radius: 7px;
+  background: alpha(@bg0, .35);
+}
+.gaming-window .sidebar-status-dot { background: @fg2; border-radius: 6px; }
+.gaming-window .hero-copy { padding: 13px 21px; }
+.gaming-window label.hero-title { font-size: 35px; font-weight: 800; }
+.gaming-window .detail-hero label.hero-title { font-size: 31px; }
+.gaming-window label.hero-description { font-size: 13px; }
+.gaming-window .hero-buttons { margin-top: 3px; }
+.gaming-window .hero-buttons button { padding: 4px 11px; }
+.gaming-window .hero-control { margin: 0 12px 12px 0; }
+.gaming-window .badge {
+  background-color: alpha(@accent, .12);
+  border: 1px solid alpha(@accent, .45);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.gaming-window .metric-tile {
+  padding: 6px;
+  border: 1px solid @border;
+  border-radius: 8px;
+  background: alpha(@bg0, .48);
+}
+.gaming-window label.metric-label { font-size: 10px; font-weight: 700; letter-spacing: .45px; }
+.gaming-window label.metric-value { font-size: 19px; font-weight: 800; }
+.gaming-window label.metric-detail { font-size: 10px; }
+.gaming-window .performance-controls {
+  padding: 1px 6px;
+  border: 1px solid alpha(@border, .85);
+  border-radius: 8px;
+  background: alpha(@bg0, .29);
+}
+.gaming-window .control-row {
+  min-height: 23px;
+  padding: 3px 0;
+}
+.gaming-window .control-row + .control-row { border-top: 1px solid alpha(@border, .75); }
+.gaming-window .control-row combobox button { min-height: 20px; padding: 3px 6px; }
+.gaming-window .fan-readings { padding: 0 2px; }
+.gaming-window switch { background: @border; border: 1px solid @border; }
+.gaming-window switch:checked { background: @accent; }
+.gaming-window switch:disabled { opacity: .48; }
+.gaming-window .control-row switch { min-width: 34px; min-height: 16px; margin-right: 1px; }
+.gaming-window .control-row switch slider { min-height: 14px; min-width: 14px; }
+
+/* Library, achievements and empty rows. */
+.gaming-window button.chip { padding: 2px 10px; min-height: 21px; border-radius: 999px; }
+.gaming-window button.chip.primary { background: alpha(@accent, .16); border-color: alpha(@accent, .46); }
+.gaming-window button.chip.primary label { color: @accent; }
+.gaming-window button.card-play { padding: 2px; background: @bg1; border-radius: 12px; }
+.gaming-window button.card-play:hover { background: @surface; border-color: @accent; }
+.gaming-window .cover-frame.featured button.card-play { border-color: alpha(@accent, .70); }
+.gaming-window .cover-label { padding: 4px 6px 6px; }
+.gaming-window .card-source { font-size: 11px; }
+.gaming-window .card-meta-icon { color: @fg2; }
+.gaming-window .detail-row { padding: 1px 0; }
+.gaming-window button.favorite { padding: 1px 4px; margin: 6px; min-height: 21px; background: @bg1; }
+.gaming-window button.favorite image { color: @fg2; }
+.gaming-window button.favorite.marked image { color: @accent; }
+.gaming-window button.card-install { margin: 5px 6px; color: @accent; }
+.gaming-window .store-account {
+  padding: 14px;
+  border: 1px solid @border;
+  border-radius: 13px;
+  background-image: linear-gradient(150deg, @surface, @bg1 78%);
+}
+.gaming-window .store-intro { padding: 8px 2px 4px; }
+.gaming-window label.store-title { font-weight: 800; font-size: 26px; }
+.gaming-window .provider-icon {
+  padding: 8px;
+  background: @bg0;
+  border: 1px solid @border;
+  border-radius: 9px;
+  color: @accent;
+}
+.gaming-window .provider-badge {
+  padding: 4px 8px;
+  border: 1px solid @border;
+  border-radius: 999px;
+  background: @bg0;
+  font-size: 11px;
+}
+.gaming-window .empty-state {
+  padding: 10px;
+  border: 1px solid alpha(@border, .86);
+  background: alpha(@bg0, .44);
+  border-radius: 10px;
+}
+.gaming-window .empty-icon {
+  border: 1px solid @border;
+  background: @surface;
+  color: @accent;
+  border-radius: 9px;
+  padding: 8px;
+}
+.gaming-window .milestone {
+  padding: 5px 7px;
+  border: 1px solid alpha(@border, .9);
+  background-color: alpha(@bg0, .36);
+  border-radius: 7px;
+}
+
+.gaming-window .page-heading {
+  padding: 3px 2px 2px;
+  font-size: 27px;
+  font-weight: 800;
+}
+.gaming-window .small-copy { font-size: 12px; }
+.gaming-window .icon-plate {
+  padding: 7px;
+  border: 1px solid alpha(@accent, .23);
+  border-radius: 8px;
+  background: alpha(@accent, .08);
+}
+.gaming-window .icon-plate .line-icon { color: @accent; }
+.gaming-window .preference { padding: 7px 2px; }
+.gaming-window .preference + .preference { border-top: 1px solid alpha(@border, .72); }
+.gaming-window .preference switch { min-width: 39px; min-height: 20px; }
+.gaming-window .preference switch slider { min-width: 17px; min-height: 17px; }
+.gaming-window .driver-row { padding: 6px 2px; }
+.gaming-window .driver-chip {
+  padding: 3px 8px;
+  border: 1px solid @border;
+  border-radius: 99px;
+  background: alpha(@bg0, .64);
+  color: @fg2;
+  font-size: 11px;
+}
+.gaming-window .achievement-summary {
+  padding: 13px;
+  border: 1px solid alpha(@accent, .33);
+  border-radius: 12px;
+  background-image: linear-gradient(115deg, mix(@surface, @accent, .11), @bg1 75%);
+}
+.gaming-window .summary-emblem { padding: 10px; border-radius: 10px; }
+.gaming-window .achievement-count { font-weight: 700; font-size: 12px; }
+.gaming-window .achievement-tile {
+  padding: 11px;
+  border: 1px solid @border;
+  border-radius: 10px;
+  background-image: linear-gradient(145deg, @surface, @bg1 77%);
+}
+.gaming-window .achievement-tile .icon-plate {
+  background: alpha(@bg0, .65);
+  border-color: @border;
+}
+.gaming-window .achievement-tile .icon-plate .line-icon { color: @fg2; }
+.gaming-window .achievement-tile.earned,
+.gaming-window .milestone.earned { border-color: alpha(@accent, .40); }
+.gaming-window .achievement-tile.earned .icon-plate { background: alpha(@accent, .11); }
+.gaming-window .achievement-tile.earned .icon-plate .line-icon { color: @accent; }
+.gaming-window .achievement-state { font-size: 11px; font-weight: 700; }
+.gaming-window .steam-achievements { margin-top: 2px; }
+.gaming-window .download-item + .download-item { margin-top: 5px; }
+.gaming-window button.download-control { padding: 2px 6px; min-height: 20px; }
+.gaming-window button.download-control.tool-icon { padding: 2px; min-width: 22px; }
+.gaming-window button.cancel-download:hover {
+  color: @error;
+  border-color: alpha(@error, .58);
+}
+.gaming-window infobar,
+.gaming-window infobar revealer > box {
+  background: @elevated;
+  color: @fg;
+  border-top: 1px solid @border;
+}
+.gaming-window infobar.error revealer > box { border-top-color: @error; }

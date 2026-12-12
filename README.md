@@ -39,6 +39,7 @@ Sway, with SwayFX support where available.
 | **Dmon Gate** | SDDM login theme with translucent panels, keyboard navigation, and a session picker. |
 | **Dmon Awakening** | Plymouth boot splash: a point of light, four tiles, the mark drawing itself, then a four-segment loader for as long as boot actually runs. Shutdown/reboot splash, LUKS prompt, Esc for verbose boot. |
 | **Dmon Panel** | Waybar with the monogram opening Dmon Command Hub, accent-marked workspaces, and themed system popups. |
+| **Dmon Gaming Hub** | Game shortcuts, live hardware stats, power profiles, and per-game GPU offload, GameMode, and MangoHud options. |
 | **Dmon Lock** | hyprlock using the Wayland session lock protocol with the Dmon mark, theme colours, caps-lock and failure feedback. swaylock fallback. |
 | **Dmon Notify** | mako, themed; accent reserved for critical/progress. |
 | **Dmon Shell** | Sway with an accent focus border, restrained accent halo on swayfx, Super+Space launcher. |
@@ -116,6 +117,7 @@ dmon fetch                    # fastfetch with the Dmon logo
 - [Design system](docs/design-system.md) - tokens, themes, typography, spacing, motion (Dmon Flow), logo usage
 - [CLI reference](docs/cli.md)
 - [Dmon Command Hub](docs/command-hub.md)
+- [Dmon Gaming Hub](docs/gaming-hub.md)
 - [Dmon Genesis](boot/grub/genesis/README.md) — GRUB theme, preview, and recovery
 - [Dmon Awakening](docs/boot-splash.md) — Plymouth splash, preview, and uninstall
 - [Dmon Gate](docs/sddm.md) — SDDM greeter, customization, and recovery

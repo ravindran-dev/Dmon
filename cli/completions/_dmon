@@ -19,6 +19,7 @@ _dmon() {
     'lock:lock the session now'
     'autolock:get, set or toggle automatic screen lock'
     'gpu:check or change NVIDIA runtime power'
+    'gaming:open Gaming Hub or launch a game'
     'progress:run a command with a progress popup'
     'account:Google account, profile and calendar'
     'fetch:system summary with the Dmon logo'
@@ -38,6 +39,9 @@ _dmon() {
     config) if (( CURRENT == 3 )); then _values action show path get set reset; else _values key appearance.theme appearance.motion panel.logo lock.autolock; fi ;;
     autolock) _values action status on off toggle ;;
     gpu) _values action status sleep wake ;;
+    gaming)
+      if (( CURRENT == 3 )); then _values action run
+      else _values options --performance --boost --hud --discrete --fps --dry-run; fi ;;
     account) if (( CURRENT == 3 )); then _values action status connect sync disconnect; else _files; fi ;;
     wallpaper) _values action list set pick ;;
     boot) _arguments '1:action:(status install uninstall preview)' '--static' '--fast' '--dry-run' '--run' '--json' ;;

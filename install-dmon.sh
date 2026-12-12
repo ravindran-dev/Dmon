@@ -30,14 +30,16 @@ REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wof
            thunar tumbler gvfs hostapd iw nftables
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
            python-gobject gtk-layer-shell libnm networkmanager dnsmasq
-           bluez bluez-utils pavucontrol libnotify imagemagick
+           bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
-OPT_PKGS=(fastfetch plymouth)
+OPT_PKGS=(fastfetch plymouth gamemode mangohud)
 
 # ---------------------------------------------------------------- uninstall
 if [[ ${1:-} == --uninstall ]]; then
   head_ "dmon · uninstall"
   rm -f "$HOME/.local/bin/dmon"
+  rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
+  rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-gaming.png"
   rm -rf "$DATA" "$CFG/dmon/theme"
   rm -f "$CFG/sway/dmon-theme.conf" "$CFG/sway/dmon-theme-fx.conf" "$CFG/kitty/dmon-theme.conf" \
         "$CFG/foot/dmon-theme.ini" "$CFG/btop/themes/dmon.theme" "$CFG/fastfetch/dmon.jsonc" \
@@ -86,7 +88,7 @@ else
 fi
 optmiss=()
 for p in "${OPT_PKGS[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || optmiss+=("$p"); done
-((${#optmiss[@]})) && note "optional: ${optmiss[*]}  (fastfetch: dmon fetch, plymouth: boot splash)"
+((${#optmiss[@]})) && note "optional: ${optmiss[*]}  (fastfetch: dmon fetch, plymouth: boot splash, gamemode/mangohud: Gaming Hub)"
 if [[ $compositor != swayfx ]]; then
   pkg="$(ls -t "$HOME"/.cache/swayfx-build/swayfx/swayfx-[0-9]*.pkg.tar.zst 2>/dev/null | head -1 || true)"
   note "compositor is vanilla sway - swayfx effects (blur/corners/shadows) stay off until you install swayfx:"
@@ -227,6 +229,7 @@ put "$REPO/wallpaper/wallpaper.py" "$CFG/sway/wallpaper/wallpaper.py" 755
 # ---------------------------------------------------------------- file manager
 # Thunar in neutral dark GTK wherever it is launched from (xdg "open folder")
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
+put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
 # ---------------------------------------------------------------- default terminal
@@ -279,6 +282,25 @@ put "$REPO/core/lib/dmon_google.py" "$DATA/lib/dmon_google.py"
 put "$REPO/core/lib/dmon_cursor.py" "$DATA/lib/dmon_cursor.py"
 put "$REPO/core/lib/dmon_launch.py" "$DATA/lib/dmon_launch.py"
 put "$REPO/core/lib/dmon_progress.py" "$DATA/lib/dmon_progress.py"
+put "$REPO/core/lib/dmon_gaming.py" "$DATA/lib/dmon_gaming.py"
+put "$REPO/core/lib/dmon_gaming_art.py" "$DATA/lib/dmon_gaming_art.py"
+put "$REPO/core/lib/dmon_gaming_diagnostics.py" "$DATA/lib/dmon_gaming_diagnostics.py"
+put "$REPO/core/lib/dmon_gaming_ui.py" "$DATA/lib/dmon_gaming_ui.py"
+put "$REPO/core/lib/dmon_gaming_library.py" "$DATA/lib/dmon_gaming_library.py"
+put "$REPO/core/lib/dmon_gaming_native.py" "$DATA/lib/dmon_gaming_native.py"
+put "$REPO/core/lib/dmon_gaming_stores.py" "$DATA/lib/dmon_gaming_stores.py"
+if command -v cargo >/dev/null && command -v pkg-config >/dev/null && pkg-config --exists sqlite3; then
+  engine_target="${XDG_CACHE_HOME:-$HOME/.cache}/dmon/gaming-build"
+  if CARGO_TARGET_DIR="$engine_target" cargo build --release --locked --manifest-path "$REPO/core/gaming-engine/Cargo.toml"; then
+    put "$engine_target/release/dmon-gaming-engine" "$DATA/lib/dmon-gaming-engine" 755
+  else
+    note "Rust Gaming Hub engine build failed. The existing Gaming Hub remains available."
+  fi
+fi
+put "$REPO/assets/gaming/dashboard.css" "$DATA/assets/gaming/dashboard.css"
+put "$REPO/assets/gaming/expedition.jpg" "$DATA/assets/gaming/expedition.jpg"
+put "$REPO/assets/gaming/gamepad-master.png" "$DATA/assets/gaming/gamepad-master.png"
+put "$REPO/assets/gaming/dmon-gaming.png" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-gaming.png"
 put "$REPO/cli/dmon" "$HOME/.local/bin/dmon" 755
 put "$REPO/cli/completions/dmon.bash" "$HOME/.local/share/bash-completion/completions/dmon"
 put "$REPO/cli/completions/_dmon" "$HOME/.local/share/zsh/site-functions/_dmon"

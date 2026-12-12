@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Dmon Gaming Hub
+Comment=Launch games and manage gaming performance
+Exec=sh -c "PATH=~/.local/bin:\\$PATH exec dmon gaming"
+Icon=dmon-gaming
+Categories=Game;
+Keywords=Games;Steam;Performance;GPU;MangoHud;GameMode;
+Terminal=false
+StartupNotify=true
+X-Dmon-SingleInstance=true

@@ -65,7 +65,7 @@ class LaunchToastTests(unittest.TestCase):
 
             with patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), \
                  patch.object(dmon_launch, "TOAST", toast), \
-                 patch.object(dmon_launch, "_current_window_ids", return_value="10,20"), \
+                 patch.object(dmon_launch, "_window_snapshot", return_value=("10,20", 10)), \
                  patch.object(dmon_launch.subprocess, "Popen") as popen:
                 dmon_launch.announce(app)
 
@@ -76,15 +76,41 @@ class LaunchToastTests(unittest.TestCase):
             self.assertEqual(argv[4], "brave-desktop")
             self.assertIn("brave-browser", argv[6])
             self.assertEqual(argv[argv.index("--before-ids") + 1], "10,20")
+            self.assertEqual(argv[argv.index("--before-focus") + 1], "10")
             self.assertTrue(kwargs["start_new_session"])
             self.assertTrue(kwargs["close_fds"])
 
-    def test_current_window_ids_walks_sway_tree(self):
-        tree = '{"id":1,"type":"root","nodes":[{"id":2,"type":"output","nodes":[{"id":3,"type":"workspace","nodes":[{"id":41,"type":"con"}],"floating_nodes":[{"id":42,"type":"floating_con"}]}]}]}'
+    def test_window_snapshot_captures_focus_before_activation(self):
+        tree = '{"id":1,"type":"root","nodes":[{"id":3,"type":"workspace","nodes":[{"id":41,"type":"con"}],"floating_nodes":[{"id":42,"type":"floating_con","focused":true}]}]}'
         with patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), \
              patch.object(dmon_launch.shutil, "which", return_value="/usr/bin/swaymsg"), \
              patch.object(dmon_launch.subprocess, "check_output", return_value=tree):
-            self.assertEqual(set(dmon_launch._current_window_ids().split(",")), {"41", "42"})
+            ids, focused = dmon_launch._window_snapshot()
+        self.assertEqual(set(ids.split(",")), {"41", "42"})
+        self.assertEqual(focused, 42)
+
+    def test_poll_stops_for_an_existing_single_instance_window(self):
+        lt = _load("launch_toast", "sway/launch-toast.py")
+        watcher = Mock(state="loading", before_ids={20, 41}, tokens=["gaming"], initial_focus_id=20)
+        watcher.args.single_instance_id = "org.dmon.Gaming"
+        watcher.args.pid = 0
+        other = (20, {"id": 20, "app_id": "gaming-browser", "focused": True})
+        gaming = (41, {"id": 41, "app_id": "org.dmon.Gaming", "focused": False})
+        with patch.object(lt, "_tree_windows", side_effect=[[other], [other, gaming]]):
+            self.assertTrue(lt.Toast.check_windows(watcher))
+            watcher.finish.assert_not_called()
+            self.assertFalse(lt.Toast.check_windows(watcher))
+        watcher.finish.assert_called_once_with()
+
+    def test_poll_recovers_focus_event_that_preceded_subscription(self):
+        lt = _load("launch_toast", "sway/launch-toast.py")
+        watcher = Mock(state="loading", before_ids={10, 20}, tokens=["brave"], initial_focus_id=10)
+        watcher.args.single_instance_id = ""
+        watcher.args.pid = 0
+        focused = {"id": 20, "app_id": "brave-browser", "focused": True}
+        with patch.object(lt, "_tree_windows", return_value=[(20, focused)]):
+            self.assertFalse(lt.Toast.check_windows(watcher))
+        watcher.finish.assert_called_once_with()
 
     def test_announce_action_passes_pid_sub_done_and_delay(self):
         with tempfile.TemporaryDirectory() as tmp:
