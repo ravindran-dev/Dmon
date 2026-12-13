@@ -270,10 +270,13 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     firefox_styles(t, &extra)?;
     written.extend(marks);
     let colors: Map<String, Value> = t.colors.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
-    let tokens = json!({
+    let mut tokens = json!({
         "id": t.id, "name": t.name, "mode": t.mode, "glass": t.glass(), "colors": colors,
         "ansi": ansi(t), "wallpaper": t.raw["wallpaper"],
     });
+    if let Some(appearance) = t.raw.get("appearance").filter(|value| value.is_object()) {
+        tokens["appearance"] = appearance.clone();
+    }
     apptheme::render(&util::config_home(), t).map_err(|e| e.to_string())?;
     put(&out.join("tokens.json"), &format!("{}\n", out::pretty(&tokens)))?;
     link_gtk_colors().map_err(|e| format!("GTK colours: {e}"))?;

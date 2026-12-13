@@ -32,6 +32,18 @@
       "minimum": 0,
       "maximum": 1
     },
+    "appearance": {
+      "type": "object",
+      "properties": {
+        "font_family": { "type": "string", "minLength": 1 },
+        "font_size": { "type": "number", "minimum": 6, "maximum": 42 },
+        "icon_theme": { "type": "string", "minLength": 1 },
+        "corner_radius": { "type": "integer", "minimum": 0, "maximum": 40 },
+        "shadow_intensity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "animation_speed": { "type": "number", "minimum": 0, "maximum": 4 },
+        "reduced_motion": { "type": "boolean" }
+      }
+    },
     "wallpaper": {
       "oneOf": [
         {

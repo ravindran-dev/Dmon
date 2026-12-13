@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dmon Camera
+Comment=Capture photos, record video and scan documents
+Exec=dmon-camera
+Icon=org.dmon.Camera
+Terminal=false
+Categories=AudioVideo;Video;Photography;
+Keywords=Webcam;Photo;Video;Document;QR;Scanner;
+StartupNotify=true
