@@ -15,6 +15,8 @@ pkgver=@PKGVER@
 pkgrel=1
 pkgdesc="Dmon Linux - own your space"
 arch=('x86_64')
+# makepkg's LTO flags break the C and assembly parts of the Rust programs' TLS library (ring)
+options=('!lto')
 url="https://github.com/ravindran-dev/Dmon"
 license=('MIT')
 makedepends=('librsvg' 'cairo' 'rust' 'pkgconf' 'sqlite' 'gtk3' 'gtk-layer-shell' 'libsecret')
