@@ -2,6 +2,13 @@
 #include "playback.h"
 #include "integrations.h"
 #include "processing.h"
+#include "ui.h"
+#include <QAction>
+#include <QButtonGroup>
+#include <QDoubleSpinBox>
+#include <QShortcut>
+#include <functional>
+#include <memory>
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -112,6 +119,29 @@ public:
     }
 private:
     bool captions;
+};
+
+// A still shown at whatever size the dialog gives it.
+class Picture final : public QWidget {
+public:
+    explicit Picture(QWidget *parent) : QWidget(parent) { setMinimumSize(360, 260); }
+    void set(const QImage &next) { image = next; update(); }
+    bool empty() const { return image.isNull(); }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (image.isNull()) return;
+        QPainter p(this);
+        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+        QRectF area(QPointF(), image.size().scaled(size(), Qt::KeepAspectRatio));
+        area.moveCenter(QRectF(rect()).center());
+        QPainterPath round;
+        round.addRoundedRect(area, 12, 12);
+        p.setClipPath(round);
+        p.drawImage(area, image);
+    }
+private:
+    QImage image;
 };
 
 struct Thumbnail {
@@ -225,6 +255,18 @@ Gallery::Gallery(QSettings &prefs, QWidget *parent)
         connect(list, &QListWidget::itemActivated, this, [this](auto *item) { open(item->data(Qt::UserRole).toString()); });
     }
     items->setAccessibleName(tr("Media gallery"));
+    // the keys the right-click menu advertises
+    for (auto *list : {items, strip}) {
+        const auto key = [this, list](const QKeySequence &sequence, const std::function<void(const QStringList &)> &run) {
+            auto *shortcut = new QShortcut(sequence, list);
+            shortcut->setContext(Qt::WidgetShortcut);
+            connect(shortcut, &QShortcut::activated, this, [this, list, run] {
+                if (const auto files = selected(list); !files.isEmpty()) run(files);
+            });
+        };
+        key(Qt::Key_Delete, [this](const QStringList &files) { moveToTrash(files); });
+        key(Qt::Key_F2, [this](const QStringList &files) { rename(files.first()); });
+    }
     items->setSelectionMode(QAbstractItemView::ExtendedSelection);
     strip->setAccessibleName(tr("Recent captures"));
     strip->setFlow(QListView::LeftToRight);
@@ -234,11 +276,11 @@ Gallery::Gallery(QSettings &prefs, QWidget *parent)
     items->setSpacing(3);
     items->setItemDelegate(new FilmstripDelegate(true, items));
     items->setMouseTracking(true);
-    strip->setIconSize(QSize(112, 80));
-    strip->setGridSize(QSize(122, 88));
+    strip->setIconSize(QSize(96, 60));
+    strip->setGridSize(QSize(104, 68));
     strip->setItemDelegate(new FilmstripDelegate(false, strip));
     strip->setMouseTracking(true);
-    strip->setMaximumHeight(94);
+    strip->setFixedHeight(72);
     strip->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     strip->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     for (auto *list : {items, strip}) {
@@ -308,6 +350,8 @@ void Gallery::refresh()
             item->setData(DetailsRole, details);
             item->setToolTip(details);
         };
+        paths.clear();
+        for (const auto &entry : captures) paths << entry.file.absoluteFilePath();
         for (qsizetype i = 0; i < captures.size(); ++i) {
             const auto &entry = captures[i];
             const bool favourite = favourites.contains(entry.file.absoluteFilePath());
@@ -381,34 +425,163 @@ QStringList Gallery::selected(const QListWidget *list) const
 
 void Gallery::open(const QString &path)
 {
-    const QFileInfo file(path);
-    if (!file.isFile() || file.isSymLink()) return;
-    QDialog dialog(this);
-    dialog.setWindowTitle(file.fileName());
-    auto *layout = new QVBoxLayout(&dialog);
-    if (video(path)) {
-        layout->addWidget(new Playback(QUrl::fromLocalFile(path), &dialog), 1);
-    } else {
-        QImageReader reader(path);
-        reader.setAutoTransform(true);
-        const auto size = reader.size();
-        if (size.isValid()) reader.setScaledSize(size.scaled(1440, 900, Qt::KeepAspectRatio));
-        const auto image = reader.read();
-        if (image.isNull()) { emit status(reader.errorString(), true); return; }
-        auto *preview = new QLabel(&dialog);
-        preview->setAlignment(Qt::AlignCenter);
-        preview->setPixmap(QPixmap::fromImage(image).scaled(1000, 640, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-        layout->addWidget(preview, 1);
-        auto *metadata = new QLabel(tr("%1 · %2 × %3 · %4 · %5").arg(file.suffix().toUpper())
-            .arg(size.width()).arg(size.height()).arg(QLocale().formattedDataSize(file.size()),
-                QLocale().toString(file.lastModified(), QLocale::ShortFormat)), &dialog);
-        layout->addWidget(metadata);
+    if (const QFileInfo file(path); !file.isFile() || file.isSymLink()) return;
+    Dialog dialog(this, tr("Capture"), {});
+    auto *holder = new QVBoxLayout;
+    dialog.body->addLayout(holder, 1);
+    auto *title = dialog.findChild<QLabel *>();
+    for (auto *label : dialog.findChildren<QLabel *>())
+        if (label->property("type") == "title") title = label;
+
+    QString current = path;
+    QWidget *shown = nullptr;
+    auto *previous = dialog.action(tr("Previous"), "previous", "quiet");
+    auto *next = dialog.action(tr("Next"), "next", "quiet");
+    for (auto *button : {previous, next}) {
+        dialog.footer->removeWidget(button);
+        button->setToolTip(button == previous ? tr("Previous capture (←)") : tr("Next capture (→)"));
     }
-    auto *fullscreen = new QPushButton(tr("Toggle fullscreen"), &dialog);
-    connect(fullscreen, &QPushButton::clicked, &dialog, [&] { dialog.isFullScreen() ? dialog.showNormal() : dialog.showFullScreen(); });
-    layout->addWidget(fullscreen);
-    dialog.resize(840, 610);
+    dialog.footer->insertWidget(0, previous);
+    dialog.footer->insertWidget(1, next);
+    auto *favourite = dialog.action(tr("Favourite"), "star", "quiet");
+    favourite->setCheckable(true);
+    auto *edit = dialog.action(tr("Edit"), "edit", "quiet");
+    auto *folder = dialog.action(tr("Show in folder"), "folder", "quiet");
+    auto *trash = dialog.action(tr("Trash"), "trash", "danger");
+    auto *fullscreen = dialog.action(tr("Fullscreen"), "view-fullscreen", "quiet");
+
+    const auto show = [&](const QString &wanted) {
+        current = wanted;
+        const QFileInfo file(current);
+        delete shown;
+        shown = nullptr;
+        title->setText(file.completeBaseName());
+        QString facts = QString("%1 · %2 · %3").arg(file.suffix().toUpper(), QLocale().formattedDataSize(file.size()),
+                                                   QLocale().toString(file.lastModified(), QLocale::ShortFormat));
+        if (video(current)) {
+            shown = new Playback(QUrl::fromLocalFile(current), &dialog);
+        } else {
+            QImageReader reader(current);
+            reader.setAutoTransform(true);
+            const auto size = reader.size();
+            if (size.isValid()) {
+                facts += QString(" · %1 × %2").arg(size.width()).arg(size.height());
+                if (size.width() > 1600 || size.height() > 1200) reader.setScaledSize(size.scaled(1600, 1200, Qt::KeepAspectRatio));
+            }
+            auto *picture = new Picture(&dialog);
+            picture->set(reader.read());
+            if (picture->empty()) emit status(reader.errorString(), true);
+            shown = picture;
+        }
+        holder->addWidget(shown, 1);
+        dialog.subtitle->setText(facts);
+        dialog.subtitle->show();
+        const qsizetype at = paths.indexOf(current);
+        previous->setEnabled(at > 0);
+        next->setEnabled(at >= 0 && at + 1 < paths.size());
+        const bool liked = settings.value("favourites").toStringList().contains(current);
+        favourite->setChecked(liked);
+        favourite->setIcon(inkIcon(liked ? "star-filled" : "star"));
+    };
+    const auto step = [&](int by) {
+        const qsizetype at = paths.indexOf(current);
+        if (at >= 0 && at + by >= 0 && at + by < paths.size()) show(paths[at + by]);
+    };
+    connect(previous, &QPushButton::clicked, &dialog, [&] { step(-1); });
+    connect(next, &QPushButton::clicked, &dialog, [&] { step(1); });
+    connect(new QShortcut(Qt::Key_Left, &dialog), &QShortcut::activated, &dialog, [&] { step(-1); });
+    connect(new QShortcut(Qt::Key_Right, &dialog), &QShortcut::activated, &dialog, [&] { step(1); });
+    connect(favourite, &QPushButton::clicked, &dialog, [&] { toggleFavourites({current}); show(current); });
+    connect(edit, &QPushButton::clicked, &dialog, [&] { video(current) ? exportVideo(current) : editPhoto(current); });
+    connect(folder, &QPushButton::clicked, &dialog, [&] { showFolder(current); });
+    connect(trash, &QPushButton::clicked, &dialog, [&] { if (moveToTrash({current})) dialog.accept(); });
+    connect(fullscreen, &QPushButton::clicked, &dialog,
+            [&] { dialog.isFullScreen() ? dialog.showNormal() : dialog.showFullScreen(); });
+    show(path);
+    dialog.resize(900, 660);
     dialog.exec();
+}
+
+void Gallery::toggleFavourites(const QStringList &files)
+{
+    auto values = settings.value("favourites").toStringList();
+    for (const auto &file : files)
+        if (!values.removeOne(file)) values.append(file);
+    settings.setValue("favourites", values);
+    refresh();
+}
+
+void Gallery::showFolder(const QString &path)
+{
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+}
+
+bool Gallery::moveToTrash(const QStringList &files)
+{
+    const auto question = files.size() == 1 ? tr("Move “%1” to Trash?").arg(QFileInfo(files.first()).fileName())
+                                            : tr("Move %1 captures to Trash?").arg(files.size());
+    if (!askConfirm(this, tr("Move to Trash"), question, tr("Move to Trash"), true)) return false;
+    for (const auto &file : files)
+        if (!QFile::moveToTrash(file)) emit status(tr("Could not move %1 to Trash.").arg(QFileInfo(file).fileName()), true);
+    refresh();
+    return true;
+}
+
+void Gallery::rename(const QString &path)
+{
+    const QFileInfo file(path);
+    QString name = file.completeBaseName();
+    if (!askText(this, tr("Rename capture"), tr("New name"), name, tr("Rename"))) return;
+    if (name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.startsWith('.')) {
+        emit status(tr("That name cannot be used."), true);
+        return;
+    }
+    if (!QFile::rename(path, file.dir().filePath(name + "." + file.suffix()))) emit status(tr("Could not rename the capture."), true);
+    refresh();
+}
+
+QMenu *Gallery::menu(const QStringList &files, QWidget *parent)
+{
+    auto *menu = new QMenu(parent);
+    if (files.isEmpty()) return menu;
+    const auto path = files.first();
+    const bool single = files.size() == 1;
+    const auto add = [&](const QString &icon, const QString &text, const char *name, const std::function<void()> &run) {
+        auto *action = menu->addAction(inkIcon(icon), text);
+        action->setObjectName(name);
+        connect(action, &QAction::triggered, this, run);
+        return action;
+    };
+    add("open", tr("Open"), "open", [this, path] { open(path); })->setShortcut(Qt::Key_Return);
+    add("edit", video(path) ? tr("Trim or export video…") : tr("Edit photo…"), "edit",
+        [this, path] { video(path) ? exportVideo(path) : editPhoto(path); });
+    const bool liked = settings.value("favourites").toStringList().contains(path);
+    add(liked ? "star-filled" : "star", liked ? tr("Remove from favourites") : tr("Add to favourites"), "favourite",
+        [this, files] { toggleFavourites(files); });
+    if (single) add("rename", tr("Rename…"), "rename", [this, path] { rename(path); })->setShortcut(Qt::Key_F2);
+    menu->addSeparator();
+    if (single && !video(path))
+        add("image-x-generic", tr("Copy image"), "copyImage", [this, path] {
+            QImageReader reader(path);
+            reader.setAutoTransform(true);
+            const auto image = reader.read();
+            if (image.isNull()) emit status(reader.errorString(), true);
+            else { QApplication::clipboard()->setImage(image); emit status(tr("Image copied"), false); }
+        });
+    add("copy", single ? tr("Copy file path") : tr("Copy file paths"), "copyPath", [this, files] {
+        QApplication::clipboard()->setText(files.join('\n'));
+        emit status(tr("Path copied"), false);
+    });
+    add("folder", tr("Show in folder"), "folder", [this, path] { showFolder(path); });
+    if (const auto email = QStandardPaths::findExecutable("xdg-email"); !email.isEmpty())
+        add("mail", tr("Attach to email…"), "email", [this, files, email] {
+            QStringList attachments;
+            for (const auto &file : files) attachments << "--attach" << file;
+            if (!QProcess::startDetached(email, attachments)) emit status(tr("Could not open the default email composer."), true);
+        });
+    menu->addSeparator();
+    add("trash", tr("Move to Trash"), "trash", [this, files] { moveToTrash(files); })->setShortcut(Qt::Key_Delete);
+    return menu;
 }
 
 void Gallery::actions(QListWidget *list, const QPoint &point)
@@ -417,50 +590,10 @@ void Gallery::actions(QListWidget *list, const QPoint &point)
         list->clearSelection();
         list->setCurrentItem(target);
     }
-    const auto paths = selected(list);
-    if (paths.isEmpty()) return;
-    const auto path = paths.first();
-    QMenu menu(this);
-    auto *view = menu.addAction(tr("Open"));
-    auto *edit = menu.addAction(video(path) ? tr("Trim or export video") : tr("Edit photo"));
-    auto *rename = menu.addAction(tr("Rename"));
-    auto *folder = menu.addAction(tr("Open containing folder"));
-    auto *copy = menu.addAction(tr("Copy file paths"));
-    auto *favourite = menu.addAction(tr("Toggle favourites"));
-    const auto email = QStandardPaths::findExecutable("xdg-email");
-    auto *share = email.isEmpty() ? nullptr : menu.addAction(tr("Attach to email…"));
-    auto *trash = menu.addAction(tr("Move to Trash"));
-    auto *chosen = menu.exec(list->viewport()->mapToGlobal(point));
-    if (chosen == view) open(path);
-    if (chosen == edit) video(path) ? exportVideo(path) : editPhoto(path);
-    if (chosen == folder) QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
-    if (chosen == copy) QApplication::clipboard()->setText(paths.join('\n'));
-    if (share && chosen == share) {
-        QStringList attachments;
-        for (const auto &file : paths) attachments << "--attach" << file;
-        if (!QProcess::startDetached(email, attachments)) emit status(tr("Could not open the default email composer."), true);
-    }
-    if (chosen == favourite) {
-        auto values = settings.value("favourites").toStringList();
-        for (const auto &file : paths)
-            if (!values.removeOne(file)) values.append(file);
-        settings.setValue("favourites", values);
-        refresh();
-    }
-    if (chosen == rename) {
-        const QFileInfo file(path);
-        bool accepted;
-        const auto name = QInputDialog::getText(this, tr("Rename capture"), tr("Name"), QLineEdit::Normal, file.completeBaseName(), &accepted).trimmed();
-        if (!accepted || name.isEmpty() || name == "." || name == ".." || name.contains('/') || name.startsWith('.')) return;
-        if (!QFile::rename(path, file.dir().filePath(name + "." + file.suffix()))) emit status(tr("Could not rename the capture."), true);
-        refresh();
-    }
-    if (chosen == trash && QMessageBox::question(this, tr("Move captures to Trash"),
-            tr("Move %1 selected capture(s) to Trash?").arg(paths.size())) == QMessageBox::Yes) {
-        for (const auto &file : paths)
-            if (!QFile::moveToTrash(file)) emit status(tr("Could not move %1 to Trash.").arg(QFileInfo(file).fileName()), true);
-        refresh();
-    }
+    const auto files = selected(list);
+    if (files.isEmpty()) return;
+    const std::unique_ptr<QMenu> popup(menu(files, this));
+    popup->exec(list->viewport()->mapToGlobal(point));
 }
 
 void Gallery::editPhoto(const QString &path)
@@ -469,42 +602,56 @@ void Gallery::editPhoto(const QString &path)
     reader.setAutoTransform(true);
     const auto source = reader.read();
     if (source.isNull()) { emit status(reader.errorString(), true); return; }
-    QDialog editor(this);
-    editor.setWindowTitle(tr("Edit photo"));
-    auto *layout = new QHBoxLayout(&editor);
-    auto *preview = new QLabel(&editor);
-    preview->setFixedSize(460, 340);
-    preview->setAlignment(Qt::AlignCenter);
-    layout->addWidget(preview);
-    auto *controls = new QFormLayout;
-    layout->addLayout(controls);
-    auto *rotation = new QComboBox(&editor);
-    rotation->addItems({"0°", "90°", "180°", "270°"});
-    controls->addRow(tr("Rotation"), rotation);
-    auto *flip = new QPushButton(tr("Flip horizontally"), &editor);
+    Dialog editor(this, tr("Edit photo"), tr("The original stays untouched; you export a copy."));
+    auto *columns = new QHBoxLayout;
+    columns->setSpacing(16);
+    editor.body->addLayout(columns, 1);
+    auto *preview = new Picture(&editor);
+    preview->setMinimumSize(440, 340);
+    columns->addWidget(preview, 1);
+    auto *side = new QWidget(&editor);
+    side->setFixedWidth(270);
+    auto *controls = new QVBoxLayout(side);
+    controls->setContentsMargins(0, 0, 0, 0);
+    controls->setSpacing(6);
+    columns->addWidget(side);
+
+    controls->addWidget(caption(tr("Orientation"), side));
+    auto *turns = new QHBoxLayout;
+    auto *turn = new QPushButton(inkIcon("rotate"), tr("Rotate"), side);
+    auto *flip = new QPushButton(inkIcon("mirror"), tr("Flip"), side);
     flip->setCheckable(true);
-    controls->addRow(flip);
-    auto *original = new QPushButton(tr("Show original"), &editor);
-    original->setCheckable(true);
-    controls->addRow(original);
-    auto *filter = new QComboBox(&editor);
+    turns->addWidget(turn);
+    turns->addWidget(flip);
+    controls->addLayout(turns);
+    controls->addWidget(caption(tr("Filter"), side));
+    auto *filter = new QComboBox(side);
+    filter->setAccessibleName(tr("Filter"));
     filter->addItems({tr("None"), "Monochrome", "Warm", "Auto exposure", "Low light", "Denoise", "Sharpen"});
-    controls->addRow(tr("Filter"), filter);
-    const auto spin = [&](const QString &name, int min, int max, int value) {
-        auto *control = new QSpinBox(&editor);
-        control->setRange(min, max);
-        control->setValue(value);
-        controls->addRow(name, control);
+    controls->addWidget(filter);
+    const auto row = [&](const QString &name, int min, int max, int value) {
+        controls->addWidget(caption(name, side));
+        auto *control = new AdjustmentSlider(name, min, max, value, side);
+        controls->addWidget(control);
         return control;
     };
-    auto *crop = spin(tr("Crop edges (%)"), 0, 45, 0);
-    auto *light = spin(tr("Brightness"), -100, 100, 0);
-    auto *contrast = spin(tr("Contrast"), -100, 100, 0);
-    auto *saturation = spin(tr("Saturation"), -100, 100, 0);
-    auto *intensity = spin(tr("Intensity (%)"), 0, 100, 100);
+    auto *crop = row(tr("Crop edges"), 0, 45, 0);
+    auto *light = row(tr("Brightness"), -100, 100, 0);
+    auto *contrast = row(tr("Contrast"), -100, 100, 0);
+    auto *saturation = row(tr("Saturation"), -100, 100, 0);
+    auto *intensity = row(tr("Intensity"), 0, 100, 100);
+    controls->addStretch();
+    auto *original = new QPushButton(tr("Compare with original"), side);
+    original->setCheckable(true);
+    controls->addWidget(original);
+
+    auto *reset = editor.action(tr("Reset"), "reset", "quiet");
+    auto *cancel = editor.action(tr("Cancel"), {}, "quiet");
+    auto *save = editor.action(tr("Export copy…"), "check", "primary");
+    int degrees = 0;
     const auto options = [&] {
         Processing::Adjustments o;
-        o.rotation = rotation->currentIndex() * 90;
+        o.rotation = degrees;
         o.mirror = flip->isChecked();
         o.brightness = light->value();
         o.contrast = contrast->value();
@@ -517,20 +664,26 @@ void Gallery::editPhoto(const QString &path)
         const int x = image.width() * percent / 100, y = image.height() * percent / 100;
         return image.copy(x, y, image.width() - 2 * x, image.height() - 2 * y);
     };
-    const auto sample = source.scaled(460, 340, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const auto sample = source.scaled(900, 700, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     const auto update = [&] {
-        const auto view = original->isChecked() ? sample : Processing::adjust(cropImage(sample, crop->value()), options());
-        preview->setPixmap(QPixmap::fromImage(view).scaled(preview->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        preview->set(original->isChecked() ? sample : Processing::adjust(cropImage(sample, crop->value()), options()));
     };
     for (auto *control : {crop, light, contrast, saturation, intensity})
-        connect(control, &QSpinBox::valueChanged, &editor, update);
+        connect(control->editor(), &QSpinBox::valueChanged, &editor, update);
+    connect(turn, &QPushButton::clicked, &editor, [&] { degrees = (degrees + 90) % 360; update(); });
     connect(flip, &QPushButton::toggled, &editor, update);
     connect(original, &QPushButton::toggled, &editor, update);
-    connect(rotation, &QComboBox::currentIndexChanged, &editor, update);
     connect(filter, &QComboBox::currentIndexChanged, &editor, update);
-    auto *exportButton = new QPushButton(tr("Export copy"), &editor);
-    controls->addRow(exportButton);
-    connect(exportButton, &QPushButton::clicked, &editor, &QDialog::accept);
+    connect(reset, &QPushButton::clicked, &editor, [&] {
+        degrees = 0;
+        flip->setChecked(false);
+        original->setChecked(false);
+        filter->setCurrentIndex(0);
+        for (auto *control : {crop, light, contrast, saturation, intensity}) control->reset();
+        update();
+    });
+    connect(cancel, &QPushButton::clicked, &editor, &QDialog::reject);
+    connect(save, &QPushButton::clicked, &editor, &QDialog::accept);
     update();
     if (editor.exec() != QDialog::Accepted) return;
     const auto target = QFileDialog::getSaveFileName(this, tr("Export photo"), QFileInfo(path).absolutePath() + "/Dmon-edit.png",
@@ -557,16 +710,43 @@ void Gallery::exportVideo(const QString &path)
 {
     const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
     if (ffmpeg.isEmpty()) { emit status(tr("Install FFmpeg to export video."), true); return; }
-    bool accepted;
-    const auto operation = QInputDialog::getItem(this, tr("Video export"), tr("Operation"),
-        {tr("Trim or convert"), tr("Trim or convert without audio"), tr("Extract a frame")}, 0, false, &accepted);
-    if (!accepted) return;
-    const bool frame = operation == tr("Extract a frame"), mute = operation == tr("Trim or convert without audio");
-    const double start = QInputDialog::getDouble(this, tr("Video export"), tr("Start time (seconds)"), 0, 0, 86400, 2, &accepted);
-    if (!accepted) return;
-    const double length = frame ? 0 : QInputDialog::getDouble(this, tr("Video export"), tr("Duration (0 uses the rest of the video)"),
-        0, 0, 86400, 2, &accepted);
-    if (!accepted) return;
+    Dialog options(this, tr("Export video"), QFileInfo(path).fileName());
+    options.body->addWidget(caption(tr("What to export"), &options));
+    auto *choices = new QHBoxLayout;
+    auto *group = new QButtonGroup(&options);
+    int id = 0;
+    for (const auto &name : {tr("Clip"), tr("Clip without sound"), tr("Single frame")}) {
+        auto *choice = new QPushButton(name, &options);
+        choice->setCheckable(true);
+        choice->setProperty("kind", "segment");
+        group->addButton(choice, id++);
+        choices->addWidget(choice);
+    }
+    group->button(0)->setChecked(true);
+    options.body->addLayout(choices);
+    auto *form = new QFormLayout;
+    options.body->addLayout(form);
+    const auto seconds = [&](const QString &name) {
+        auto *control = new QDoubleSpinBox(&options);
+        control->setRange(0, 86400);
+        control->setSuffix(tr(" s"));
+        control->setAccessibleName(name);
+        form->addRow(name, control);
+        return control;
+    };
+    auto *from = seconds(tr("Start at"));
+    auto *duration = seconds(tr("Duration"));
+    duration->setSpecialValueText(tr("To the end"));
+    connect(group, &QButtonGroup::idToggled, &options, [form, duration](int choice, bool on) {
+        if (on) form->setRowVisible(duration, choice != 2);
+    });
+    auto *cancel = options.action(tr("Cancel"), {}, "quiet");
+    auto *go = options.action(tr("Export…"), "check", "primary");
+    connect(cancel, &QPushButton::clicked, &options, &QDialog::reject);
+    connect(go, &QPushButton::clicked, &options, &QDialog::accept);
+    if (options.exec() != QDialog::Accepted) return;
+    const bool frame = group->checkedId() == 2, mute = group->checkedId() == 1;
+    const double start = from->value(), length = frame ? 0 : duration->value();
     const auto target = QFileDialog::getSaveFileName(this, tr("Export copy"), QFileInfo(path).absolutePath() +
         (frame ? "/Dmon-frame.png" : "/Dmon-export.mp4"), frame ? tr("PNG image (*.png)") : tr("Video (*.mp4 *.mkv *.webm)"),
         nullptr, QFileDialog::DontConfirmOverwrite);

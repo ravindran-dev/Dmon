@@ -21,7 +21,9 @@ The Dmon release pipeline includes `dmon-camera` in the split package. Once a si
 
 ## Capture and storage
 
-Select a capture mode and click **Start camera**. Wide windows show the modes on the left, the shutter and camera controls on the right, and recent captures beneath the viewfinder. Smaller windows move the modes and shutter below the preview. Open **Controls** for capture settings, camera hardware, preview options and photo adjustments. Document Scan and QR Scanner open their result panels automatically.
+Pick a mode from the icon rail and click **Enable Camera**. The viewfinder fills the window, with timer, aspect ratio, grid, mirror, resolution and fullscreen floating above it, and the shutter in the dock below. **Studio** opens the inspector with device, capture, filter and adjustment settings; it sits beside the preview in wide windows and over it in small ones. The latest capture and an optional filmstrip live in the dock. Wide windows label the sidebar and show free storage under it.
+
+Right-click for more: the viewfinder (capture, timer, ratio, resolution, rotation, view toggles, fullscreen), the shutter (timer and burst), the latest capture and gallery items (open, edit, favourite, rename, copy, show in folder, email, Trash), scanned pages (reorder, export, text recognition, remove), scan history (copy, open, remove, clear) and the sidebar (labels). In the gallery, Enter opens, F2 renames, Delete moves to Trash and the preview steps with the arrow keys. Escape leaves Gallery or Settings.
 
 - **Photo** uses the camera still-capture interface when available and a live frame otherwise. It supports timers, bursts, native or cropped aspect ratios and JPEG, PNG, or WebP when an encoder plugin is present. Photo effects and software zoom are separate from device controls.
 - **Video** uses one Qt capture session for video and microphone audio. Available encoding combinations depend on the local Qt Multimedia backend. You can disable hardware encoding in Settings if your driver cannot initialize an encoder. If recording fails after data has been written, a hidden partial file is kept beside the intended recording.

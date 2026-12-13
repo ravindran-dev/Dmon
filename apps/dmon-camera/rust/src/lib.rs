@@ -2,11 +2,13 @@
 
 #[repr(C)]
 pub struct CameraLayout {
+    /// The studio inspector sits beside the viewfinder instead of over it.
     pub wide: i32,
     pub compact: i32,
     pub rail_width: i32,
     pub studio_width: i32,
-    pub standby_maximum: i32,
+    /// The inspector starts open until the user chooses otherwise.
+    pub studio_open: i32,
     pub show_filmstrip: i32,
 }
 
@@ -16,21 +18,21 @@ pub extern "C" fn dmon_camera_layout(
     height: i32,
     fullscreen: bool,
     compact_preference: bool,
-    live: bool,
 ) -> CameraLayout {
     let wide = width >= 1050 && !fullscreen;
-    let roomy = width >= 1250;
     CameraLayout {
         wide: i32::from(wide),
         compact: i32::from(compact_preference || width < 680),
-        rail_width: if roomy { 152 } else { 144 },
-        studio_width: if roomy { 320 } else { 278 },
-        standby_maximum: if live || fullscreen {
-            i32::MAX
+        rail_width: if compact_preference || width < 680 { 52 } else { 60 },
+        studio_width: if width >= 1600 {
+            336
+        } else if width >= 1250 {
+            304
         } else {
-            (height * 64 / 100).clamp(290, 610)
+            280
         },
-        show_filmstrip: i32::from(!fullscreen && height >= if wide { 570 } else { 750 }),
+        studio_open: i32::from(width >= 1200 && !fullscreen),
+        show_filmstrip: i32::from(!fullscreen && height >= 560),
     }
 }
 
@@ -103,15 +105,15 @@ mod tests {
     }
 
     #[test]
-    fn layout_reserves_height_for_live_capture() {
-        let compact = dmon_camera_layout(640, 530, false, false, false);
-        assert_eq!(compact.wide, 0);
-        assert_eq!(compact.compact, 1);
-        assert!(compact.standby_maximum < 530);
-        let desktop = dmon_camera_layout(1920, 1080, false, false, true);
-        assert_eq!(desktop.studio_width, 320);
-        assert_eq!(desktop.show_filmstrip, 1);
-        assert_eq!(desktop.standby_maximum, i32::MAX);
+    fn layout_gives_small_windows_to_the_preview() {
+        let small = dmon_camera_layout(800, 600, false, false);
+        assert_eq!((small.wide, small.studio_open), (0, 0));
+        assert_eq!(small.show_filmstrip, 1);
+        let medium = dmon_camera_layout(1120, 720, false, false);
+        assert_eq!((medium.wide, medium.studio_open), (1, 0));
+        let desktop = dmon_camera_layout(1920, 1080, false, false);
+        assert_eq!((desktop.studio_open, desktop.studio_width), (1, 336));
+        assert_eq!(dmon_camera_layout(1920, 1080, true, false).studio_open, 0);
     }
 
     #[test]

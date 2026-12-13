@@ -117,7 +117,7 @@ void Camera::setPreview(QVideoSink *sink)
 
 void Camera::receiveFrame(const QVideoFrame &newFrame)
 {
-    if (!newFrame.isValid() || !requested || !active()) return;
+    if (!newFrame.isValid() || !(simulated || (requested && active()))) return;
     const bool first = !frame.isValid();
     frame = newFrame;
     if (initializing) {
@@ -135,6 +135,14 @@ void Camera::receiveFrame(const QVideoFrame &newFrame)
     }
     if (first) emit stateChanged();
     emit frameArrived(newFrame);
+}
+
+void Camera::simulate(const QImage &image, bool recording)
+{
+    simulated = true;
+    simulatedRecording = recording;
+    if (preview()) preview()->setVideoFrame(QVideoFrame(image));
+    emit stateChanged();
 }
 
 void Camera::select(const QCameraDevice &input)

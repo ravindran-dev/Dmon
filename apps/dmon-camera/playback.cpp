@@ -1,4 +1,5 @@
 #include "playback.h"
+#include "ui.h"
 
 #include <QAudioOutput>
 #include <QFileInfo>
@@ -69,6 +70,7 @@ Playback::Playback(const QUrl &source, QWidget *parent) : QWidget(parent)
     auto *audio = new QAudioOutput(this);
     auto *play = new QPushButton(tr("Play"), this);
     play->setObjectName("playbackToggle");
+    play->setIcon(inkIcon("play"));
     auto *seek = new QSlider(Qt::Horizontal, this);
     seek->setAccessibleName(tr("Playback position"));
     seek->setRange(0, 10000);
@@ -111,6 +113,7 @@ Playback::Playback(const QUrl &source, QWidget *parent) : QWidget(parent)
         play->setEnabled(player->error() == QMediaPlayer::NoError);
         play->setText(player->isPlaying() ? tr("Pause") :
                       player->mediaStatus() == QMediaPlayer::EndOfMedia ? tr("Replay") : tr("Play"));
+        play->setIcon(inkIcon(player->isPlaying() ? "media-playback-pause" : "play"));
     };
     const auto updateMetadata = [=, this] {
         const auto format = QFileInfo(source.toLocalFile()).suffix().toUpper();

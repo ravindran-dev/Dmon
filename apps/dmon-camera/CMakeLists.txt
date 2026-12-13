@@ -24,7 +24,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_library(dmon-camera-core STATIC camera.cpp processing.cpp integrations.cpp v4l2controls.cpp)
 target_link_libraries(dmon-camera-core PUBLIC Qt6::Widgets Qt6::Multimedia Qt6::Concurrent ZXing::ZXing)
-add_library(dmon-camera-ui STATIC window.cpp gallery.cpp playback.cpp)
+add_library(dmon-camera-ui STATIC window.cpp gallery.cpp playback.cpp ui.cpp)
 target_link_libraries(dmon-camera-ui PUBLIC dmon-camera-core Qt6::MultimediaWidgets dmon-camera-rust)
 set(camera_entry "${CMAKE_CURRENT_BINARY_DIR}/camera-entry.o")
 add_custom_command(OUTPUT "${camera_entry}"

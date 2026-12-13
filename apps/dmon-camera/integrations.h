@@ -20,6 +20,8 @@ public:
     qreal shadowStrength() const;
 signals:
     void changed();
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 private:
     void reload();
     QApplication &app;

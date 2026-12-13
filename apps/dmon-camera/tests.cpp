@@ -1,3 +1,6 @@
+#include <QToolButton>
+#include <QMenu>
+#include <QClipboard>
 #include "camera.h"
 #include "integrations.h"
 #include "processing.h"
@@ -34,6 +37,7 @@ private slots:
     void themeChanges();
     void portrait();
     void windowAndGallery();
+    void everyControlAndMenu();
     void pulseProtocol();
     void galleryPlayback();
     void existingClipPlayback();
@@ -180,7 +184,7 @@ void CameraTests::windowAndGallery()
     QVERIFY(QTest::qWaitForWindowExposed(window.get()));
     QPushButton *start = nullptr, *gallery = nullptr, *controls = nullptr, *photo = nullptr, *stop = nullptr, *settings = nullptr;
     for (auto *button : window->findChildren<QPushButton *>()) {
-        if (button->text() == "Start camera") start = button;
+        if (button->text() == "Enable Camera") start = button;
         if (button->accessibleName() == "Gallery") gallery = button;
         if (button->accessibleName() == "Controls") controls = button;
         if (button->accessibleName() == "Photo") photo = button;
@@ -217,6 +221,7 @@ void CameraTests::windowAndGallery()
     QVERIFY(gallery->isVisible());
     auto *stage = window->findChild<QWidget *>("cameraStage");
     QVERIFY(stage && stage->isVisible());
+    QTest::qWait(60);  // the narrow layout is applied by the resize event
     const QSize beforeOpeningControls = stage->size();
     QTest::mouseClick(controls, Qt::LeftButton);
     QTRY_VERIFY(panel->isVisible());
@@ -261,6 +266,189 @@ void CameraTests::windowAndGallery()
         QTest::mouseClick(stop, Qt::LeftButton);
         QTRY_VERIFY(start->isVisible());
     }
+    window->close();
+    if (original.isEmpty()) qunsetenv("XDG_CONFIG_HOME");
+    else qputenv("XDG_CONFIG_HOME", original);
+}
+
+void CameraTests::everyControlAndMenu()
+{
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    const auto original = qgetenv("XDG_CONFIG_HOME");
+    qputenv("XDG_CONFIG_HOME", temporary.path().toUtf8());
+    QCoreApplication::setOrganizationName("Dmon Camera Tests");
+    QCoreApplication::setApplicationName("camera-controls");
+    QSettings prefs;
+    prefs.clear();
+    prefs.setValue("photoDir", temporary.path());
+    prefs.setValue("videoDir", temporary.filePath("video"));
+    prefs.setValue("documentDir", temporary.filePath("docs"));
+    prefs.sync();
+    QImage sample(160, 120, QImage::Format_RGB32);
+    sample.fill(Qt::darkCyan);
+    QVERIFY(sample.save(temporary.filePath("sample.png")));
+
+    DmonTheme theme(*qApp);
+    const std::unique_ptr<QWidget> window(createCameraWindow(theme));
+    window->resize(1366, 768);
+    window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+
+    const auto named = [&](const QString &name) -> QAbstractButton * {
+        for (auto *button : window->findChildren<QAbstractButton *>())
+            if (button->accessibleName() == name) return button;
+        return nullptr;
+    };
+    const auto menu = [&](QWidget *owner, const char *name) -> QMenu * {
+        QMetaObject::invokeMethod(owner, "customContextMenuRequested", Q_ARG(QPoint, QPoint(5, 5)));
+        QMenu *found = nullptr;
+        for (auto *candidate : window->findChildren<QMenu *>(name))
+            if (candidate->isVisible()) found = candidate;
+        return found;
+    };
+    const auto entry = [](QMenu *from, const QString &text) -> QAction * {
+        if (!from) return nullptr;
+        for (auto *action : from->actions())
+            if (action->text() == text) return action;
+        return nullptr;
+    };
+
+    // every mode and page is reachable from the sidebar, and only that pill is lit
+    const QStringList pages{"Photo", "Video", "Portrait", "Documents", "QR", "Gallery", "Settings"};
+    for (const auto &page : pages) {
+        auto *item = named(page);
+        QVERIFY2(item && item->isVisible(), qPrintable(page));
+        item->click();
+        for (const auto &other : pages) QCOMPARE(named(other)->isChecked(), other == page);
+    }
+    QTest::keyClick(window.get(), Qt::Key_Escape);
+    QTRY_VERIFY(named("QR")->isChecked());
+    named("Photo")->click();
+
+    // the viewfinder bar and the Studio tiles are two faces of one setting
+    for (const auto &[bar, tile] : QList<QPair<QString, QString>>{{"Composition grid", "Grid"}, {"Mirror preview", "Mirror"}}) {
+        auto *over = named(bar), *side = named(tile);
+        QVERIFY2(over && side, qPrintable(bar));
+        const bool before = side->isChecked();
+        over->click();
+        QCOMPARE(side->isChecked(), !before);
+        QCOMPARE(over->isChecked(), !before);
+        side->click();
+        QCOMPARE(over->isChecked(), before);
+    }
+    for (const auto &tile : {"Fill", "Guides", "Histogram"}) {
+        auto *button = named(tile);
+        QVERIFY2(button, tile);
+        const bool before = button->isChecked();
+        button->click();
+        QCOMPARE(button->isChecked(), !before);
+    }
+
+    // filters are exclusive
+    for (const auto &filter : {"Warm", "Monochrome", "Sharpen", "None"}) {
+        named(filter)->click();
+        for (const auto &other : {"Warm", "Monochrome", "Sharpen", "None"})
+            QCOMPARE(named(other)->isChecked(), QString(other) == filter);
+    }
+
+    // dock presets follow the burst value
+    QPushButton *burstThree = nullptr;
+    for (auto *button : window->findChildren<QPushButton *>())
+        if (button->text() == "Burst 3") burstThree = button;
+    QVERIFY(burstThree);
+    burstThree->click();
+    QVERIFY(burstThree->isChecked());
+
+    // viewfinder menu: toggles act, submenus set the same value as the bar
+    auto *stage = window->findChild<QWidget *>("cameraStage");
+    QMenu *popup = menu(stage, "viewfinderMenu");
+    QVERIFY(popup);
+    QVERIFY(entry(popup, "Enable Camera"));
+    auto *grid = entry(popup, "Composition grid");
+    QVERIFY(grid);
+    const bool gridBefore = named("Grid")->isChecked();
+    grid->trigger();
+    QCOMPARE(named("Grid")->isChecked(), !gridBefore);
+    QAction *timers = entry(popup, "Timer");
+    QVERIFY(timers && timers->menu() && timers->menu()->actions().size() == 4);
+    timers->menu()->actions().at(2)->trigger();
+    QCOMPARE(qobject_cast<QToolButton *>(named("Capture timer"))->text(), QString("5s"));
+    QVERIFY(entry(popup, "Reset adjustments"));
+    entry(popup, "Reset adjustments")->trigger();
+    QVERIFY(named("None")->isChecked());
+    popup->close();
+
+    QWidget *shutter = nullptr, *latest = nullptr;
+    for (auto *button : window->findChildren<QPushButton *>()) {
+        if (button->accessibleName() == "Capture photo") shutter = button;
+        if (button->accessibleName() == "Latest capture") latest = button;
+    }
+    QVERIFY(shutter && latest);
+    popup = menu(shutter, "shutterMenu");
+    QVERIFY(popup && entry(popup, "Burst"));
+    popup->close();
+
+    QTRY_VERIFY(latest->isVisible());
+    popup = menu(latest, "latestMenu");
+    QVERIFY(popup);
+    for (const auto &text : {"Open", "Edit photo…", "Add to favourites", "Rename…", "Copy image", "Show in folder", "Move to Trash"})
+        QVERIFY2(entry(popup, text), text);
+    entry(popup, "Copy file path")->trigger();
+    QCOMPARE(QApplication::clipboard()->text(), temporary.filePath("sample.png"));
+    entry(popup, "Add to favourites")->trigger();
+    popup->close();
+    QVERIFY(QSettings().value("favourites").toStringList().contains(temporary.filePath("sample.png")));
+
+    // documents and codes have their own menus
+    named("Documents")->click();
+    for (auto *list : window->findChildren<QListWidget *>()) {
+        if (list->accessibleName() == "Scanned pages") {
+            popup = menu(list, "pagesMenu");
+            QVERIFY(popup && entry(popup, "Remove page") && !entry(popup, "Remove page")->isEnabled());
+            popup->close();
+        }
+    }
+    named("QR")->click();
+    for (auto *list : window->findChildren<QListWidget *>()) {
+        if (list->accessibleName() == "Decoded QR and barcode history") {
+            list->addItem("https://example.org/dmon");
+            list->setCurrentRow(0);
+            popup = menu(list, "historyMenu");
+            QVERIFY(popup && entry(popup, "Open link…")->isEnabled());
+            entry(popup, "Copy result")->trigger();
+            QCOMPARE(QApplication::clipboard()->text(), QString("https://example.org/dmon"));
+            entry(popup, "Clear history")->trigger();
+            QCOMPARE(list->count(), 0);
+            popup->close();
+        }
+    }
+    named("Photo")->click();
+
+    // inspector, filmstrip and sidebar open and close
+    auto *panel = window->findChild<QWidget *>("captureControlsPanel");
+    auto *studio = named("Controls");
+    const bool open = panel->isVisible();
+    studio->click();
+    QTRY_COMPARE(panel->isVisible(), !open);
+    studio->click();
+    QTRY_COMPARE(panel->isVisible(), open);
+    named("Close controls")->click();
+    QTRY_VERIFY(!panel->isVisible());
+    auto *strip = named("Show recent captures");
+    QVERIFY(strip);
+    strip->click();
+    bool stripShown = false;
+    for (auto *list : window->findChildren<QListWidget *>())
+        if (list->accessibleName() == "Recent captures") stripShown = list->isVisible();
+    QVERIFY(stripShown);
+    auto *expand = named("Expand navigation");
+    QVERIFY(!named("Photo")->property("label").toString().isEmpty());
+    expand->click();
+    QVERIFY(static_cast<QPushButton *>(named("Photo"))->text().isEmpty());
+    expand->click();
+    QCOMPARE(static_cast<QPushButton *>(named("Photo"))->text(), QString("Photo"));
+
     window->close();
     if (original.isEmpty()) qunsetenv("XDG_CONFIG_HOME");
     else qputenv("XDG_CONFIG_HOME", original);

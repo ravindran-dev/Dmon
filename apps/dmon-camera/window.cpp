@@ -1,4 +1,9 @@
+#include <QAction>
+#include <QtMath>
+#include <QPropertyAnimation>
+#include <QGraphicsOpacityEffect>
 #include "window.h"
+#include "ui.h"
 #include "camera.h"
 #include "gallery.h"
 #include "integrations.h"
@@ -103,75 +108,6 @@ QFrame *card(QWidget *parent)
     return frame;
 }
 
-QIcon cameraIcon(const QString &name, const QColor &ink)
-{
-    QPixmap pixmap(72, 72);
-    pixmap.setDevicePixelRatio(3);
-    pixmap.fill(Qt::transparent);
-    QPainter p(&pixmap);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(ink, 1.65, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    const auto line = [&](qreal x1, qreal y1, qreal x2, qreal y2) { p.drawLine(QPointF(x1, y1), QPointF(x2, y2)); };
-    const auto rect = [&](qreal x, qreal y, qreal w, qreal h) { p.drawRoundedRect(QRectF(x, y, w, h), 1.8, 1.8); };
-    if (name == "camera-photo" || name == "camera-web") {
-        p.drawPolyline(QPolygonF{{3, 8}, {7.7, 8}, {9.4, 5}, {14.6, 5}, {16.3, 8}, {21, 8}});
-        p.drawPolyline(QPolygonF{{3, 8}, {3, 18.5}, {21, 18.5}, {21, 8}});
-        p.drawEllipse(QPointF(12, 13.1), 3.1, 3.1);
-    } else if (name == "camera-video") {
-        rect(3, 7, 12, 10);
-        p.drawPolyline(QPolygonF{{15, 10}, {21, 7}, {21, 17}, {15, 14}});
-    } else if (name == "avatar-default") {
-        p.drawEllipse(QPointF(12, 8), 3, 3);
-        p.drawArc(QRectF(5, 13, 14, 13), 0, 180 * 16);
-    } else if (name == "scanner") {
-        rect(6, 3.5, 12, 17);
-        for (int y : {8, 12, 16}) line(9, y, 15, y);
-    } else if (name == "view-barcode") {
-        rect(4, 4, 6, 6);
-        rect(14, 4, 6, 6);
-        rect(4, 14, 6, 6);
-        p.drawPolyline(QPolygonF{{14, 14}, {17, 14}, {17, 20}, {20, 20}, {20, 16}});
-    } else if (name == "composition-grid") {
-        rect(4, 4, 16, 16);
-        for (int at : {9, 15}) { line(4, at, 20, at); line(at, 4, at, 20); }
-    } else if (name == "view-grid" || name == "image-x-generic") {
-        rect(4, 5, 16, 14);
-        p.drawEllipse(QPointF(9, 10), 1.3, 1.3);
-        p.drawPolyline(QPolygonF{{5, 17}, {10, 13}, {13, 15}, {16.5, 11.5}, {19, 14}});
-    } else if (name == "preferences-system" || name == "configure") {
-        for (const auto y : {6, 12, 18}) {
-            const int x = y == 12 ? 15 : 8;
-            line(4, y, x - 2, y);
-            line(x + 2, y, 20, y);
-            p.drawEllipse(QPointF(x, y), 1.8, 1.8);
-        }
-    } else if (name == "view-fullscreen") {
-        p.drawPolyline(QPolygonF{{4, 9}, {4, 4}, {9, 4}});
-        p.drawPolyline(QPolygonF{{15, 4}, {20, 4}, {20, 9}});
-        p.drawPolyline(QPolygonF{{20, 15}, {20, 20}, {15, 20}});
-        p.drawPolyline(QPolygonF{{9, 20}, {4, 20}, {4, 15}});
-    } else if (name == "media-playback-stop") {
-        rect(6, 6, 12, 12);
-    } else if (name == "media-playback-pause") {
-        line(9, 6, 9, 18);
-        line(15, 6, 15, 18);
-    } else if (name == "timer") {
-        p.drawEllipse(QPointF(12, 13), 7, 7);
-        line(12, 13, 15, 10); line(10, 3, 14, 3); line(12, 3, 12, 6);
-    } else if (name == "aspect") {
-        rect(3, 6, 18, 12);
-        line(8, 15, 11, 11); line(13, 13, 16, 9);
-    } else if (name == "folder") {
-        p.drawPolyline(QPolygonF{{3, 18}, {3, 6}, {9, 6}, {11, 8}, {21, 8}, {21, 18}, {3, 18}});
-    } else if (name == "close") {
-        line(6, 6, 18, 18); line(18, 6, 6, 18);
-    } else {
-        return QIcon::fromTheme(name);
-    }
-    p.end();
-    return QIcon(pixmap);
-}
-
 class PreferenceSwitch final : public QCheckBox {
 public:
     explicit PreferenceSwitch(DmonTheme &theme, QWidget *parent) : QCheckBox(parent), theme(theme)
@@ -201,178 +137,331 @@ private:
     DmonTheme &theme;
 };
 
-class AdjustmentSlider final : public QWidget {
+// The standby illustration: optical rings, aperture blades, framing brackets and one accent arc.
+class Aperture final : public QWidget {
 public:
-    AdjustmentSlider(const QString &label, int minimum, int maximum, int value, QWidget *parent)
-        : QWidget(parent), slider(new QSlider(Qt::Horizontal, this)), box(new QSpinBox(this)),
-          reset(new QPushButton(tr("Reset"), this))
+    explicit Aperture(DmonTheme &theme, QWidget *parent) : QWidget(parent), theme(theme)
     {
-        auto *layout = new QHBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(6);
-        slider->setAccessibleName(label);
-        slider->setTracking(false);
-        slider->setMinimumWidth(58);
-        box->setAccessibleName(tr("%1 value").arg(label));
-        box->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        box->setFixedWidth(54);
-        box->setKeyboardTracking(false);
-        reset->setAccessibleName(tr("Reset %1").arg(label));
-        reset->setProperty("kind", "quiet");
-        layout->addWidget(slider, 1);
-        layout->addWidget(box);
-        layout->addWidget(reset);
-        connect(slider, &QSlider::valueChanged, this, [this](int selected) {
-            box->setValue(box->minimum() + selected * step);
-        });
-        connect(box, &QSpinBox::valueChanged, this, [this] { syncThumb(); });
-        connect(reset, &QPushButton::clicked, this, [this] { box->setValue(defaultValue); });
-        configure(minimum, maximum, 1, value, value);
-    }
-
-    QSpinBox *editor() const { return box; }
-    int value() const { return box->value(); }
-    void configure(int minimum, int maximum, int increment, int current, int initial)
-    {
-        step = increment;
-        defaultValue = initial;
-        const QSignalBlocker sliderBlock(slider);
-        const QSignalBlocker boxBlock(box);
-        slider->setRange(0, (maximum - minimum) / step);
-        box->setRange(minimum, maximum);
-        box->setSingleStep(step);
-        box->setValue(current);
-        reset->setToolTip(tr("Restore default (%1)").arg(initial));
-        syncThumb();
-    }
-private:
-    void syncThumb()
-    {
-        const QSignalBlocker block(slider);
-        slider->setValue((box->value() - box->minimum()) / step);
-        reset->setEnabled(box->value() != defaultValue);
-    }
-    QSlider *slider;
-    QSpinBox *box;
-    QPushButton *reset;
-    int step = 1;
-    int defaultValue = 0;
-};
-
-class LensMark final : public QWidget {
-public:
-    explicit LensMark(DmonTheme &theme, QWidget *parent) : QWidget(parent), theme(theme)
-    {
-        setFixedSize(136, 112);
-        ring.setStartValue(0.0);
-        ring.setEndValue(360.0);
-        ring.setLoopCount(-1);
-        connect(&ring, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        setFixedSize(232, 232);
+        setAccessibleName(tr("Camera aperture"));
+        turn.setStartValue(0.0);
+        turn.setEndValue(360.0);
+        turn.setLoopCount(-1);
+        connect(&turn, &QVariantAnimation::valueChanged, this, [this] { update(); });
         connect(&theme, &DmonTheme::changed, this, [this] { motion(); update(); });
+    }
+    void present(bool starting, bool failed)
+    {
+        if (starting == busy && failed == fault) return;
+        busy = starting;
+        fault = failed;
+        motion();
+        update();
     }
 protected:
     void showEvent(QShowEvent *event) override { QWidget::showEvent(event); motion(); }
-    void hideEvent(QHideEvent *event) override { ring.stop(); QWidget::hideEvent(event); }
+    void hideEvent(QHideEvent *event) override { turn.stop(); QWidget::hideEvent(event); }
 
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const QPointF center = QRectF(rect()).center();
-        const auto accent = theme.color("accent");
-        QRadialGradient glass(center, 52);
-        glass.setColorAt(0, theme.color("bg0"));
-        glass.setColorAt(0.7, theme.color("bg1"));
-        glass.setColorAt(1, theme.color("elevated"));
+        p.translate(width() / 2.0, height() / 2.0);
+        p.scale(width() / 232.0, height() / 232.0);
+        const auto ink = theme.color(fault ? "error" : "accent");
+        const qreal spin = turn.state() == QAbstractAnimation::Running ? turn.currentValue().toReal() : 0;
+        const auto alpha = [](QColor color, qreal part) { color.setAlphaF(part); return color; };
+
+        p.setPen(QPen(alpha(theme.color("fg"), 0.26), 1.6, Qt::SolidLine, Qt::RoundCap));
+        for (const int x : {-1, 1})
+            for (const int y : {-1, 1})
+                p.drawPolyline(QPolygonF{{x * 110.0, y * 90.0}, {x * 110.0, y * 110.0}, {x * 90.0, y * 110.0}});
+
+        QRadialGradient depth(QPointF(-24, -30), 130);
+        depth.setColorAt(0, theme.color("elevated"));
+        depth.setColorAt(1, theme.color("bg1"));
         p.setPen(QPen(theme.color("border"), 1));
-        p.setBrush(glass);
-        p.drawEllipse(center, 52, 52);
+        p.setBrush(depth);
+        p.drawEllipse(QPointF(), 90, 90);
         p.setBrush(Qt::NoBrush);
-        for (qreal radius : {45.0, 38.0, 30.0})
-            p.drawEllipse(center, radius, radius);
-        const auto polar = [center](qreal radius, qreal angle) {
-            return center + QPointF(radius * std::cos(angle), radius * std::sin(angle));
-        };
-        for (int i = 0; i < 6; ++i) {
-            constexpr qreal step = 1.0471975512;
-            const qreal angle = i * step;
-            QPainterPath blade;
-            blade.moveTo(polar(27, angle));
-            blade.quadTo(polar(25, angle + 0.46), polar(13, angle + step));
-            blade.lineTo(polar(27, angle + step));
-            blade.closeSubpath();
-            p.setBrush(theme.color(i % 2 ? "surface" : "elevated"));
-            p.drawPath(blade);
+        p.setPen(QPen(alpha(theme.color("fg"), 0.10), 1));
+        p.drawEllipse(QPointF(), 81, 81);
+        for (int tick = 0; tick < 72; ++tick) {
+            const qreal angle = qDegreesToRadians(tick * 5.0);
+            const QPointF ray(std::cos(angle), std::sin(angle));
+            p.drawLine(ray * (tick % 6 ? 73 : 70), ray * 76);
         }
+
+        // eight blades meeting around a small iris
+        p.save();
+        p.rotate(spin);
+        QPainterPath lens;
+        lens.addEllipse(QPointF(), 63, 63);
+        p.setClipPath(lens);
+        const auto polar = [](qreal radius, qreal degrees) {
+            const qreal angle = qDegreesToRadians(degrees);
+            return QPointF(radius * std::cos(angle), radius * std::sin(angle));
+        };
+        const qreal iris = busy ? 30 : 22;
+        p.fillPath(lens, theme.color("bg0"));
+        for (int blade = 0; blade < 8; ++blade) {
+            const qreal at = blade * 45.0;
+            QPainterPath leaf;
+            leaf.moveTo(polar(iris, at));
+            leaf.lineTo(polar(iris, at + 45));
+            leaf.lineTo(polar(70, at + 100));
+            leaf.lineTo(polar(70, at + 45));
+            leaf.closeSubpath();
+            QLinearGradient shade(polar(iris, at), polar(70, at + 70));
+            shade.setColorAt(0, theme.color("surface"));
+            shade.setColorAt(1, theme.color("elevated"));
+            p.setBrush(shade);
+            p.setPen(QPen(alpha(theme.color("fg"), 0.20), 1));
+            p.drawPath(leaf);
+        }
+        p.restore();
         p.setBrush(Qt::NoBrush);
-        auto highlight = accent;
-        highlight.setAlphaF(0.78);
-        QRectF arc(0, 0, 90, 90);
-        arc.moveCenter(center);
-        p.setPen(QPen(highlight, 2, Qt::SolidLine, Qt::RoundCap));
-        const int angle = ring.state() == QAbstractAnimation::Running ? ring.currentValue().toInt() : 48;
-        p.drawArc(arc, angle * 16, 70 * 16);
+        p.setPen(QPen(theme.color("border"), 2));
+        p.drawEllipse(QPointF(), 63, 63);
+
+        p.setPen(QPen(ink, 3, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(QRectF(-90, -90, 180, 180), qRound((35 - spin * 3) * 16), 74 * 16);
+        if (fault) p.drawLine(QPointF(-46, 46), QPointF(46, -46));
     }
 private:
     void motion()
     {
-        ring.stop();
-        const int duration = theme.animation(18000);
-        if (!duration || !isVisible()) return;
-        ring.setDuration(duration);
-        ring.start();
+        turn.stop();
+        const int duration = theme.animation(5200);
+        if (!busy || !duration || !isVisible()) return;
+        turn.setDuration(duration);
+        turn.start();
     }
 
     DmonTheme &theme;
-    QVariantAnimation ring;
+    QVariantAnimation turn;
+    bool busy = false, fault = false;
 };
 
+// A short iris opening drawn over the first live frames; it never delays the camera.
+class IrisReveal final : public QWidget {
+public:
+    explicit IrisReveal(DmonTheme &theme, QWidget *parent) : QWidget(parent), theme(theme)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        hide();
+        connect(&open, &QVariantAnimation::valueChanged, this, qOverload<>(&QWidget::update));
+        connect(&open, &QVariantAnimation::finished, this, &QWidget::hide);
+    }
+    void play()
+    {
+        const int duration = theme.animation(320);
+        if (!duration) return;
+        open.stop();
+        open.setStartValue(0.0);
+        open.setEndValue(1.0);
+        open.setEasingCurve(QEasingCurve::OutCubic);
+        open.setDuration(duration);
+        setGeometry(parentWidget()->rect());
+        show();
+        raise();
+        open.start();
+    }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal part = open.currentValue().toReal();
+        const qreal reach = std::hypot(width(), height()) / 2;
+        QPainterPath shade, hole;
+        shade.addRect(rect());
+        const QPointF centre = QRectF(rect()).center();
+        for (int i = 0; i <= 8; ++i) {
+            const qreal angle = qDegreesToRadians(i * 45.0 + part * 60);
+            const QPointF point = centre + QPointF(std::cos(angle), std::sin(angle)) * reach * 1.1 * part;
+            i ? hole.lineTo(point) : hole.moveTo(point);
+        }
+        p.fillPath(shade.subtracted(hole), theme.color("bg0"));
+    }
+private:
+    DmonTheme &theme;
+    QVariantAnimation open;
+};
+
+class StatusDot final : public QWidget {
+public:
+    enum State { Standby, Starting, Active, Recording, Disconnected, Error };
+    explicit StatusDot(DmonTheme &theme, QWidget *parent) : QWidget(parent), theme(theme)
+    {
+        setFixedSize(12, 12);
+        connect(&theme, &DmonTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+    void set(State next) { if (state != next) { state = next; update(); } }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        static const char *tokens[] = {"fg3", "warning", "success", "error", "faint", "error"};
+        const auto ink = theme.color(tokens[state]);
+        // shape as well as colour, so monochrome themes stay readable
+        const bool solid = state == Active || state == Recording || state == Error;
+        p.setPen(QPen(ink, 1.5));
+        p.setBrush(solid ? QBrush(ink) : QBrush(Qt::NoBrush));
+        if (state == Recording) p.drawRoundedRect(QRectF(2.5, 2.5, 7, 7), 1.5, 1.5);
+        else p.drawEllipse(QPointF(6, 6), 3.6, 3.6);
+    }
+private:
+    DmonTheme &theme;
+    State state = Standby;
+};
+
+class Bezel final : public QWidget {
+public:
+    Bezel(DmonTheme &theme, QWidget *parent) : QWidget(parent), theme(theme)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        connect(&theme, &DmonTheme::changed, this, qOverload<>(&QWidget::update));
+    }
+    void setLive(bool value) { live = value; update(); }
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal radius = theme.radius() * 1.5;
+        QPainterPath outside, inside;
+        outside.addRect(rect());
+        inside.addRoundedRect(QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), radius, radius);
+        p.fillPath(outside.subtracted(inside), theme.color("bg0"));
+        auto edge = theme.color(live ? "accent" : "border");
+        if (live) edge.setAlphaF(0.72);
+        p.setPen(QPen(edge, 1.5));
+        p.drawPath(inside);
+    }
+private:
+    DmonTheme &theme;
+    bool live = false;
+};
+
+// The viewfinder and everything that floats over it.
 class Stage final : public QWidget {
 public:
-    explicit Stage(QWidget *parent) : QWidget(parent) { setObjectName("cameraStage"); }
-
-    void attachInspector(QWidget *panel, QLayout *idle)
+    explicit Stage(DmonTheme &theme, QWidget *parent) : QWidget(parent), theme(theme)
     {
-        inspector = panel;
-        idleLayout = idle;
-        placeInspector();
+        setObjectName("cameraStage");
+        bezel = new Bezel(theme, this);
+        idle.setSingleShot(true);
+        idle.setInterval(2800);
+        connect(&idle, &QTimer::timeout, this, [this] { fade(false); });
     }
+
+    void overlays(QWidget *tools, QWidget *info, QWidget *notice, QWidget *iris, QLayout *standby)
+    {
+        toolbar = tools;
+        chip = info;
+        toast = notice;
+        reveal = iris;
+        idleLayout = standby;
+    }
+
+    void attachInspector(QWidget *panel) { inspector = panel; place(); }
+    void attachIllustration(Aperture *art) { illustration = art; }
+    std::function<void()> resized;
 
     void showInspector(bool show)
     {
         if (!inspector || inspector->parentWidget() != this) return;
         inspector->setVisible(show);
-        placeInspector();
-        if (show) {
-            inspector->raise();
+        place();
+        if (show) inspector->raise();
+    }
+
+    // Floating controls only fade while a live picture would otherwise be covered.
+    void setLive(bool value)
+    {
+        if (live == value) return;
+        live = value;
+        bezel->setLive(value);
+        wake();
+    }
+
+    void wake()
+    {
+        fade(true);
+        if (live) idle.start();
+        else idle.stop();
+    }
+
+    void place()
+    {
+        if (!toolbar) return;
+        const int margin = 12;
+        const bool overlay = inspector && inspector->parentWidget() == this;
+        const int panel = overlay && !inspector->isHidden() ? qMin(304, qMax(236, width() / 2 - 20)) : 0;
+        if (overlay) inspector->setGeometry(width() - panel - margin, margin, panel, qMax(0, height() - 2 * margin));
+        const int free = width() - (panel ? panel + margin : 0);
+        const QSize tools = toolbar->sizeHint();
+        const int w = qMin(tools.width(), qMax(0, free - 2 * margin));
+        toolbar->setGeometry((free - w) / 2, height() - tools.height() - margin, w, tools.height());
+        if (chip) {
+            const QSize size = chip->sizeHint();
+            chip->setGeometry(margin + 2, margin + 2, qMin(size.width(), free - 2 * margin), size.height());
         }
+        if (reveal) reveal->setGeometry(rect());
+        if (illustration) {
+            // the words and the button come first; the drawing takes what height is left
+            const int side = qMin(232, height() - 270);
+            illustration->setVisible(side >= 96);
+            if (side >= 96) illustration->setFixedSize(side, side);
+        }
+        if (idleLayout) {
+            const QMargins desired(12, 34, 12 + (panel ? panel + 2 * margin : 0), 66);
+            if (idleLayout->contentsMargins() != desired) {
+                idleLayout->setContentsMargins(desired);
+                idleLayout->activate();
+            }
+        }
+        bezel->setGeometry(rect());
+        bezel->raise();
+        for (auto *widget : {toolbar, chip, toast}) if (widget) widget->raise();
+        if (overlay && panel) inspector->raise();
     }
 protected:
     void resizeEvent(QResizeEvent *event) override
     {
         QWidget::resizeEvent(event);
-        placeInspector();
+        if (resized) resized();
+        place();
     }
 private:
-    void placeInspector()
+    void fade(bool in)
     {
-        if (!inspector) return;
-        if (inspector->parentWidget() != this) {
-            idleLayout->setContentsMargins(12, 8, 12, 8);
-            return;
-        }
-        const int margin = 14;
-        const int w = qMin(314, qMax(228, width() / 2 - 20));
-        const int h = qMin(440, qMax(0, height() - 2 * margin));
-        inspector->setGeometry(width() - w - margin, margin, w, h);
-        const QMargins desired(12, 8, 12 + (inspector->isHidden() ? 0 : w + 2 * margin), 8);
-        if (idleLayout->contentsMargins() != desired) {
-            idleLayout->setContentsMargins(desired);
-            idleLayout->activate();
+        if (!in && toolbar && toolbar->isAncestorOf(QApplication::focusWidget())) return;
+        for (auto *widget : {toolbar, chip}) {
+            if (!widget) continue;
+            auto *effect = qobject_cast<QGraphicsOpacityEffect *>(widget->graphicsEffect());
+            if (!effect) {
+                if (in) continue;
+                effect = new QGraphicsOpacityEffect(widget);
+                effect->setOpacity(1);
+                widget->setGraphicsEffect(effect);
+            }
+            auto *motion = new QPropertyAnimation(effect, "opacity", effect);
+            motion->setDuration(theme.animation(in ? 120 : 420));
+            motion->setStartValue(effect->opacity());
+            motion->setEndValue(in ? 1.0 : 0.0);
+            motion->start(QAbstractAnimation::DeleteWhenStopped);
         }
     }
-    QWidget *inspector = nullptr;
+    DmonTheme &theme;
+    QTimer idle;
+    bool live = false;
+    QWidget *inspector = nullptr, *toolbar = nullptr, *chip = nullptr, *toast = nullptr, *reveal = nullptr;
     QLayout *idleLayout = nullptr;
+    Aperture *illustration = nullptr;
+    Bezel *bezel = nullptr;
 };
 
 class Shutter final : public QPushButton {
@@ -386,6 +475,7 @@ public:
         press.setEndValue(0.0);
         press.setEasingCurve(QEasingCurve::OutCubic);
         connect(&press, &QVariantAnimation::valueChanged, this, [this] { update(); });
+        connect(&morph, &QVariantAnimation::valueChanged, this, [this] { update(); });
         connect(&theme, &DmonTheme::changed, this, qOverload<>(&QWidget::update));
     }
     void animateCapture()
@@ -398,6 +488,14 @@ public:
     }
     void appearance(bool videoMode, bool recordingNow, bool counting)
     {
+        const bool square = recordingNow || counting;
+        if (square != (recording || timer)) {
+            morph.stop();
+            morph.setStartValue(shape());
+            morph.setEndValue(square ? 1.0 : 0.0);
+            morph.setDuration(theme.animation(180));
+            morph.start();
+        }
         video = videoMode;
         recording = recordingNow;
         timer = counting;
@@ -409,44 +507,38 @@ protected:
         QPainter paint(this);
         paint.setRenderHint(QPainter::Antialiasing);
         const QPointF centre(width() / 2.0, height() / 2.0);
-        const auto ink = theme.color(recording ? "error" : "accent");
-        auto halo = ink;
-        halo.setAlphaF(isEnabled() ? 0.22 : 0.07);
-        paint.setPen(Qt::NoPen);
-        paint.setBrush(halo);
-        paint.drawEllipse(centre, 44, 44);
+        const bool on = isEnabled();
+        paint.setBrush(Qt::NoBrush);
         if (hasFocus()) {
-            paint.setPen(QPen(ink, 1, Qt::DashLine));
-            paint.setBrush(Qt::NoBrush);
+            paint.setPen(QPen(theme.color("accent"), 1, Qt::DashLine));
             paint.drawEllipse(centre, 44, 44);
         }
-        paint.setBrush(Qt::NoBrush);
-        paint.setPen(QPen(isEnabled() ? ink : theme.color("faint"), 2));
-        const qreal compression = isDown() ? 1 : press.state() == QAbstractAnimation::Running ? press.currentValue().toReal() : 0;
-        const qreal ringRadius = 39 - 3 * compression;
-        paint.drawEllipse(centre, ringRadius, ringRadius);
+        paint.setPen(QPen(on ? theme.color(underMouse() ? "accent" : "fg") : theme.color("faint"), 3.5));
+        paint.drawEllipse(centre, 37, 37);
+        auto face = theme.color(!on ? "elevated" : video || recording ? "error" : underMouse() ? "accent_hover" : "accent");
+        const qreal squeeze = isDown() ? 1 : press.state() == QAbstractAnimation::Running ? press.currentValue().toReal() : 0;
+        const qreal part = shape();
+        const qreal half = (30 - 5 * squeeze) * (1 - part) + 14 * part;
+        const qreal corner = half * (1 - part) + 6 * part;
         paint.setPen(Qt::NoPen);
-        const qreal radius = 34 - 4 * compression;
-        QRadialGradient face(centre - QPointF(8, 10), 52);
-        face.setColorAt(0, theme.color(isEnabled() && (underMouse() || video) ? "accent_hover" : isEnabled() ? "accent" : "elevated"));
-        face.setColorAt(1, isEnabled() ? ink : theme.color("surface"));
         paint.setBrush(face);
-        paint.drawEllipse(centre, radius, radius);
-        const auto glyph = theme.color(isEnabled() ? "on_accent" : "fg2");
-        if (recording || timer) {
-            QRectF stop(0, 0, 22, 22);
-            stop.moveCenter(centre);
-            paint.setBrush(glyph);
-            paint.drawRoundedRect(stop, 4, 4);
-        } else {
-            cameraIcon(video ? "camera-video" : "camera-photo", glyph)
-                .paint(&paint, QRect(qRound(centre.x()) - 17, qRound(centre.y()) - 17, 34, 34));
-        }
+        paint.drawRoundedRect(QRectF(centre.x() - half, centre.y() - half, half * 2, half * 2), corner, corner);
+        // the tilted tile of the Dmon mark, breaking the ring
+        paint.translate(centre + QPointF(28, -28));
+        paint.rotate(14 - 14 * part);
+        paint.setPen(QPen(theme.color("bg1"), 3));
+        paint.setBrush(theme.color(!on ? "faint" : video || recording ? "error" : "accent"));
+        paint.drawRoundedRect(QRectF(-7, -7, 14, 14), 4, 4);
     }
 private:
+    qreal shape() const
+    {
+        if (morph.state() == QAbstractAnimation::Running) return morph.currentValue().toReal();
+        return recording || timer ? 1 : 0;
+    }
     DmonTheme &theme;
     bool video = false, recording = false, timer = false;
-    QVariantAnimation press;
+    QVariantAnimation press, morph;
 };
 
 QLabel *heading(const QString &label, QWidget *parent, const char *role)
@@ -466,7 +558,7 @@ public:
         setFrameShape(QFrame::NoFrame);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setMinimumSize(260, 200);
+        setMinimumSize(260, 160);
         setAccessibleName(tr("Live camera viewfinder"));
         connect(&flash, &QVariantAnimation::valueChanged, viewport(), qOverload<>(&QWidget::update));
         connect(item, &QGraphicsVideoItem::nativeSizeChanged, this, [this](const QSizeF &size) {
@@ -492,6 +584,7 @@ public:
     bool fill = false;
     bool mirror = false;
     bool scanning = false;
+    bool reticle = false;
     bool framing = true;
     int rotation = 0;
     qreal aspect = 0;
@@ -572,7 +665,7 @@ protected:
                 paint->drawLine(QPointF(guide.left(), y), QPointF(guide.right(), y));
             }
         }
-        if (framing && !scanning && !distractionFree) {
+        if (framing && !scanning && !reticle && !distractionFree) {
             const QRectF area = guide.adjusted(guide.width() * 0.24, guide.height() * 0.20,
                                                -guide.width() * 0.24, -guide.height() * 0.20);
             const qreal length = qMin(24.0, area.height() / 5);
@@ -593,6 +686,16 @@ protected:
             edge.setAlphaF(0.65);
             paint->strokePath(marks, QPen(edge, 3));
             paint->strokePath(marks, QPen(line, 1.25));
+        }
+        if (reticle) {
+            const qreal side = qMin(video.width(), video.height()) * 0.55;
+            QRectF box(0, 0, side, side);
+            box.moveCenter(video.center());
+            const qreal arm = side / 6;
+            paint->setPen(QPen(theme.color("accent"), 3, Qt::SolidLine, Qt::RoundCap));
+            for (const auto &[at, x, y] : QList<std::tuple<QPointF, int, int>>{{box.topLeft(), 1, 1},
+                     {box.topRight(), -1, 1}, {box.bottomLeft(), 1, -1}, {box.bottomRight(), -1, -1}})
+                paint->drawPolyline(QPolygonF{at + QPointF(arm * x, 0), at, at + QPointF(0, arm * y)});
         }
         if (scanning) {
             if (corners.size() == 4) {
@@ -710,13 +813,34 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 private:
     enum Mode { Photo, Video, Portrait, Document, Barcode, Media, Settings };
     void mode(Mode next);
+    void titleBar(QVBoxLayout *root);
+    void navigation(QHBoxLayout *body);
+    void viewfinder(QVBoxLayout *column);
+    void captureDock(QVBoxLayout *column);
+    void inspector();
     void controls(QVBoxLayout *layout);
     void preferences(QVBoxLayout *layout);
     void applyLayout();
     void updateQuickControls();
+    void updateContext();
+    void refreshFilters();
+    void chooseStudio(bool open);
+    void flyToGallery(const QPixmap &picture);
+    void placeNotice();
+    void contextMenus();
+    void stageMenu(const QPoint &at);
+    void popup(QMenu *menu, const QPoint &at);
+    void choiceMenu(QMenu *menu, const QString &title, const QString &icon, QComboBox *source);
+    void resetAdjustments();
+    void movePage(int delta);
+    void removePage();
+    void copyResult();
+    void updateStorage();
+    QToolButton *toggleTile(const QString &title, const QString &icon, QWidget *parent);
     void toggleCamera();
     void status(const QString &message, bool error = false);
     void refreshDevices();
@@ -739,6 +863,9 @@ private:
     QString directory(Mode section) const;
     QString path(Mode section, const QString &extension) const;
     QPushButton *button(const QString &title, const QString &icon = {});
+    QPushButton *iconButton(const QString &title, const QString &icon, const char *kind, QWidget *parent);
+    QToolButton *tool(const QString &title, const QString &icon, QWidget *parent);
+    QWidget *section(QVBoxLayout *layout, const QString &title);
     QComboBox *combo(QFormLayout *form, const QString &label, const QStringList &values);
     QSpinBox *spin(QFormLayout *form, const QString &label, int min, int max, int value);
     AdjustmentSlider *adjustment(QFormLayout *form, const QString &label, int min, int max, int value);
@@ -746,37 +873,39 @@ private:
 
     DmonTheme &theme;
     QSettings prefs;
-    Camera camera;
+    Camera camera{this};
     Gallery *gallery;
     Viewfinder *view;
     QStackedWidget *pages;
-    QWidget *cameraPage = nullptr, *settingsPage = nullptr, *masthead = nullptr, *recent = nullptr, *capturePanel = nullptr;
+    QWidget *cameraPage = nullptr, *settingsPage = nullptr, *masthead = nullptr, *rail = nullptr, *studio = nullptr;
+    QWidget *filmstrip = nullptr, *dock = nullptr, *standby = nullptr, *toolbar = nullptr, *modeStrip = nullptr;
+    QHBoxLayout *cameraLayout = nullptr;
     Stage *stage = nullptr;
-    QWidget *rail, *rightDeck, *modeBar, *quickControls, *devicePicker, *filterPanel, *previewCard;
-    QVBoxLayout *centreColumn, *railLayout, *rightLayout;
-    QLabel *storageBadge, *captureHint, *standbyDescription, *privacy, *headerMode, *micBadge;
-    QToolButton *resolutionBadge, *fpsBadge, *mirrorBadge;
+    Aperture *aperture = nullptr;
+    IrisReveal *reveal = nullptr;
+    StatusDot *statusDot = nullptr;
     QString cameraFailure;
-    QToolButton *timerTile, *aspectTile, *gridTile;
-    QList<QPushButton *> quickFilters;
-    QPushButton *captureModeSwitch, *closeControls;
-    QLabel *recentHeading, *emptyFilmstrip;
-    bool wideDeck = false;
-    QFormLayout *deviceForm;
-    QTabWidget *controlTabs;
-    QWidget *dock = nullptr, *standby = nullptr;
-    QLabel *standbyTitle, *activity, *storage, *feedback, *recordingLabel;
+    QLabel *standbyTitle, *standbyDescription, *privacy, *activity, *chip, *storage, *feedback;
+    QLabel *appName, *modeNote, *captureTally, *connection, *modeHeading;
     QSystemTrayIcon *recordingTray;
-    QPushButton *power, *shutter, *pause, *compactControls, *openLink, *lastCapture, *startCamera, *backToCamera;
-    QList<QPushButton *> nav;
+    QToolButton *timerTile, *aspectTile, *gridTile, *resolutionBadge, *fpsBadge, *mirrorBadge;
+    QPushButton *power, *shutter, *pause, *studioToggle, *closeControls, *openLink, *lastCapture, *startCamera;
+    QPushButton *captureModeSwitch, *switchCamera, *contextAction, *filmToggle, *railToggle, *fullscreenButton;
+    QList<QPushButton *> nav, subModes;
+    QList<QToolButton *> filterTiles;
     QList<QShortcut *> shortcuts;
     QList<QLineEdit *> shortcutEditors;
-    QComboBox *devices, *formats, *frameRates, *mics, *encoders, *quality, *imageFormat, *aspect, *timer, *filter, *rotation, *defaultMode, *wideDevice;
+    QFormLayout *deviceForm, *hardwareForm;
+    QWidget *modeSection = nullptr, *adjustSection = nullptr, *filterSection = nullptr, *softwareAdjust = nullptr;
+    QComboBox *devices, *formats, *frameRates, *mics, *encoders, *quality, *imageFormat, *aspect, *timer, *filter, *rotation, *defaultMode;
     QSpinBox *bitrate, *jpegQuality, *burst, *focus, *exposure, *white, *hardwareZoom;
     AdjustmentSlider *brightness, *contrast, *saturation, *intensity, *digitalZoom;
     QProgressBar *audioMeter;
     QList<AdjustmentSlider *> v4lControls;
-    QAbstractButton *mute, *mirror, *grid, *fill, *histogram;
+    QAbstractButton *mute, *mirror, *grid, *fill, *histogram, *framing;
+    QWidget *storageCard = nullptr, *dockCard = nullptr, *viewHolder = nullptr;
+    QProgressBar *storageMeter = nullptr;
+    QLabel *storageText = nullptr;
     QWidget *videoControls, *photoControls, *docControls, *qrControls, *portraitControls;
     QSpinBox *portraitBlur, *portraitForeground;
     QPushButton *portraitCompare;
@@ -793,9 +922,10 @@ private:
     Mode current = Photo, lastCameraMode = Photo;
     bool wanted = false, minimized = false, minimizedSuspended = false;
     bool analyzing = false, processing = false, closing = false;
+    bool wideStudio = true, studioChosen = false, studioAuto = false, wasLive = false, flyPending = false;
     int burstRemaining = 0, countdown = 0, analysisRevision = 0;
     Processing::Adjustments options;
-    QString photoTarget;
+    QString photoTarget, freeSpace;
 };
 
 QPushButton *Window::button(const QString &title, const QString &icon)
@@ -804,7 +934,8 @@ QPushButton *Window::button(const QString &title, const QString &icon)
     control->setAccessibleName(title);
     if (!icon.isEmpty()) {
         const auto updateIcon = [this, control, icon] {
-            control->setIcon(cameraIcon(icon, theme.color(control->isChecked() ? "accent" : "fg2")));
+            const bool solid = control->isChecked() && control->property("kind") == "rail";
+            control->setIcon(cameraIcon(icon, theme.color(solid ? "on_accent" : control->isChecked() ? "accent" : "fg2")));
             control->setIconSize(QSize(20, 20));
         };
         updateIcon();
@@ -829,6 +960,7 @@ QSpinBox *Window::spin(QFormLayout *form, const QString &label, int min, int max
     control->setAccessibleName(label);
     control->setRange(min, max);
     control->setValue(value);
+    control->setButtonSymbols(QAbstractSpinBox::NoButtons);
     form->addRow(label, control);
     return control;
 }
@@ -852,428 +984,51 @@ Window::Window(DmonTheme &theme) : theme(theme), gallery(new Gallery(prefs, this
         activateWindow();
     });
     setMinimumSize(600, 480);
+    setObjectName("dmonRoot");
+    setAttribute(Qt::WA_StyledBackground);
     resize(1280, 780);
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(15, 9, 15, 12);
-    root->setSpacing(10);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    titleBar(root);
 
-    masthead = new QWidget(this);
-    masthead->setAttribute(Qt::WA_StyledBackground);
-    masthead->setProperty("kind", "masthead");
-    auto *header = new QHBoxLayout(masthead);
-    header->setContentsMargins(4, 0, 1, 6);
-    header->setSpacing(8);
-    auto *brandMark = textLabel({}, masthead);
-    const auto brand = [this, brandMark] {
-        const auto file = this->theme.light() ? ":/dmon-mark-small-light.svg" : ":/dmon-mark-small.svg";
-        brandMark->setPixmap(QIcon(file).pixmap(26, 26));
-    };
-    brand();
-    connect(&theme, &DmonTheme::changed, this, brand);
-    header->addWidget(brandMark);
-    auto *appMark = textLabel({}, masthead);
-    appMark->setPixmap(windowIcon().pixmap(32, 32));
-    header->addWidget(appMark);
-    header->addWidget(heading(tr("Dmon Camera"), masthead, "brand"));
-    headerMode = textLabel({}, masthead);
-    headerMode->setProperty("kind", "badge");
-    header->addWidget(headerMode);
-    header->addSpacing(12);
-    activity = new DeviceLabel(masthead);
-    activity->setAlignment(Qt::AlignCenter);
-    activity->setObjectName("cameraActivity");
-    header->addWidget(activity, 1);
-    backToCamera = button(tr("Camera"), "camera-photo");
-    backToCamera->setProperty("kind", "quiet");
-    backToCamera->setObjectName("backToCamera");
-    connect(backToCamera, &QPushButton::clicked, this, [this] { mode(lastCameraMode); });
-    header->addWidget(backToCamera);
-    backToCamera->hide();
-    root->addWidget(masthead);
-
+    auto *body = new QHBoxLayout;
+    body->setSpacing(0);
+    root->addLayout(body, 1);
+    navigation(body);
     pages = new QStackedWidget(this);
-    root->addWidget(pages, 1);
+    body->addWidget(pages, 1);
+
     cameraPage = new QWidget(pages);
-    auto *cameraLayout = new QHBoxLayout(cameraPage);
-    cameraLayout->setContentsMargins(0, 0, 0, 0);
-    cameraLayout->setSpacing(12);
-    rail = card(cameraPage);
-    rail->setProperty("kind", "rail");
-    railLayout = new QVBoxLayout(rail);
-    railLayout->setContentsMargins(8, 12, 8, 8);
-    railLayout->setSpacing(5);
-    rail->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Maximum);
-    cameraLayout->addWidget(rail, 0, Qt::AlignTop);
-    auto *centre = new QWidget(cameraPage);
-    centreColumn = new QVBoxLayout(centre);
-    centreColumn->setContentsMargins(0, 0, 0, 0);
-    centreColumn->setSpacing(8);
-    cameraLayout->addWidget(centre, 1);
-    rightDeck = card(cameraPage);
-    rightDeck->setProperty("kind", "deck");
-    rightLayout = new QVBoxLayout(rightDeck);
-    rightLayout->setContentsMargins(13, 12, 13, 12);
-    rightLayout->setSpacing(10);
-    cameraLayout->addWidget(rightDeck, 0, Qt::AlignTop);
-    rail->hide();
-    rightDeck->hide();
-    previewCard = card(cameraPage);
-    previewCard->setProperty("kind", "stage");
-    auto *previewLayout = new QVBoxLayout(previewCard);
-    previewLayout->setContentsMargins(9, 4, 9, 9);
-    previewLayout->setSpacing(4);
-    auto *previewHeader = new QHBoxLayout;
-    previewHeader->setContentsMargins(6, 0, 0, 0);
-    previewHeader->setSpacing(6);
-    const auto toolbarButton = [this, previewHeader](const QString &label, const QString &icon) {
-        auto *control = new QToolButton(this);
-        control->setAccessibleName(label);
-        control->setToolTip(label);
-        control->setText(label);
-        control->setProperty("kind", "badgeAction");
-        control->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        control->setIconSize(QSize(16, 16));
-        const auto drawIcon = [this, control, icon] {
-            control->setIcon(cameraIcon(icon, this->theme.color("fg2")));
-        };
-        drawIcon();
-        connect(&this->theme, &DmonTheme::changed, control, drawIcon);
-        previewHeader->addWidget(control);
-        return control;
-    };
-    resolutionBadge = toolbarButton(tr("Resolution"), "aspect");
-    fpsBadge = toolbarButton(tr("Frame rate"), "camera-video");
-    mirrorBadge = toolbarButton(tr("Mirror"), "avatar-default");
-    mirrorBadge->setCheckable(true);
-    previewHeader->addStretch();
-    micBadge = textLabel({}, this);
-    micBadge->setProperty("kind", "badge");
-    previewHeader->addWidget(micBadge);
-    storageBadge = textLabel({}, this);
-    storageBadge->setProperty("kind", "badge");
-    storageBadge->hide();
-    previewHeader->addWidget(storageBadge);
-    recordingLabel = textLabel({}, this);
-    recordingLabel->setProperty("kind", "recordBadge");
-    recordingLabel->setProperty("status", "error");
-    previewHeader->addWidget(recordingLabel);
-    power = button(tr("Stop camera"), "media-playback-stop");
-    power->setProperty("kind", "quiet");
-    previewHeader->addWidget(power);
-    compactControls = button(tr("Controls"), "configure");
-    compactControls->setCheckable(true);
-    compactControls->setProperty("kind", "quiet");
-    previewHeader->addWidget(compactControls);
-    auto *full = button(tr("Fullscreen"), "view-fullscreen");
-    full->setProperty("kind", "quiet");
-    full->setText({});
-    full->setToolTip(tr("Fullscreen (F11)"));
-    connect(full, &QPushButton::clicked, this, &Window::fullscreen);
-    previewHeader->addWidget(full);
-    previewLayout->addLayout(previewHeader);
+    cameraLayout = new QHBoxLayout(cameraPage);
+    cameraLayout->setContentsMargins(10, 10, 10, 10);
+    cameraLayout->setSpacing(10);
+    auto *workspace = new QVBoxLayout;
+    workspace->setContentsMargins(0, 0, 0, 0);
+    workspace->setSpacing(8);
+    cameraLayout->addLayout(workspace, 1);
+    viewfinder(workspace);
+    captureDock(workspace);
+    inspector();
+    cameraLayout->addWidget(studio);
+    stage->attachInspector(studio);
 
-    stage = new Stage(previewCard);
-    auto *layers = new QStackedLayout(stage);
-    layers->setStackingMode(QStackedLayout::StackAll);
-    layers->addWidget(view);
-    standby = new QWidget(stage);
-    standby->setAttribute(Qt::WA_StyledBackground);
-    standby->setProperty("kind", "standby");
-    auto *standbyLayout = new QVBoxLayout(standby);
-    standbyLayout->setContentsMargins(12, 8, 12, 8);
-    standbyLayout->setSpacing(8);
-    standbyLayout->addStretch();
-    standbyLayout->addWidget(new LensMark(this->theme, standby), 0, Qt::AlignHCenter);
-    standbyTitle = heading(tr("Ready to capture"), standby, "standbyTitle");
-    standbyLayout->addWidget(standbyTitle, 0, Qt::AlignHCenter);
-    standbyDescription = textLabel({}, standby, true);
-    standbyDescription->setWordWrap(true);
-    standbyDescription->setAlignment(Qt::AlignCenter);
-    standbyDescription->setMinimumHeight(standbyDescription->fontMetrics().lineSpacing() * 2);
-    standbyDescription->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    standbyLayout->addWidget(standbyDescription);
-    startCamera = button(tr("Start camera"));
-    startCamera->setProperty("kind", "primary");
-    startCamera->setMinimumHeight(38);
-    standbyLayout->addWidget(startCamera, 0, Qt::AlignHCenter);
-    privacy = textLabel(tr("Your camera remains inactive until you start it."), standby, true);
-    privacy->setProperty("kind", "privacy");
-    privacy->setWordWrap(true);
-    privacy->setAlignment(Qt::AlignCenter);
-    privacy->setMinimumHeight(privacy->fontMetrics().lineSpacing() * 2);
-    privacy->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    standbyLayout->addWidget(privacy);
-    standbyLayout->addStretch();
-    layers->addWidget(standby);
-    layers->setCurrentWidget(standby);
-    previewLayout->addWidget(stage, 1);
-    centreColumn->addWidget(previewCard, 1);
-
-    dock = new QWidget(cameraPage);
-    dock->setObjectName("captureDock");
-    auto *dockLayout = new QGridLayout(dock);
-    dockLayout->setContentsMargins(4, 0, 4, 0);
-    dockLayout->setHorizontalSpacing(12);
-    dockLayout->setVerticalSpacing(0);
-    dockLayout->setColumnStretch(0, 1);
-    dockLayout->setColumnStretch(2, 1);
-    auto *dockLeft = new QHBoxLayout;
-    auto *dockRight = new QHBoxLayout;
-    dockLeft->setSpacing(8);
-    dockRight->setSpacing(7);
-    lastCapture = button(tr("Latest capture"));
-    lastCapture->setProperty("kind", "thumbnail");
-    lastCapture->setText({});
-    lastCapture->setFixedSize(56, 44);
-    lastCapture->setIconSize(QSize(53, 41));
-    lastCapture->setToolTip(tr("Open latest capture"));
-    connect(lastCapture, &QPushButton::clicked, this, [this] {
-        if (const auto *item = gallery->recent()->item(0))
-            gallery->open(item->data(Qt::UserRole).toString());
-    });
-    connect(gallery, &Gallery::refreshed, this, [this] {
-        const auto *first = gallery->recent()->item(0);
-        lastCapture->setVisible(first);
-        if (first) lastCapture->setIcon(first->icon());
-        applyLayout();
-    });
-    lastCapture->hide();
-    dockLeft->addWidget(lastCapture, 0, Qt::AlignVCenter);
-    captureHint = textLabel({}, dock, true);
-    dockLeft->addStretch();
-    shutter = new Shutter(this->theme, dock);
-    connect(shutter, &QPushButton::clicked, this, &Window::capture);
-    dockRight->addStretch();
-    storage = textLabel({}, dock, true);
-    dockRight->addWidget(storage);
-    pause = button(tr("Pause"), "media-playback-pause");
-    pause->setProperty("kind", "quiet");
-    connect(pause, &QPushButton::clicked, &camera, &Camera::togglePause);
-    dockRight->addWidget(pause);
-    captureModeSwitch = button(tr("Switch to video"), "camera-video");
-    captureModeSwitch->setText({});
-    captureModeSwitch->setProperty("kind", "roundAction");
-    captureModeSwitch->setFixedSize(44, 44);
-    connect(captureModeSwitch, &QPushButton::clicked, this, [this] { mode(current == Video ? Photo : Video); });
-    dockRight->addWidget(captureModeSwitch);
-    dockLayout->addLayout(dockLeft, 1, 0);
-    dockLayout->addWidget(shutter, 1, 1, Qt::AlignCenter);
-    dockLayout->addLayout(dockRight, 1, 2);
-
-    modeBar = card(cameraPage);
-    modeBar->setProperty("kind", "modeBar");
-    auto *modesLayout = new QHBoxLayout(modeBar);
-    modesLayout->setContentsMargins(4, 4, 4, 4);
-    modesLayout->setSpacing(2);
-    const QList<QPair<QString, QString>> modes{
-        {tr("Photo"), "camera-photo"}, {tr("Video"), "camera-video"}, {tr("Portrait"), "avatar-default"},
-        {tr("Documents"), "scanner"}, {tr("QR"), "view-barcode"},
-        {tr("Gallery"), "view-grid"}, {tr("Settings"), "preferences-system"}};
-    for (qsizetype i = 0; i < modes.size(); ++i) {
-        const auto [label, icon] = modes[i];
-        auto *item = button(label, icon);
-        item->setProperty("kind", i < Media ? "mode" : "quiet");
-        item->setProperty("label", label);
-        item->setToolTip(i == Barcode ? tr("QR scanner") : label);
-        item->setCheckable(true);
-        item->setMinimumHeight(36);
-        nav << item;
-        if (i < Media) modesLayout->addWidget(item);
-        else header->addWidget(item);
-        connect(item, &QPushButton::clicked, this, [this, i] { mode(Mode(i)); });
-    }
-    centreColumn->addWidget(modeBar, 0, Qt::AlignHCenter);
-    centreColumn->addWidget(dock);
-    auto *hintLine = new QVBoxLayout;
-    hintLine->setContentsMargins(0, 0, 0, 0);
-    dockLayout->addLayout(hintLine, 2, 0, 1, 3);
-    hintLine->addWidget(captureHint, 0, Qt::AlignHCenter);
-
-    recent = card(cameraPage);
-    recent->setProperty("kind", "recentShelf");
-    auto *recentLayout = new QVBoxLayout(recent);
-    recentLayout->setContentsMargins(10, 6, 10, 2);
-    recentLayout->setSpacing(2);
-    auto *shelf = new QHBoxLayout;
-    recentHeading = heading(tr("Recent captures"), recent, "section");
-    shelf->addWidget(recentHeading, 1);
-    auto *collapseShelf = button(tr("Hide filmstrip"));
-    collapseShelf->setProperty("kind", "quiet");
-    collapseShelf->setCheckable(true);
-    collapseShelf->setChecked(prefs.value("hideFilmstrip", false).toBool());
-    const auto toggleShelf = [this, collapseShelf](bool hide) {
-        prefs.setValue("hideFilmstrip", hide);
-        collapseShelf->setText(hide ? tr("Show filmstrip") : tr("Hide filmstrip"));
-        applyLayout();
-    };
-    collapseShelf->setText(collapseShelf->isChecked() ? tr("Show filmstrip") : tr("Hide filmstrip"));
-    connect(collapseShelf, &QPushButton::toggled, this, toggleShelf);
-    shelf->addWidget(collapseShelf);
-    auto *viewGallery = button(tr("View gallery"));
-    viewGallery->setProperty("kind", "quiet");
-    connect(viewGallery, &QPushButton::clicked, this, [this] { mode(Media); });
-    shelf->addWidget(viewGallery);
-    recentLayout->addLayout(shelf);
-    emptyFilmstrip = textLabel(tr("No captures yet"), recent, true);
-    recentLayout->addWidget(emptyFilmstrip);
-    recentLayout->addWidget(gallery->recent());
-    const auto setFilmMotion = [this] { gallery->setProperty("filmstripMotion", this->theme.animation(220)); };
-    setFilmMotion();
-    connect(&theme, &DmonTheme::changed, this, setFilmMotion);
-    centreColumn->addWidget(recent);
-
-    capturePanel = card(stage);
-    capturePanel->setObjectName("captureControlsPanel");
-    capturePanel->setProperty("kind", "inspector");
-    auto *panel = new QVBoxLayout(capturePanel);
-    panel->setSpacing(7);
-    panel->setContentsMargins(14, 10, 14, 10);
-    auto *inspectorHeader = new QHBoxLayout;
-    inspectorHeader->addWidget(heading(tr("Camera controls"), capturePanel, "section"), 1);
-    closeControls = button(tr("Close controls"), "close");
-    closeControls->setText({});
-    closeControls->setProperty("kind", "quiet");
-    connect(closeControls, &QPushButton::clicked, this, [this] { compactControls->setChecked(false); });
-    inspectorHeader->addWidget(closeControls);
-    panel->addLayout(inspectorHeader);
-    controls(panel);
-    devicePicker = new QWidget(rightDeck);
-    auto *deviceLayout = new QVBoxLayout(devicePicker);
-    deviceLayout->setContentsMargins(0, 0, 0, 0);
-    auto *deviceTitle = new QHBoxLayout;
-    auto *cameraBadge = textLabel({}, devicePicker);
-    const auto setCameraBadge = [this, cameraBadge] {
-        cameraBadge->setPixmap(cameraIcon("camera-photo", this->theme.color("accent")).pixmap(22, 22));
-    };
-    setCameraBadge();
-    connect(&theme, &DmonTheme::changed, this, setCameraBadge);
-    deviceTitle->addWidget(cameraBadge);
-    deviceTitle->addWidget(heading(tr("Camera"), devicePicker, "section"), 1);
-    deviceLayout->addLayout(deviceTitle);
-    wideDevice = new QComboBox(devicePicker);
-    wideDevice->setAccessibleName(tr("Active camera"));
-    wideDevice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    wideDevice->setMinimumContentsLength(10);
-    wideDevice->setMinimumHeight(38);
-    deviceLayout->addWidget(wideDevice);
-    const auto syncDeviceMenu = [this] {
-        const QSignalBlocker blocker(wideDevice);
-        wideDevice->clear();
-        for (int i = 0; i < devices->count(); ++i)
-            wideDevice->addItem(devices->itemText(i), devices->itemData(i));
-        wideDevice->setCurrentIndex(devices->currentIndex());
-        wideDevice->setEnabled(devices->isEnabled());
-        wideDevice->setPlaceholderText(tr("No camera connected"));
-    };
-    connect(devices->model(), &QAbstractItemModel::rowsInserted, wideDevice, syncDeviceMenu);
-    connect(devices->model(), &QAbstractItemModel::rowsRemoved, wideDevice, syncDeviceMenu);
-    connect(devices, &QComboBox::currentIndexChanged, wideDevice, syncDeviceMenu);
-
-    connect(wideDevice, &QComboBox::activated, devices, [this](int row) {
-        devices->setCurrentIndex(row);
-        emit devices->activated(row);
-    });
-    rightLayout->addWidget(devicePicker);
-    quickControls = new QWidget(rightDeck);
-    auto *tiles = new QHBoxLayout(quickControls);
-    tiles->setContentsMargins(0, 0, 0, 0);
-    tiles->setSpacing(6);
-    const auto tile = [this, tiles](const QString &accessible, const QString &icon) {
-        auto *control = new QToolButton(quickControls);
-        control->setAccessibleName(accessible);
-        control->setProperty("kind", "squareAction");
-        control->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        control->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        control->setIconSize(QSize(23, 23));
-        control->setMinimumHeight(64);
-        const auto setIcon = [this, control, icon] { control->setIcon(cameraIcon(icon, this->theme.color("fg"))); };
-        setIcon();
-        connect(&this->theme, &DmonTheme::changed, control, setIcon);
-        tiles->addWidget(control, 1);
-        return control;
-    };
-    timerTile = tile(tr("Capture timer"), "timer");
-    aspectTile = tile(tr("Photo aspect ratio"), "aspect");
-    gridTile = tile(tr("Composition grid"), "composition-grid");
-    gridTile->setCheckable(true);
-    connect(gridTile, &QToolButton::clicked, grid, &QAbstractButton::setChecked);
-    connect(grid, &QAbstractButton::toggled, this, &Window::updateQuickControls);
-    const auto connectChoice = [this](QToolButton *tile, QComboBox *source) {
-        auto *menu = new QMenu(tile);
-        tile->setMenu(menu);
-        tile->setPopupMode(QToolButton::InstantPopup);
-        connect(menu, &QMenu::aboutToShow, tile, [menu, source] {
-            menu->clear();
-            for (int i = 0; i < source->count(); ++i) {
-                auto *action = menu->addAction(source->itemText(i));
-                action->setCheckable(true);
-                action->setChecked(i == source->currentIndex());
-                connect(action, &QAction::triggered, source, [source, i] {
-                    source->setCurrentIndex(i);
-                    emit source->activated(i);
-                });
-            }
-        });
-        connect(source, &QComboBox::currentIndexChanged, this, &Window::updateQuickControls);
-    };
-    connectChoice(resolutionBadge, formats);
-    connectChoice(fpsBadge, frameRates);
-    connect(mirrorBadge, &QToolButton::toggled, mirror, &QAbstractButton::setChecked);
-    connect(mirror, &QAbstractButton::toggled, mirrorBadge, &QToolButton::setChecked);
-    mirrorBadge->setChecked(mirror->isChecked());
-    connectChoice(timerTile, timer);
-    connectChoice(aspectTile, aspect);
-    rightLayout->addWidget(quickControls);
-    filterPanel = card(rightDeck);
-    filterPanel->setProperty("kind", "filterPanel");
-    auto *effects = new QVBoxLayout(filterPanel);
-    effects->setContentsMargins(10, 8, 10, 8);
-    effects->setSpacing(8);
-    effects->addWidget(heading(tr("Photo filters"), filterPanel, "section"));
-    auto *presetScroller = new QScrollArea(filterPanel);
-    presetScroller->setFrameShape(QFrame::NoFrame);
-    presetScroller->setWidgetResizable(true);
-    presetScroller->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    presetScroller->setFixedHeight(47);
-    auto *presetRow = new QWidget(presetScroller);
-    auto *presets = new QHBoxLayout(presetRow);
-    presets->setContentsMargins(0, 0, 0, 0);
-    presets->setSpacing(6);
-    for (const auto &[label, index] : QList<QPair<QString, int>>{
-             {tr("Original"), 0}, {tr("Low light"), 2}, {tr("Sharpen"), 4}, {tr("Warm"), 5}, {tr("Monochrome"), 6}}) {
-        auto *preset = button(label);
-        preset->setProperty("kind", "preset");
-        preset->setProperty("filterIndex", index);
-        preset->setCheckable(true);
-        connect(preset, &QPushButton::clicked, this, [this, index] {
-            filter->setCurrentIndex(index);
-            updateQuickControls();
-        });
-        quickFilters << preset;
-        presets->addWidget(preset, 1);
-    }
-    presetScroller->setWidget(presetRow);
-    effects->addWidget(presetScroller);
-    rightLayout->addWidget(filterPanel);
-    connect(filter, &QComboBox::currentIndexChanged, this, &Window::updateQuickControls);
-    rightLayout->addStretch();
-    stage->attachInspector(capturePanel, standbyLayout);
-    capturePanel->hide();
-    connect(compactControls, &QPushButton::toggled, this, [this] { applyLayout(); });
     pages->addWidget(cameraPage);
     pages->addWidget(gallery);
     settingsPage = new QWidget(pages);
     auto *settingsLayout = new QVBoxLayout(settingsPage);
-    settingsLayout->setContentsMargins(8, 8, 8, 0);
+    settingsLayout->setContentsMargins(20, 16, 20, 0);
     settingsLayout->setSpacing(14);
     settingsLayout->addWidget(heading(tr("Settings"), settingsPage, "pageTitle"));
     preferences(settingsLayout);
     pages->addWidget(settingsPage);
+
     feedback = textLabel({}, this);
     feedback->setWordWrap(true);
-    feedback->setProperty("kind", "statusBanner");
+    feedback->setAlignment(Qt::AlignCenter);
+    feedback->setProperty("kind", "notice");
     feedback->hide();
-    root->addWidget(feedback);
+
     connect(power, &QPushButton::clicked, this, &Window::toggleCamera);
     connect(startCamera, &QPushButton::clicked, this, &Window::toggleCamera);
     connect(gallery, &Gallery::status, this, &Window::status);
@@ -1288,7 +1043,8 @@ Window::Window(DmonTheme &theme) : theme(theme), gallery(new Gallery(prefs, this
     connect(&camera, &Camera::error, this, [this](const QString &message) {
         burstRemaining = 0;
         if (!camera.active()) { wanted = false; cameraFailure = message; }
-        status(message, true);
+        // with no picture, the standby screen already explains the failure
+        if (camera.active()) status(message, true);
         updateState();
     });
     connect(&selfTimer, &QTimer::timeout, this, [this] {
@@ -1297,55 +1053,521 @@ Window::Window(DmonTheme &theme) : theme(theme), gallery(new Gallery(prefs, this
         updateState();
     });
     selfTimer.setInterval(1000);
-    const auto updateStorage = [this] {
-        QStorageInfo disk(directory(current == Video ? Video : current == Document ? Document : Photo));
-        if (!disk.isValid()) disk = QStorageInfo(QDir::homePath());
-        const auto freeSpace = disk.isReady() ? tr("%1 free").arg(QLocale().formattedDataSize(disk.bytesAvailable())) : tr("Storage unavailable");
-        storageBadge->setText(freeSpace);
-        storageBadge->setVisible(wideDeck && current <= Barcode);
-        storage->setText(freeSpace);
-    };
-    connect(&storageTimer, &QTimer::timeout, this, updateStorage);
-    updateStorage();
-    storageTimer.start(3500);
+    connect(&storageTimer, &QTimer::timeout, this, &Window::updateStorage);
     analysisTime.start();
     refreshDevices();
     refreshMic();
     rebuildShortcuts();
     mode(Mode(qBound(0, prefs.value("defaultMode", 0).toInt(), 4)));
+    updateStorage();
+    storageTimer.start(3500);
     if (prefs.value("startup", false).toBool()) {
         wanted = true;
         QTimer::singleShot(0, this, [this] { camera.enable(true); });
     }
     gallery->refresh();
+    refreshFilters();
+    contextMenus();
     updateState();
+}
+
+void Window::updateStorage()
+{
+    QStorageInfo disk(directory(current == Video ? Video : current == Document ? Document : Photo));
+    if (!disk.isValid()) disk = QStorageInfo(QDir::homePath());
+    freeSpace = disk.isReady() ? tr("%1 free").arg(QLocale().formattedDataSize(disk.bytesAvailable())) : tr("Storage unavailable");
+    storage->setText(freeSpace);
+    storageText->setText(freeSpace);
+    storageMeter->setValue(disk.isReady() && disk.bytesTotal() > 0 ?
+        int(100 - disk.bytesAvailable() * 100 / disk.bytesTotal()) : 0);
+    updateContext();
+}
+
+QPushButton *Window::iconButton(const QString &title, const QString &icon, const char *kind, QWidget *parent)
+{
+    auto *control = button(title, icon);
+    control->setParent(parent);
+    control->setText({});
+    control->setToolTip(title);
+    control->setProperty("kind", kind);
+    control->setCursor(Qt::PointingHandCursor);
+    control->setFocusPolicy(Qt::TabFocus);
+    return control;
+}
+
+QToolButton *Window::tool(const QString &title, const QString &icon, QWidget *parent)
+{
+    auto *control = new QToolButton(parent);
+    control->setAccessibleName(title);
+    control->setToolTip(title);
+    control->setProperty("kind", "float");
+    control->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    control->setIconSize(QSize(18, 18));
+    control->setCursor(Qt::PointingHandCursor);
+    control->setFocusPolicy(Qt::TabFocus);
+    const auto draw = [this, control, icon] {
+        control->setIcon(cameraIcon(icon, theme.color(control->isChecked() ? "accent" : "fg")));
+    };
+    draw();
+    connect(&theme, &DmonTheme::changed, control, draw);
+    connect(control, &QToolButton::toggled, control, draw);
+    return control;
+}
+
+void Window::titleBar(QVBoxLayout *root)
+{
+    masthead = new QWidget(this);
+    masthead->setAttribute(Qt::WA_StyledBackground);
+    masthead->setProperty("kind", "titlebar");
+    masthead->setFixedHeight(52);
+    masthead->setFixedHeight(60);
+    auto *bar = new QHBoxLayout(masthead);
+    bar->setContentsMargins(20, 6, 12, 0);
+    bar->setSpacing(10);
+    auto *mark = textLabel({}, masthead);
+    const auto brand = [this, mark] {
+        mark->setPixmap(QIcon(theme.light() ? ":/dmon-mark-small-light.svg" : ":/dmon-mark-small.svg").pixmap(34, 34));
+    };
+    brand();
+    connect(&theme, &DmonTheme::changed, mark, brand);
+    bar->addWidget(mark);
+    auto *words = new QWidget(masthead);
+    auto *stack = new QVBoxLayout(words);
+    stack->setContentsMargins(4, 0, 0, 0);
+    stack->setSpacing(0);
+    stack->addStretch();
+    stack->addWidget(heading(tr("Dmon Camera"), words, "brand"));
+    auto *tagline = textLabel(tr("Capture · Record · Scan"), words, true);
+    tagline->setProperty("kind", "privacy");
+    stack->addWidget(tagline);
+    stack->addStretch();
+    bar->addWidget(words);
+    appName = tagline;
+    bar->addSpacing(14);
+    auto *pill = new QFrame(masthead);
+    pill->setProperty("kind", "statusPill");
+    pill->setFixedHeight(30);
+    auto *row = new QHBoxLayout(pill);
+    row->setContentsMargins(12, 4, 14, 4);
+    row->setSpacing(7);
+    statusDot = new StatusDot(theme, pill);
+    row->addWidget(statusDot);
+    activity = textLabel({}, pill, true);
+    activity->setObjectName("cameraActivity");
+    row->addWidget(activity);
+    bar->addWidget(pill);
+    bar->addStretch();
+    studioToggle = button(tr("Controls"), "configure");
+    studioToggle->setText(tr("Studio"));
+    studioToggle->setToolTip(tr("Show or hide the studio inspector"));
+    studioToggle->setProperty("kind", "chip");
+    studioToggle->setCursor(Qt::PointingHandCursor);
+    studioToggle->setCheckable(true);
+    connect(studioToggle, &QPushButton::clicked, this, [this](bool open) { chooseStudio(open); });
+    connect(studioToggle, &QPushButton::toggled, this, [this](bool open) {
+        applyLayout();
+        const int duration = theme.animation(190);
+        if (!open || !wideStudio || !duration || !studio->isVisible()) return;
+        const int target = studio->maximumWidth();
+        auto *slide = new QVariantAnimation(studio);
+        slide->setStartValue(target / 3);
+        slide->setEndValue(target);
+        slide->setDuration(duration);
+        slide->setEasingCurve(QEasingCurve::OutCubic);
+        connect(slide, &QVariantAnimation::valueChanged, studio, [this](const QVariant &width) { studio->setFixedWidth(width.toInt()); });
+        slide->start(QAbstractAnimation::DeleteWhenStopped);
+    });
+    bar->addWidget(studioToggle);
+    auto *quit = iconButton(tr("Close window"), "close", "close", masthead);
+    quit->setFixedSize(34, 34);
+    connect(quit, &QPushButton::clicked, this, &QWidget::close);
+    bar->addWidget(quit);
+    root->addWidget(masthead);
+}
+
+void Window::navigation(QHBoxLayout *body)
+{
+    rail = new QWidget(this);
+    rail->setAttribute(Qt::WA_StyledBackground);
+    rail->setProperty("kind", "rail");
+    auto *column = new QVBoxLayout(rail);
+    column->setContentsMargins(10, 10, 0, 10);
+    column->setSpacing(4);
+    const QList<QPair<QString, QString>> modes{
+        {tr("Photo"), "camera-photo"}, {tr("Video"), "camera-video"}, {tr("Portrait"), "avatar-default"},
+        {tr("Documents"), "scanner"}, {tr("QR"), "view-barcode"},
+        {tr("Gallery"), "view-grid"}, {tr("Settings"), "preferences-system"}};
+    for (qsizetype i = 0; i < modes.size(); ++i) {
+        const auto [label, icon] = modes[i];
+        auto *item = button(label, icon);
+        item->setProperty("kind", "rail");
+        item->setProperty("label", label);
+        item->setProperty("railItem", i < Media);
+        item->setToolTip(i == Barcode ? tr("QR scanner") : label);
+        item->setCheckable(true);
+        item->setIconSize(QSize(22, 22));
+        item->setCursor(Qt::PointingHandCursor);
+        item->setFocusPolicy(Qt::TabFocus);
+        if (i == Media) column->addStretch();
+        column->addWidget(item);
+        nav << item;
+        connect(item, &QPushButton::clicked, this, [this, i] { mode(Mode(i)); });
+    }
+    storageCard = new QFrame(rail);
+    storageCard->setProperty("kind", "section");
+    auto *space = new QVBoxLayout(storageCard);
+    space->setContentsMargins(12, 10, 12, 12);
+    space->setSpacing(6);
+    space->addWidget(caption(tr("Storage"), storageCard));
+    storageText = textLabel({}, storageCard);
+    space->addWidget(storageText);
+    storageMeter = new QProgressBar(storageCard);
+    storageMeter->setRange(0, 100);
+    storageMeter->setTextVisible(false);
+    storageMeter->setFixedHeight(6);
+    storageMeter->setAccessibleName(tr("Storage used"));
+    space->addWidget(storageMeter);
+    column->addSpacing(8);
+    column->addWidget(storageCard);
+    column->addSpacing(8);
+    railToggle = iconButton(tr("Expand navigation"), "sidebar", "quiet", rail);
+    railToggle->setCheckable(true);
+    railToggle->setChecked(prefs.value("railExpanded", true).toBool());
+    connect(railToggle, &QPushButton::toggled, this, [this](bool wide) {
+        prefs.setValue("railExpanded", wide);
+        applyLayout();
+    });
+    column->addWidget(railToggle);
+    body->addWidget(rail);
+}
+
+void Window::viewfinder(QVBoxLayout *column)
+{
+    stage = new Stage(theme, cameraPage);
+    auto *layers = new QStackedLayout(stage);
+    layers->setStackingMode(QStackedLayout::StackAll);
+    layers->addWidget(view);
+    view->viewport()->setMouseTracking(true);
+    view->viewport()->installEventFilter(this);
+
+    standby = new QWidget(stage);
+    standby->setAttribute(Qt::WA_StyledBackground);
+    standby->setProperty("kind", "standby");
+    auto *quiet = new QVBoxLayout(standby);
+    quiet->setSpacing(8);
+    quiet->addStretch();
+    aperture = new Aperture(theme, standby);
+    quiet->addWidget(aperture, 0, Qt::AlignHCenter);
+    quiet->addSpacing(6);
+    standbyTitle = heading({}, standby, "standbyTitle");
+    standbyTitle->setAlignment(Qt::AlignCenter);
+    quiet->addWidget(standbyTitle);
+    standbyDescription = textLabel({}, standby, true);
+    standbyDescription->setWordWrap(true);
+    standbyDescription->setAlignment(Qt::AlignCenter);
+    standbyDescription->setMinimumHeight(standbyDescription->fontMetrics().lineSpacing() * 2);
+    standbyDescription->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    quiet->addWidget(standbyDescription);
+    startCamera = button(tr("Enable Camera"), "camera-photo");
+    startCamera->setProperty("kind", "primary");
+    startCamera->setCursor(Qt::PointingHandCursor);
+    startCamera->setMinimumHeight(40);
+    const auto primaryIcon = [this] { startCamera->setIcon(cameraIcon("camera-photo", theme.color("on_accent"))); };
+    primaryIcon();
+    connect(&theme, &DmonTheme::changed, startCamera, primaryIcon);
+    quiet->addWidget(startCamera, 0, Qt::AlignHCenter);
+    privacy = textLabel({}, standby, true);
+    privacy->setProperty("kind", "privacy");
+    privacy->setWordWrap(true);
+    privacy->setAlignment(Qt::AlignCenter);
+    privacy->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    quiet->addWidget(privacy);
+    quiet->addStretch();
+    layers->addWidget(standby);
+    layers->setCurrentWidget(standby);
+
+    toolbar = new QFrame(stage);
+    toolbar->setProperty("kind", "floating");
+    auto *tools = new QHBoxLayout(toolbar);
+    tools->setContentsMargins(5, 5, 5, 5);
+    tools->setSpacing(4);
+    timerTile = tool(tr("Capture timer"), "timer", toolbar);
+    aspectTile = tool(tr("Photo aspect ratio"), "aspect", toolbar);
+    gridTile = tool(tr("Composition grid"), "composition-grid", toolbar);
+    mirrorBadge = tool(tr("Mirror preview"), "mirror", toolbar);
+    resolutionBadge = tool(tr("Resolution"), "resolution", toolbar);
+    fpsBadge = tool(tr("Frame rate"), "camera-video", toolbar);
+    for (auto *control : {timerTile, aspectTile, gridTile, mirrorBadge, resolutionBadge, fpsBadge}) tools->addWidget(control);
+    gridTile->setCheckable(true);
+    mirrorBadge->setCheckable(true);
+    power = iconButton(tr("Stop camera"), "media-playback-stop", "float", toolbar);
+    tools->addWidget(power);
+    fullscreenButton = iconButton(tr("Fullscreen (F11)"), "view-fullscreen", "float", toolbar);
+    connect(fullscreenButton, &QPushButton::clicked, this, &Window::fullscreen);
+    tools->addWidget(fullscreenButton);
+
+    chip = textLabel({}, stage);
+    chip->setProperty("kind", "chip");
+    chip->setAttribute(Qt::WA_TransparentForMouseEvents);
+    reveal = new IrisReveal(theme, stage);
+    stage->overlays(toolbar, chip, nullptr, reveal, quiet);
+    stage->attachIllustration(aperture);
+    stage->resized = [this] { updateQuickControls(); };
+    column->addWidget(stage, 1);
+
+    filmstrip = new QWidget(cameraPage);
+    filmstrip->setAttribute(Qt::WA_StyledBackground);
+    filmstrip->setProperty("kind", "filmstrip");
+    auto *strip = new QHBoxLayout(filmstrip);
+    strip->setContentsMargins(10, 4, 10, 4);
+    strip->addWidget(gallery->recent(), 1);
+    auto *open = button(tr("Open gallery"), "view-grid");
+    open->setProperty("kind", "quiet");
+    connect(open, &QPushButton::clicked, this, [this] { mode(Media); });
+    strip->addWidget(open);
+    filmstrip->hide();
+    column->addWidget(filmstrip);
+}
+
+void Window::captureDock(QVBoxLayout *column)
+{
+    dock = new QWidget(cameraPage);
+    dock->setObjectName("captureDock");
+    dock->setAttribute(Qt::WA_StyledBackground);
+    dock->setProperty("kind", "dock");
+    dock->setFixedHeight(132);
+    auto *row = new QHBoxLayout(dock);
+    row->setContentsMargins(18, 6, 18, 8);
+    row->setSpacing(12);
+    auto *left = new QHBoxLayout, *right = new QHBoxLayout;
+    auto *centre = new QVBoxLayout;
+    left->setSpacing(10);
+    right->setSpacing(10);
+    centre->setSpacing(6);
+    row->addLayout(left, 1);
+    row->addLayout(centre);
+    row->addLayout(right, 1);
+
+    lastCapture = button(tr("Latest capture"));
+    lastCapture->setProperty("kind", "thumbnail");
+    lastCapture->setText({});
+    lastCapture->setFixedSize(58, 58);
+    lastCapture->setIconSize(QSize(54, 54));
+    lastCapture->setToolTip(tr("Preview the latest capture"));
+    lastCapture->setCursor(Qt::PointingHandCursor);
+    connect(lastCapture, &QPushButton::clicked, this, [this] {
+        if (const auto *item = gallery->recent()->item(0))
+            gallery->open(item->data(Qt::UserRole).toString());
+    });
+    left->addWidget(lastCapture, 0, Qt::AlignVCenter);
+    filmToggle = iconButton(tr("Show recent captures"), "filmstrip", "quiet", dock);
+    filmToggle->setCheckable(true);
+    filmToggle->setChecked(prefs.value("filmstrip", false).toBool());
+    connect(filmToggle, &QPushButton::toggled, this, [this](bool open) {
+        prefs.setValue("filmstrip", open);
+        applyLayout();
+    });
+    left->addWidget(filmToggle);
+    captureTally = textLabel({}, dock, true);
+    left->addWidget(captureTally);
+    left->addStretch();
+    connect(gallery, &Gallery::refreshed, this, [this] {
+        const auto *first = gallery->recent()->item(0);
+        lastCapture->setVisible(first);
+        if (first) {
+            // fill the button with a rounded crop, whatever the capture's aspect
+            const qreal ratio = devicePixelRatioF();
+            const QSize size = lastCapture->iconSize() * ratio;
+            const auto source = first->icon().pixmap(size * 3)
+                .scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            QPixmap thumb(size);
+            thumb.fill(Qt::transparent);
+            QPainter p(&thumb);
+            p.setRenderHint(QPainter::Antialiasing);
+            QPainterPath round;
+            round.addRoundedRect(thumb.rect(), 12 * ratio, 12 * ratio);
+            p.setClipPath(round);
+            p.drawPixmap((size.width() - source.width()) / 2, (size.height() - source.height()) / 2, source);
+            p.end();
+            thumb.setDevicePixelRatio(ratio);
+            lastCapture->setIcon(thumb);
+            if (flyPending) flyToGallery(thumb);
+        }
+        flyPending = false;
+        applyLayout();
+        refreshFilters();
+    });
+    lastCapture->hide();
+
+    modeStrip = new QWidget(dock);
+    modeStrip->setFixedHeight(28);
+    auto *chips = new QHBoxLayout(modeStrip);
+    chips->setContentsMargins(0, 0, 0, 0);
+    chips->setSpacing(4);
+    chips->addStretch();
+    for (int i = 0; i < 3; ++i) {
+        auto *item = new QPushButton(modeStrip);
+        item->setProperty("kind", "segment");
+        item->setCheckable(true);
+        item->setCursor(Qt::PointingHandCursor);
+        connect(item, &QPushButton::clicked, this, [this, i] {
+            if (current == Photo) burst->setValue(QList<int>{1, 3, 10}[i]);
+            else if (current == Portrait) portraitBlur->setValue(QList<int>{0, 35, 70}[i]);
+            else if (current == Video) mute->setChecked(i == 1);
+            updateContext();
+        });
+        subModes << item;
+        chips->addWidget(item);
+    }
+    modeNote = textLabel({}, modeStrip, true);
+    chips->addWidget(modeNote);
+    chips->addStretch();
+    centre->addWidget(modeStrip);
+    shutter = new Shutter(theme, dock);
+    connect(shutter, &QPushButton::clicked, this, &Window::capture);
+    centre->addWidget(shutter, 0, Qt::AlignHCenter);
+    centre->addStretch();
+
+    right->addStretch();
+    storage = textLabel({}, dock, true);
+    right->addWidget(storage);
+    pause = button(tr("Pause"), "media-playback-pause");
+    pause->setProperty("kind", "quiet");
+    connect(pause, &QPushButton::clicked, &camera, &Camera::togglePause);
+    right->addWidget(pause);
+    contextAction = button(tr("Copy"), "copy");
+    contextAction->setProperty("kind", "quiet");
+    connect(contextAction, &QPushButton::clicked, this, [this] {
+        if (current == Document) exportPages(true);
+        else copyResult();
+    });
+    right->addWidget(contextAction);
+    captureModeSwitch = iconButton(tr("Switch to video"), "camera-video", "round", dock);
+    captureModeSwitch->setFixedSize(46, 46);
+    connect(captureModeSwitch, &QPushButton::clicked, this, [this] { mode(current == Video ? Photo : Video); });
+    right->addWidget(captureModeSwitch);
+    switchCamera = iconButton(tr("Switch camera"), "switch-camera", "round", dock);
+    switchCamera->setFixedSize(46, 46);
+    connect(switchCamera, &QPushButton::clicked, this, [this] {
+        if (devices->count() < 2) return;
+        const int next = (devices->currentIndex() + 1) % devices->count();
+        devices->setCurrentIndex(next);
+        emit devices->activated(next);
+    });
+    right->addWidget(switchCamera);
+    column->addWidget(dock);
+}
+
+QWidget *Window::section(QVBoxLayout *layout, const QString &title)
+{
+    auto *box = new QFrame(studio);
+    box->setProperty("kind", "section");
+    auto *column = new QVBoxLayout(box);
+    column->setContentsMargins(12, 12, 12, 12);
+    column->setSpacing(8);
+    column->addWidget(caption(title, box));
+    layout->addWidget(box);
+    return box;
+}
+
+void Window::inspector()
+{
+    studio = new QWidget(cameraPage);
+    studio->setObjectName("captureControlsPanel");
+    studio->setAttribute(Qt::WA_StyledBackground);
+    studio->setProperty("kind", "studio");
+    studio->setProperty("docked", true);
+    auto *column = new QVBoxLayout(studio);
+    column->setContentsMargins(1, 12, 1, 12);
+    column->setSpacing(8);
+    auto *top = new QHBoxLayout;
+    top->setContentsMargins(16, 0, 8, 0);
+    top->addWidget(heading(tr("Studio"), studio, "title"), 1);
+    closeControls = iconButton(tr("Close controls"), "close", "quiet", studio);
+    connect(closeControls, &QPushButton::clicked, this, [this] { chooseStudio(false); });
+    top->addWidget(closeControls);
+    column->addLayout(top);
+    auto *scroll = new QScrollArea(studio);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *content = new QWidget(scroll);
+    auto *sections = new QVBoxLayout(content);
+    sections->setContentsMargins(11, 0, 15, 4);
+    sections->setSpacing(10);
+    controls(sections);
+    sections->addStretch();
+    scroll->setWidget(content);
+    column->addWidget(scroll, 1);
+    studio->hide();
+}
+
+void Window::refreshFilters()
+{
+    if (filterTiles.isEmpty()) return;
+    QImage source;
+    if (const auto *item = gallery->recent()->item(0)) source = item->icon().pixmap(192, 128).toImage();
+    if (source.isNull()) {
+        // a neutral scene with a warm subject, so each effect reads before the first capture
+        source = QImage(192, 128, QImage::Format_RGB32);
+        QPainter p(&source);
+        QLinearGradient sky(0, 0, 192, 128);
+        sky.setColorAt(0, QColor("#6f8fa8"));
+        sky.setColorAt(1, QColor("#2b3440"));
+        p.fillRect(source.rect(), sky);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor("#d9a27a"));
+        p.drawEllipse(QPointF(96, 54), 26, 28);
+        p.setBrush(QColor("#4c6b4f"));
+        p.drawEllipse(QPointF(96, 132), 62, 50);
+    }
+    source = source.scaled(144, 96, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    source = source.copy((source.width() - 144) / 2, (source.height() - 96) / 2, 144, 96)
+                 .convertToFormat(QImage::Format_RGB32);
+    for (int i = 0; i < filterTiles.size(); ++i) {
+        Processing::Adjustments preview;
+        if (i) preview.filter = filter->itemText(i);
+        filterTiles[i]->setIcon(QPixmap::fromImage(Processing::adjust(source, preview)));
+    }
+}
+
+void Window::chooseStudio(bool open)
+{
+    studioChosen = true;
+    studioAuto = false;
+    if (studioToggle->isChecked() != open) studioToggle->setChecked(open);
+    else applyLayout();
+}
+
+void Window::flyToGallery(const QPixmap &picture)
+{
+    const int duration = theme.animation(380);
+    if (!duration || !isVisible() || current > Barcode) return;
+    auto *ghost = new QLabel(this);
+    ghost->setScaledContents(true);
+    ghost->setPixmap(picture);
+    ghost->setAttribute(Qt::WA_TransparentForMouseEvents);
+    QRect from(0, 0, 220, 220);
+    from.moveCenter(stage->mapTo(this, stage->rect().center()));
+    ghost->setGeometry(from);
+    ghost->show();
+    auto *motion = new QPropertyAnimation(ghost, "geometry", ghost);
+    motion->setDuration(duration);
+    motion->setStartValue(from);
+    motion->setEndValue(QRect(lastCapture->mapTo(this, QPoint(2, 2)), lastCapture->iconSize()));
+    motion->setEasingCurve(QEasingCurve::InOutCubic);
+    connect(motion, &QPropertyAnimation::finished, ghost, &QObject::deleteLater);
+    motion->start();
+}
+
+bool Window::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == view->viewport() && event->type() == QEvent::MouseMove) stage->wake();
+    return QWidget::eventFilter(watched, event);
 }
 
 void Window::controls(QVBoxLayout *layout)
 {
-    controlTabs = new QTabWidget(capturePanel);
-    controlTabs->setDocumentMode(true);
-    controlTabs->tabBar()->setDrawBase(false);
-    controlTabs->setUsesScrollButtons(false);
-    controlTabs->tabBar()->setElideMode(Qt::ElideNone);
-    layout->addWidget(controlTabs, 1);
-    const auto page = [this](const QString &title) {
-        auto *scroll = new QScrollArea(controlTabs);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setWidgetResizable(true);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        auto *content = new QWidget(scroll);
-        auto *column = new QVBoxLayout(content);
-        column->setContentsMargins(3, 12, 3, 4);
-        column->setSpacing(8);
-        scroll->setWidget(content);
-        controlTabs->addTab(scroll, title);
-        return column;
-    };
-    auto *controlsLayout = page(tr("Capture"));
-    auto *deviceColumn = page(tr("Camera"));
-    auto *viewColumn = page(tr("View"));
-    auto *adjustColumn = page(tr("Adjust"));
     const auto formFor = [](QVBoxLayout *column) {
         auto *form = new QFormLayout;
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -1354,21 +1576,68 @@ void Window::controls(QVBoxLayout *layout)
         column->addLayout(form);
         return form;
     };
-    deviceForm = formFor(deviceColumn);
+    const auto body = [](QWidget *box) { return static_cast<QVBoxLayout *>(box->layout()); };
+
+    auto *cameraSection = section(layout, tr("Camera"));
+    connection = textLabel({}, cameraSection, true);
+    connection->setProperty("kind", "privacy");
+    body(cameraSection)->addWidget(connection);
+    deviceForm = formFor(body(cameraSection));
+    deviceForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
     auto *form = deviceForm;
-    auto *preview = formFor(viewColumn);
-    auto *adjust = formFor(adjustColumn);
-    devices = combo(form, tr("Camera"), {});
+
+    modeSection = section(layout, tr("Capture"));
+    modeHeading = modeSection->findChild<QLabel *>();
+    auto *controlsLayout = body(modeSection);
+
+    filterSection = section(layout, tr("Filters"));
+    auto *gallery3 = new QGridLayout;
+    gallery3->setContentsMargins(0, 0, 0, 0);
+    gallery3->setSpacing(6);
+    body(filterSection)->addLayout(gallery3);
+
+    adjustSection = section(layout, tr("Adjustments"));
+    hardwareForm = formFor(body(adjustSection));
+    softwareAdjust = new QWidget(adjustSection);
+    auto *adjust = new QFormLayout(softwareAdjust);
+    adjust->setContentsMargins(0, 0, 0, 0);
+    adjust->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    adjust->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    body(adjustSection)->addWidget(softwareAdjust);
+
+    auto *advancedSection = section(layout, tr("View"));
+    auto *advancedToggle = new QPushButton(tr("Advanced"), advancedSection);
+    advancedToggle->setProperty("kind", "disclosure");
+    advancedToggle->setCheckable(true);
+    advancedToggle->setCursor(Qt::PointingHandCursor);
+    body(advancedSection)->addWidget(advancedToggle);
+    auto *advanced = new QWidget(advancedSection);
+    auto *preview = new QFormLayout(advanced);
+    preview->setContentsMargins(0, 0, 0, 0);
+    preview->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    advanced->hide();
+    body(advancedSection)->addWidget(advanced);
+    connect(advancedToggle, &QPushButton::toggled, advanced, &QWidget::setVisible);
+
+    devices = combo(form, tr("Device"), {});
     devices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     devices->setMinimumContentsLength(10);
     formats = combo(form, tr("Resolution"), {});
     frameRates = combo(form, tr("Frame rate cap"), {});
-    grid = new QCheckBox(tr("Composition grid"), this);
-    mirror = new QCheckBox(tr("Mirror preview"), this);
-    fill = new QCheckBox(tr("Fill preview"), this);
+    auto *tiles = new QGridLayout;
+    tiles->setSpacing(6);
+    body(advancedSection)->insertLayout(1, tiles);
+    grid = toggleTile(tr("Grid"), "composition-grid", advancedSection);
+    mirror = toggleTile(tr("Mirror"), "mirror", advancedSection);
+    fill = toggleTile(tr("Fill"), "fill", advancedSection);
+    framing = toggleTile(tr("Guides"), "framing", advancedSection);
+    histogram = toggleTile(tr("Histogram"), "histogram", advancedSection);
+    int slot = 0;
+    for (auto *tile : {grid, mirror, fill, framing, histogram}) {
+        tiles->addWidget(tile, slot / 2, slot % 2, 1, slot == 4 ? 2 : 1);
+        ++slot;
+    }
     for (auto *toggle : {grid, mirror, fill}) {
-        toggle->setCheckable(true);
-        preview->addRow(toggle);
         connect(toggle, &QAbstractButton::toggled, this, [this] {
             view->grid = grid->isChecked();
             view->mirror = mirror->isChecked();
@@ -1384,18 +1653,13 @@ void Window::controls(QVBoxLayout *layout)
     grid->setChecked(prefs.value("grid", false).toBool());
     mirror->setChecked(mirrorPreview);
     fill->setChecked(fillPreview);
-    auto *framing = new QCheckBox(tr("Framing guides"), this);
     framing->setChecked(prefs.value("framingGuides", true).toBool());
     view->framing = framing->isChecked();
-    preview->addRow(framing);
     connect(framing, &QCheckBox::toggled, this, [this](bool checked) {
         view->framing = checked;
         prefs.setValue("framingGuides", checked);
         view->viewport()->update();
     });
-    histogram = new QCheckBox(tr("Luminance histogram"), this);
-    histogram->setCheckable(true);
-    preview->addRow(histogram);
     connect(histogram, &QAbstractButton::toggled, this, [this](bool checked) {
         ++analysisRevision;
         if (!checked) { view->histogram.clear(); view->viewport()->update(); }
@@ -1405,12 +1669,12 @@ void Window::controls(QVBoxLayout *layout)
         view->rotation = index * 90;
         view->layoutVideo();
     });
-    focus = spin(form, tr("Manual focus (%)"), 0, 100, 50);
-    exposure = spin(form, tr("Exposure EV × 10"), -30, 30, 0);
-    white = spin(form, tr("White balance (K)"), 0, 10000, 0);
+    focus = spin(hardwareForm, tr("Manual focus (%)"), 0, 100, 50);
+    exposure = spin(hardwareForm, tr("Exposure EV × 10"), -30, 30, 0);
+    white = spin(hardwareForm, tr("White balance (K)"), 0, 10000, 0);
     white->setSingleStep(100);
     white->setSpecialValueText(tr("Auto"));
-    hardwareZoom = spin(form, tr("Camera zoom (%)"), 100, 400, 100);
+    hardwareZoom = spin(hardwareForm, tr("Camera zoom (%)"), 100, 400, 100);
     connect(focus, &QSpinBox::valueChanged, this, [this](int value) {
         camera.device()->setFocusMode(QCamera::FocusModeManual);
         camera.device()->setFocusDistance(value / 100.0);
@@ -1426,7 +1690,7 @@ void Window::controls(QVBoxLayout *layout)
         {V4L2Controls::Control::Contrast, tr("Camera contrast")},
         {V4L2Controls::Control::Saturation, tr("Camera saturation")}};
     for (const auto &[control, title] : adjustments) {
-        auto *field = adjustment(form, title, 0, 100, 0);
+        auto *field = adjustment(hardwareForm, title, 0, 100, 0);
         field->setProperty("hardwareControl", static_cast<int>(control));
         v4lControls << field;
         connect(field->editor(), &QSpinBox::valueChanged, this, [this, control](int value) {
@@ -1455,6 +1719,29 @@ void Window::controls(QVBoxLayout *layout)
     burst = spin(still, tr("Burst"), 1, 10, 1);
     digitalZoom = adjustment(adjust, tr("Digital zoom (%)"), 100, 300, 100);
     filter = combo(adjust, tr("Filter"), {tr("None"), "Auto exposure", "Low light", "Denoise", "Sharpen", "Warm", "Monochrome"});
+    filter->hide();
+    adjust->setRowVisible(filter, false);
+    for (int i = 0; i < filter->count(); ++i) {
+        auto *item = new QToolButton(filterSection);
+        item->setAccessibleName(filter->itemText(i));
+        const auto name = filter->itemText(i);
+        item->setText(i == 0 ? tr("Original") : name == "Auto exposure" ? tr("Auto") : name == "Monochrome" ? tr("Mono") : name);
+        item->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        item->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        item->setToolTip(filter->itemText(i));
+        item->setProperty("kind", "filter");
+        item->setProperty("filterIndex", i);
+        item->setCheckable(true);
+        item->setIconSize(QSize(72, 48));
+        item->setCursor(Qt::PointingHandCursor);
+        connect(item, &QToolButton::clicked, this, [this, i] {
+            filter->setCurrentIndex(i);
+            updateQuickControls();
+        });
+        filterTiles << item;
+        gallery3->addWidget(item, i / 3, i % 3);
+    }
+    connect(filter, &QComboBox::currentIndexChanged, this, &Window::updateQuickControls);
     brightness = adjustment(adjust, tr("Brightness"), -100, 100, 0);
     contrast = adjustment(adjust, tr("Contrast"), -100, 100, 0);
     saturation = adjustment(adjust, tr("Saturation"), -100, 100, 0);
@@ -1488,7 +1775,7 @@ void Window::controls(QVBoxLayout *layout)
     });
     connect(clearBackground, &QPushButton::clicked, this, [this] { portraitBackground = {}; status(tr("Portrait background cleared")); });
     connect(portraitCompare, &QPushButton::clicked, this, &Window::comparePortrait);
-    adjustColumn->addWidget(portraitControls);
+    controlsLayout->addWidget(portraitControls);
     connect(imageFormat, &QComboBox::currentTextChanged, this, [this](const QString &format) { prefs.setValue("imageFormat", format); });
     connect(jpegQuality, &QSpinBox::valueChanged, this, [this](int value) { prefs.setValue("imageQuality", value); });
     connect(timer, &QComboBox::currentIndexChanged, this, [this](int value) { prefs.setValue("timer", value); });
@@ -1509,8 +1796,7 @@ void Window::controls(QVBoxLayout *layout)
     bitrate = spin(record, tr("Video bitrate (kbps)"), 0, 100000, prefs.value("bitrate", 0).toInt());
     bitrate->setSpecialValueText(tr("Automatic"));
     bitrate->setSingleStep(500);
-    mute = new QCheckBox(tr("Mute microphone"), this);
-    mute->setCheckable(true);
+    mute = toggleTile(tr("Mute microphone"), "mute", this);
     record->addRow(mute);
     audioMeter = new QProgressBar(this);
     audioMeter->setAccessibleName(tr("Microphone level"));
@@ -1531,7 +1817,8 @@ void Window::controls(QVBoxLayout *layout)
 
     docControls = new QWidget(this);
     auto *documents = new QVBoxLayout(docControls);
-    documents->addWidget(textLabel(tr("Scanned pages"), this));
+    documents->setContentsMargins(0, 0, 0, 0);
+    documents->addWidget(textLabel(tr("Scanned pages"), this, true));
     documentPages = new QListWidget(this);
     documentPages->setAccessibleName(tr("Scanned pages"));
     documentPages->setMaximumHeight(145);
@@ -1542,29 +1829,16 @@ void Window::controls(QVBoxLayout *layout)
     auto *remove = button(tr("Remove"));
     for (auto *b : {up, down, remove}) pageActions->addWidget(b);
     documents->addLayout(pageActions);
-    const auto move = [this](int delta) {
-        const int from = documentPages->currentRow(), to = from + delta;
-        if (from < 0 || to < 0 || to >= scans.size()) return;
-        scans.move(from, to);
-        auto *item = documentPages->takeItem(from);
-        documentPages->insertItem(to, item);
-        documentPages->setCurrentRow(to);
-    };
-    connect(up, &QPushButton::clicked, this, [=] { move(-1); });
-    connect(down, &QPushButton::clicked, this, [=] { move(1); });
-    connect(remove, &QPushButton::clicked, this, [this] {
-        const int row = documentPages->currentRow();
-        if (row < 0) return;
-        scans.remove(row);
-        delete documentPages->takeItem(row);
-    });
-    auto *pdf = button(tr("Export PDF"), "application-pdf");
+    connect(up, &QPushButton::clicked, this, [this] { movePage(-1); });
+    connect(down, &QPushButton::clicked, this, [this] { movePage(1); });
+    connect(remove, &QPushButton::clicked, this, [this] { removePage(); });
+    auto *pdf = button(tr("Export PDF"), "scanner");
     auto *png = button(tr("Export page"));
     documents->addWidget(pdf);
     documents->addWidget(png);
     connect(pdf, &QPushButton::clicked, this, [this] { exportPages(true); });
     connect(png, &QPushButton::clicked, this, [this] { exportPages(false); });
-    auto *ocr = button(tr("Recognize page text"), "text-x-generic");
+    auto *ocr = button(tr("Recognize page text"), "view-barcode");
     ocr->setVisible(!QStandardPaths::findExecutable("tesseract").isEmpty());
     connect(ocr, &QPushButton::clicked, this, &Window::recognizePage);
     documents->addWidget(ocr);
@@ -1572,7 +1846,8 @@ void Window::controls(QVBoxLayout *layout)
 
     qrControls = new QWidget(this);
     auto *codes = new QVBoxLayout(qrControls);
-    codes->addWidget(textLabel(tr("Scan history"), this));
+    codes->setContentsMargins(0, 0, 0, 0);
+    codes->addWidget(textLabel(tr("Scan history"), this, true));
     history = new QListWidget(this);
     history->setAccessibleName(tr("Decoded QR and barcode history"));
     history->setMaximumHeight(165);
@@ -1587,9 +1862,7 @@ void Window::controls(QVBoxLayout *layout)
     openLink->setEnabled(false);
     codes->addWidget(copy);
     codes->addWidget(openLink);
-    connect(copy, &QPushButton::clicked, this, [this] {
-        if (auto *item = history->currentItem()) QApplication::clipboard()->setText(item->text());
-    });
+    connect(copy, &QPushButton::clicked, this, [this] { copyResult(); });
     const auto selectedUrl = [this] {
         if (!history->currentItem()) return QUrl();
         const QUrl url(history->currentItem()->text(), QUrl::StrictMode);
@@ -1604,17 +1877,39 @@ void Window::controls(QVBoxLayout *layout)
     connect(openLink, &QPushButton::clicked, this, [=, this] {
         const auto url = selectedUrl();
         if (url.isEmpty()) return;
-        QMessageBox prompt(QMessageBox::Question, tr("Open scanned link?"), url.toString(QUrl::FullyEncoded),
-                           QMessageBox::Yes | QMessageBox::No, this);
-        prompt.setTextFormat(Qt::PlainText);
-        prompt.setDefaultButton(QMessageBox::No);
-        if (prompt.exec() == QMessageBox::Yes) QDesktopServices::openUrl(url);
+        if (askConfirm(this, tr("Open scanned link?"), url.toString(QUrl::FullyEncoded), tr("Open link")))
+            QDesktopServices::openUrl(url);
     });
     controlsLayout->addWidget(qrControls);
-    controlsLayout->addStretch();
-    deviceColumn->addStretch();
-    viewColumn->addStretch();
-    adjustColumn->addStretch();
+    connect(gridTile, &QToolButton::clicked, grid, &QAbstractButton::setChecked);
+    connect(grid, &QAbstractButton::toggled, this, &Window::updateQuickControls);
+    connect(mirrorBadge, &QToolButton::clicked, mirror, &QAbstractButton::setChecked);
+    connect(mirror, &QAbstractButton::toggled, this, &Window::updateQuickControls);
+    const auto choices = [this](QToolButton *tile, QComboBox *source) {
+        auto *menu = new QMenu(tile);
+        tile->setMenu(menu);
+        tile->setPopupMode(QToolButton::InstantPopup);
+        connect(menu, &QMenu::aboutToShow, tile, [menu, source] {
+            menu->clear();
+            for (int i = 0; i < source->count(); ++i) {
+                auto *action = menu->addAction(source->itemText(i));
+                action->setCheckable(true);
+                action->setChecked(i == source->currentIndex());
+                connect(action, &QAction::triggered, source, [source, i] {
+                    source->setCurrentIndex(i);
+                    emit source->activated(i);
+                });
+            }
+        });
+        connect(source, &QComboBox::currentIndexChanged, this, &Window::updateQuickControls);
+    };
+    choices(resolutionBadge, formats);
+    choices(fpsBadge, frameRates);
+    choices(timerTile, timer);
+    choices(aspectTile, aspect);
+    connect(burst, &QSpinBox::valueChanged, this, &Window::updateContext);
+    connect(portraitBlur, &QSpinBox::valueChanged, this, &Window::updateContext);
+    connect(history, &QListWidget::currentItemChanged, this, &Window::updateContext);
     connect(devices, &QComboBox::activated, this, [this](int row) {
         if (row < 0 || row >= available.size()) return;
         prefs.setValue("camera", available[row].id());
@@ -1781,11 +2076,23 @@ void Window::rebuildShortcuts()
         });
         shortcuts << shortcut;
     }
+    const auto hint = [this](QWidget *control, const QString &label, int index) {
+        const auto key = shortcutEditors[index]->text();
+        control->setToolTip(key.isEmpty() ? label : tr("%1  (%2)").arg(label, key));
+    };
+    if (nav.size() == 7) {
+        hint(nav[Photo], tr("Photo"), 2);
+        hint(nav[Video], tr("Video"), 3);
+        hint(nav[Document], tr("Documents"), 4);
+        hint(nav[Media], tr("Gallery"), 5);
+        hint(nav[Settings], tr("Settings"), 8);
+    }
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(escape, &QShortcut::activated, this, [this] {
-        if (isFullScreen()) fullscreen();
+        if (current >= Media) mode(lastCameraMode);
+        else if (isFullScreen()) fullscreen();
         else if (selfTimer.isActive()) capture();
-        else if (compactControls->isChecked()) compactControls->setChecked(false);
+        else if (studioToggle->isChecked()) chooseStudio(false);
     });
     shortcuts << escape;
 }
@@ -1804,7 +2111,7 @@ void Window::refreshDevices()
     const auto active = camera.device()->cameraDevice().id();
     int selected = -1;
     for (qsizetype i = 0; i < available.size(); ++i) {
-        devices->addItem(available[i].description(), available[i].id());
+        devices->addItem(available[i].description().section(": ", 0, 0), available[i].id());
         if (available[i].id() == (saved.isEmpty() ? active : saved)) selected = i;
     }
     if (selected < 0 && !available.isEmpty()) selected = 0;
@@ -1879,10 +2186,21 @@ void Window::refreshEncodings()
 void Window::status(const QString &message, bool error)
 {
     feedback->setText(message);
-    feedback->setVisible(!message.isEmpty());
     feedback->setProperty("status", error ? "error" : "active");
     feedback->style()->unpolish(feedback);
     feedback->style()->polish(feedback);
+    feedback->setVisible(!message.isEmpty());
+    placeNotice();
+}
+
+void Window::placeNotice()
+{
+    if (!feedback || feedback->isHidden()) return;
+    const int w = qMin(width() - 40, feedback->fontMetrics().horizontalAdvance(feedback->text()) + 40);
+    const int h = qMax(36, feedback->heightForWidth(w));
+    const int clear = current <= Barcode && dock->isVisible() ? dock->height() + 26 : 18;
+    feedback->setGeometry((width() - w) / 2, height() - h - clear, w, h);
+    feedback->raise();
 }
 
 void Window::updateState()
@@ -1894,68 +2212,89 @@ void Window::updateState()
     const bool recording = camera.recording();
     const auto cameraName = available.isEmpty() ? QString() : camera.device()->cameraDevice().description();
     const auto shortName = cameraName.section(": ", 0, 0);
-    const auto deviceSummary = ready && !recording ? tr("Camera active · %1").arg(shortName) : shortName;
-    activity->setToolTip(cameraName);
-    activity->setText(deviceSummary);
-    activity->setVisible(!deviceSummary.isEmpty());
+    const auto node = available.isEmpty() ? QString() : QString::fromUtf8(camera.device()->cameraDevice().id());
+    const bool denied = node.startsWith("/dev/") && !QFileInfo(node).isReadable();
     view->message = ready ? QString() : wanted ? tr("Waiting for camera frames…") :
         available.isEmpty() ? tr("No compatible camera found") : tr("Start the camera to use the viewfinder");
     view->viewport()->update();
     const auto state = dmon_camera_standby(ready, wanted, !available.isEmpty(), !cameraFailure.isEmpty());
-    standby->setVisible(state != StandbyState::Live);
-    QString title = tr("Ready to capture");
-    QString detail = tr("Start your camera to begin capturing photos and videos.");
+    const bool live = state == StandbyState::Live;
+    standby->setVisible(!live);
+    if (live && !wasLive && isVisible()) reveal->play();
+    wasLive = live;
+    stage->setLive(live);
+    QString title = tr("Ready when you are.");
+    QString detail = tr("Start your camera to capture your perspective.");
+    QString note = tr("Camera is off. Nothing is being captured.");
+    QString pill = tr("Standby");
+    auto dot = StatusDot::Standby;
     switch (state) {
     case StandbyState::Ready: break;
     case StandbyState::Starting:
         title = tr("Starting camera…");
         detail = tr("Waiting for the first frame from %1.").arg(shortName);
+        note = tr("The camera is being opened.");
+        pill = tr("Initializing");
+        dot = StatusDot::Starting;
         break;
     case StandbyState::Unavailable:
         title = tr("No camera connected");
         detail = tr("Connect a compatible camera to begin.");
+        note.clear();
+        pill = tr("Disconnected");
+        dot = StatusDot::Disconnected;
         break;
     case StandbyState::Failed:
         title = tr("Camera unavailable");
         detail = cameraFailure;
+        note.clear();
+        pill = tr("Camera error");
+        dot = StatusDot::Error;
         break;
-    case StandbyState::Live: cameraFailure.clear(); break;
+    case StandbyState::Live:
+        cameraFailure.clear();
+        pill = tr("Camera active");
+        dot = StatusDot::Active;
+        break;
     }
+    if (denied && !live) {
+        title = tr("Camera access denied");
+        detail = tr("You do not have permission to open %1. Check your video group membership.").arg(node);
+        pill = tr("Access denied");
+        dot = StatusDot::Error;
+    }
+    const auto seconds = camera.duration() / 1000;
+    const auto clock = QString("%1:%2").arg(seconds / 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0'));
+    if (recording) {
+        pill = (camera.paused() ? tr("Paused %1") : tr("Recording %1")).arg(clock);
+        dot = StatusDot::Recording;
+    }
+    statusDot->set(dot);
+    activity->setText(pill);
+    activity->setToolTip(cameraName);
+    connection->setText(available.isEmpty() ? tr("No device found") : denied ? tr("Permission denied") :
+                        live ? tr("Connected · streaming") : tr("Connected · off"));
     standbyTitle->setText(title);
     standbyDescription->setText(detail);
-    privacy->setVisible(state == StandbyState::Ready);
-    const auto metrics = dmon_camera_layout(width(), height(), isFullScreen(),
-                                            prefs.value("compactDensity", false).toBool(), ready);
-    previewCard->setMaximumHeight(metrics.standbyMaximum);
-    startCamera->setVisible(!wanted && !available.isEmpty());
+    privacy->setText(note);
+    privacy->setVisible(!note.isEmpty());
+    aperture->present(state == StandbyState::Starting, state == StandbyState::Failed || state == StandbyState::Unavailable || denied);
+    startCamera->setText(state == StandbyState::Failed ? tr("Try again") : tr("Enable Camera"));
+    startCamera->setVisible(!wanted && !available.isEmpty() && !live);
     startCamera->setEnabled(current <= Barcode && !wanted && !available.isEmpty());
     power->setVisible(wanted && current <= Barcode && !recording && !camera.videoBusy());
-    power->setAccessibleName(tr("Stop camera"));
     const auto shutterText = selfTimer.isActive() ? tr("Cancel · %1 s").arg(countdown) :
         recording ? tr("Stop recording") : takingVideo ? tr("Record") :
         current == Document ? tr("Scan page") : tr("Capture photo");
     shutter->setAccessibleName(shutterText);
     shutter->setToolTip(shutterText);
     static_cast<Shutter *>(shutter)->appearance(takingVideo, recording, selfTimer.isActive());
-    captureHint->setText(recording || selfTimer.isActive() ? shutterText : processing ? tr("Processing capture…") : QString());
-    captureHint->setVisible(!captureHint->text().isEmpty());
-    captureModeSwitch->setVisible(wideDeck && !busy && (current == Photo || current == Video));
     captureModeSwitch->setEnabled(!busy);
-    captureModeSwitch->setIcon(cameraIcon(takingVideo ? "camera-photo" : "camera-video", theme.color("accent")));
+    captureModeSwitch->setIcon(cameraIcon(takingVideo ? "camera-photo" : "camera-video", theme.color("fg")));
     captureModeSwitch->setAccessibleName(takingVideo ? tr("Switch to photo") : tr("Switch to video"));
     captureModeSwitch->setToolTip(captureModeSwitch->accessibleName());
-    const QSize liveSize = view->sink()->videoSize();
-    resolutionBadge->setText(ready && liveSize.isValid() ? tr("%1 × %2").arg(liveSize.width()).arg(liveSize.height()) : tr("Resolution"));
     resolutionBadge->setEnabled(!busy && !supportedFormats.isEmpty());
-    resolutionBadge->setVisible(!isFullScreen() && width() >= 640);
-    const double fps = frameRates->currentData().toDouble();
-    fpsBadge->setText(fps > 0 ? tr("%1 fps").arg(fps) : tr("Frame rate"));
     fpsBadge->setEnabled(!camera.videoBusy() && frameRates->count() > 1);
-    fpsBadge->setVisible(!isFullScreen() && takingVideo && width() >= 760);
-    mirrorBadge->setVisible(!isFullScreen() && width() >= 780);
-    micBadge->setText(!withAudio() || mute->isChecked() ? tr("Mic off") : recording ? tr("Mic active") : tr("Mic selected"));
-    micBadge->setVisible(takingVideo && !isFullScreen() && width() >= 900);
-    activity->setVisible(current <= Barcode && !deviceSummary.isEmpty());
     if (shutter->property("recording").toBool() != recording) {
         recordingTray->setToolTip(tr("Dmon Camera is recording"));
         if (recording && QSystemTrayIcon::isSystemTrayAvailable()) recordingTray->show();
@@ -1969,25 +2308,15 @@ void Window::updateState()
     shutter->setEnabled(recording || selfTimer.isActive() ||
         (ready && !busy && (!takingVideo || !supportedEncodings.isEmpty())));
     pause->setVisible(recording && camera.canPause());
-    storage->setVisible(recording && !wideDeck && width() >= 850);
+    storage->setVisible(recording && width() >= 900);
     audioMeter->setVisible(recording && withAudio() && !camera.paused());
     pause->setText(camera.paused() ? tr("Resume") : tr("Pause"));
-    const auto seconds = camera.duration() / 1000;
-    recordingLabel->setVisible(recording);
-    recordingLabel->setText(recording ? (camera.paused() ? tr("Paused · ") : tr("Recording · ")) +
-         QString("%1:%2").arg(seconds / 60, 2, 10, QChar('0')).arg(seconds % 60, 2, 10, QChar('0')) : QString());
     devices->setEnabled(!busy && !available.isEmpty());
-    wideDevice->setEnabled(devices->isEnabled());
-    {
-        const QSignalBlocker blocker(wideDevice);
-        wideDevice->setCurrentIndex(devices->currentIndex());
-    }
     lastCapture->setEnabled(!busy);
     gallery->recent()->setEnabled(!busy);
     formats->setEnabled(!busy && !supportedFormats.isEmpty());
     mics->setEnabled(!camera.videoBusy());
     encoders->setEnabled(!camera.videoBusy());
-    frameRates->setVisible(takingVideo);
     frameRates->setEnabled(!camera.videoBusy() && frameRates->count() > 1);
     const auto *device = camera.device();
     const auto features = device->supportedFeatures();
@@ -1997,8 +2326,8 @@ void Window::updateState()
         view->focusAt = {};
         view->focusPoint = {-1, -1};
     }
-    const auto visible = [this](QWidget *field, bool show) { deviceForm->setRowVisible(field, show); };
-    visible(frameRates, takingVideo);
+    deviceForm->setRowVisible(frameRates, takingVideo);
+    const auto visible = [this](QWidget *field, bool show) { hardwareForm->setRowVisible(field, show); };
     visible(focus, ready && features.testFlag(QCamera::Feature::FocusDistance) && device->isFocusModeSupported(QCamera::FocusModeManual));
     visible(exposure, ready && features.testFlag(QCamera::Feature::ExposureCompensation));
     visible(white, ready && features.testFlag(QCamera::Feature::ColorTemperature));
@@ -2008,6 +2337,7 @@ void Window::updateState()
         hardwareZoom->setRange(qRound(device->minimumZoomFactor() * 100), qRound(device->maximumZoomFactor() * 100));
         if (!hardwareZoom->hasFocus()) hardwareZoom->setValue(qRound(device->zoomFactor() * 100));
     }
+    updateQuickControls();
     if (closing && !busy) QTimer::singleShot(0, this, &QWidget::close);
 }
 
@@ -2017,7 +2347,7 @@ void Window::updateHardware()
     for (auto *field : std::as_const(v4lControls)) {
         const auto kind = static_cast<V4L2Controls::Control>(field->property("hardwareControl").toInt());
         const auto values = V4L2Controls::read(id, kind);
-        deviceForm->setRowVisible(field, values.has_value());
+        hardwareForm->setRowVisible(field, values.has_value());
         if (!values) continue;
         field->configure(values->minimum, values->maximum, values->step, values->current, values->defaultValue);
     }
@@ -2038,13 +2368,16 @@ void Window::mode(Mode next)
     const auto previous = current;
     current = next;
     if (current <= Barcode) lastCameraMode = current;
-    headerMode->setText(nav[current]->property("label").toString());
-    backToCamera->setVisible(current >= Media);
-    if (current != previous && (current == Barcode || current == Document || current == Video || current == Portrait)) {
-        controlTabs->setCurrentIndex(current == Portrait ? 3 : 0);
-        compactControls->setChecked(true);
-    } else if (previous != current && (previous == Barcode || previous == Document || previous == Video || previous == Portrait)) {
-        compactControls->setChecked(false);
+    // scanning modes put their results in the inspector, so open it for them in small windows
+    if (current != previous) {
+        const bool results = current == Barcode || current == Document;
+        if (results && !studioToggle->isChecked()) {
+            studioAuto = true;
+            studioToggle->setChecked(true);
+        } else if (!results && studioAuto) {
+            studioAuto = false;
+            studioToggle->setChecked(false);
+        }
     }
     for (qsizetype i = 0; i < nav.size(); ++i) nav[i]->setChecked(i == current);
     pages->setCurrentWidget(current == Media ? static_cast<QWidget *>(gallery) : current == Settings ? settingsPage : cameraPage);
@@ -2058,14 +2391,15 @@ void Window::mode(Mode next)
     docControls->setVisible(tools & ScanTools);
     qrControls->setVisible(tools & QrTools);
     portraitControls->setVisible(tools & PortraitTools);
-    controlTabs->setTabVisible(3, current == Photo || current == Portrait);
-    if (current == Portrait && previous != Portrait) controlTabs->setCurrentIndex(3);
+    modeHeading->setText((current == Video ? tr("Video") : current == Document ? tr("Scanned document") :
+                         current == Barcode ? tr("Code scanner") : current == Portrait ? tr("Portrait") : tr("Capture")).toUpper());
+    view->reticle = current == Barcode;
     view->scanning = current == Document;
     updateQuickControls();
     view->aspect = current == Photo || current == Portrait ?
         QList<qreal>{0, 4.0 / 3, 16.0 / 9, 1, 3.0 / 2}.value(aspect->currentIndex()) : 0;
     if (current == Portrait) status(tr("Keep the subject near the centre when using portrait effects."));
-    else { feedback->clear(); feedback->hide(); }
+    else status({});
     applyLayout();
     updateState();
 }
@@ -2200,6 +2534,7 @@ void Window::added(const QString &file)
         QTimer::singleShot(150, this, &Window::snap);
         return;
     }
+    flyPending = current <= Document;
     gallery->refresh();
     const auto message = tr("Saved %1").arg(QFileInfo(file).fileName());
     status(message);
@@ -2254,9 +2589,9 @@ void Window::frame(const QVideoFrame &video)
 
 void Window::document(const QImage &image, const QPolygonF &detected)
 {
-    QDialog dialogue(this);
-    dialogue.setWindowTitle(tr("Adjust document corners"));
-    auto *layout = new QHBoxLayout(&dialogue);
+    Dialog dialogue(this, tr("Adjust corners"), tr("Drag the four points to the edges of the page."));
+    auto *layout = new QHBoxLayout;
+    dialogue.body->addLayout(layout);
     auto *editor = new DocumentCorners(image, detected, theme, &dialogue);
     layout->addWidget(editor, 1);
     auto *form = new QFormLayout;
@@ -2287,8 +2622,9 @@ void Window::document(const QImage &image, const QPolygonF &detected)
     form->addRow(orient);
     orient->setVisible(!tesseract.isEmpty());
     connect(orient, &QPushButton::toggled, turn, &QWidget::setDisabled);
-    auto *accept = button(tr("Add page"));
-    form->addRow(accept);
+    auto *cancel = dialogue.action(tr("Cancel"), {}, "quiet");
+    auto *accept = dialogue.action(tr("Add page"), "check", "primary");
+    connect(cancel, &QPushButton::clicked, &dialogue, &QDialog::reject);
     connect(accept, &QPushButton::clicked, &dialogue, &QDialog::accept);
     if (dialogue.exec() != QDialog::Accepted) return;
     auto *pulse = new Pulse(tr("Correcting document perspective"), this);
@@ -2303,6 +2639,7 @@ void Window::document(const QImage &image, const QPolygonF &detected)
         auto *item = new QListWidgetItem(QIcon(QPixmap::fromImage(thumbnail)), tr("Page %1").arg(scans.size()), documentPages);
         documentPages->setCurrentItem(item);
         status(tr("Document page added"));
+        updateContext();
     });
     watch->setFuture(QtConcurrent::run([image, corners = editor->points, render = style->currentIndex(),
             angle = turn->currentIndex() * 90, tesseract = orient->isChecked() ? tesseract : QString()] {
@@ -2347,15 +2684,12 @@ void Window::recognizePage()
         watch->deleteLater();
         pulse->finish(result.second.isEmpty(), result.second);
         if (!result.second.isEmpty()) { status(result.second, true); return; }
-        QDialog dialog(this);
-        dialog.setWindowTitle(tr("Recognized document text"));
-        auto *layout = new QVBoxLayout(&dialog);
+        Dialog dialog(this, tr("Recognized text"), tr("Read on this computer."));
         auto *body = new QPlainTextEdit(result.first, &dialog);
         body->setAccessibleName(tr("Recognized text"));
-        layout->addWidget(body);
-        auto *copy = new QPushButton(tr("Copy text"), &dialog);
+        dialog.body->addWidget(body);
+        auto *copy = dialog.action(tr("Copy text"), "copy", "primary");
         connect(copy, &QPushButton::clicked, &dialog, [body] { QApplication::clipboard()->setText(body->toPlainText()); });
-        layout->addWidget(copy);
         dialog.resize(580, 420);
         dialog.exec();
     });
@@ -2378,109 +2712,391 @@ void Window::recognizePage()
 void Window::comparePortrait()
 {
     if (portraitResult.isNull()) return;
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Compare portrait"));
-    auto *layout = new QVBoxLayout(&dialog);
+    Dialog dialog(this, tr("Compare portrait"));
     auto *preview = new QLabel(&dialog);
     preview->setAlignment(Qt::AlignCenter);
     preview->setPixmap(QPixmap::fromImage(portraitResult));
-    layout->addWidget(preview);
-    auto *toggle = new QPushButton(tr("Show before effects"), &dialog);
+    dialog.body->addWidget(preview);
+    auto *toggle = dialog.action(tr("Show before effects"), "reset", "quiet");
     toggle->setCheckable(true);
     connect(toggle, &QPushButton::toggled, &dialog, [=, this](bool original) {
         preview->setPixmap(QPixmap::fromImage(original ? portraitOriginal : portraitResult));
         toggle->setText(original ? tr("Show after effects") : tr("Show before effects"));
     });
-    layout->addWidget(toggle);
     dialog.exec();
 }
 
 void Window::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    // until the user chooses, the inspector follows the window size
+    if (studioToggle && !studioChosen) {
+        const QSignalBlocker quiet(studioToggle);
+        studioToggle->setChecked(studioAuto || dmon_camera_layout(width(), height(), isFullScreen(), false).studioOpen);
+    }
     applyLayout();
 }
 
 void Window::applyLayout()
 {
-    if (!masthead || !capturePanel || !recent || nav.size() != 7) return;
+    if (!masthead || !studio || !filmstrip || nav.size() != 7) return;
     const bool full = isFullScreen();
-    const bool live = camera.active() && camera.hasFrame();
-    const auto metrics = dmon_camera_layout(width(), height(), full, prefs.value("compactDensity", false).toBool(), live);
-    const bool compact = metrics.compact;
-    const bool wide = metrics.wide;
-    previewCard->setMaximumHeight(metrics.standbyMaximum);
+    const auto metrics = dmon_camera_layout(width(), height(), full, prefs.value("compactDensity", false).toBool());
     view->distractionFree = full;
-    headerMode->setVisible(!compact);
-    mirrorBadge->setVisible(!full && width() >= 780);
-    resolutionBadge->setVisible(!full && width() >= 640);
-    fpsBadge->setVisible(!full && current == Video && width() >= 760);
-    micBadge->setVisible(!full && current == Video && width() >= 900);
-    if (wide != wideDeck) {
-        wideDeck = wide;
-        auto *modesLayout = qobject_cast<QHBoxLayout *>(modeBar->layout());
-        for (int i = 0; i < Media; ++i) {
-            auto *item = nav[i];
-            if (wide) railLayout->addWidget(item);
-            else modesLayout->addWidget(item);
-            item->show();
-        }
-        if (wide) {
-            railLayout->setAlignment(Qt::AlignTop);
-            rightLayout->insertWidget(2, dock);
-            capturePanel->setParent(rightDeck);
-            capturePanel->setMinimumHeight(0);
-            rightLayout->insertWidget(4, capturePanel, 1);
-        } else {
-            capturePanel->setParent(stage);
-            centreColumn->insertWidget(2, dock);
-        }
-        stage->attachInspector(capturePanel, standby->layout());
-    }
-    masthead->setVisible(!full || current >= Media);
-    rail->setFixedWidth(metrics.railWidth);
-    rightDeck->setFixedWidth(metrics.studioWidth);
-    rail->setVisible(wide);
-    rightDeck->setVisible(wide);
-    rightDeck->setMaximumHeight(qMax(280, height() - 90));
-    modeBar->setVisible(!wide && !full);
-    for (qsizetype i = 0; i < nav.size(); ++i) {
-        auto *item = nav[i];
-        const bool iconOnly = compact && !item->icon().isNull();
-        item->setText(iconOnly ? QString() : item->property("label").toString());
-        if (i < Media && item->property("railItem").toBool() != wide) {
-            item->setProperty("railItem", wide);
+    appName->setVisible(width() >= 700);
+    const bool expanded = railToggle->isChecked() && !metrics.compact && width() >= 1100;
+    rail->setFixedWidth(expanded ? 184 : metrics.railWidth);
+    storageCard->setVisible(expanded && height() >= 640);
+    cameraLayout->setContentsMargins(full ? 0 : 10, full ? 0 : 10, full ? 0 : 10, full ? 0 : 10);
+    rail->setVisible(!full);
+    railToggle->setVisible(width() >= 1100 && !metrics.compact);
+    for (auto *item : std::as_const(nav)) {
+        item->setText(expanded ? item->property("label").toString() : QString());
+        if (item->property("expanded").toBool() != expanded) {
+            item->setProperty("expanded", expanded);
             item->style()->unpolish(item);
             item->style()->polish(item);
         }
     }
-    closeControls->setVisible(true);
-    const bool showDetails = current <= Barcode && !full && compactControls->isChecked();
-    if (wide) capturePanel->setVisible(showDetails);
-    else stage->showInspector(showDetails);
+    masthead->setVisible(!full || current >= Media);
+    const bool wide = metrics.wide;
+    if (wide != wideStudio) {
+        wideStudio = wide;
+        if (wide) {
+            studio->setParent(cameraPage);
+            cameraLayout->addWidget(studio);
+        } else {
+            studio->setParent(stage);
+            studio->setMinimumWidth(0);
+            studio->setMaximumWidth(QWIDGETSIZE_MAX);
+        }
+        studio->setProperty("docked", wide);
+        studio->style()->unpolish(studio);
+        studio->style()->polish(studio);
+        stage->attachInspector(studio);
+    }
+    if (wide) studio->setFixedWidth(metrics.studioWidth);
+    const bool details = current <= Barcode && !full && studioToggle->isChecked();
+    studioToggle->setVisible(current <= Barcode);
+    if (wide) studio->setVisible(details);
+    else stage->showInspector(details);
     const int count = gallery->captureCount();
-    const bool shelfOpen = !prefs.value("hideFilmstrip", false).toBool();
-    recentHeading->setText(count ? tr("Recent captures · %1").arg(count) : tr("Recent captures"));
-    recent->setVisible(metrics.showFilmstrip);
-    gallery->recent()->setVisible(shelfOpen && count);
-    emptyFilmstrip->setVisible(shelfOpen && !count);
+    captureTally->setText(count == 1 ? tr("1 capture") : count ? tr("%1 captures").arg(count) : QString());
+    captureTally->setVisible(count && width() >= 1000);
+    filmToggle->setVisible(count && metrics.showFilmstrip);
+    filmstrip->setVisible(count && metrics.showFilmstrip && filmToggle->isChecked());
     dock->setVisible(!full || camera.recording());
-    storageBadge->setVisible(wide && !storageBadge->text().isEmpty());
-    captureModeSwitch->setVisible(wide && !camera.videoBusy() && (current == Photo || current == Video));
+    updateQuickControls();
+    placeNotice();
+}
+
+// A combo box offered as a submenu, so menus and the inspector share one state.
+void Window::choiceMenu(QMenu *menu, const QString &title, const QString &icon, QComboBox *source)
+{
+    if (!source->count()) return;
+    auto *sub = menu->addMenu(inkIcon(icon), title);
+    for (int i = 0; i < source->count(); ++i) {
+        auto *action = sub->addAction(source->itemText(i));
+        action->setCheckable(true);
+        action->setChecked(i == source->currentIndex());
+        action->setEnabled(source->isEnabled());
+        connect(action, &QAction::triggered, source, [source, i] {
+            source->setCurrentIndex(i);
+            emit source->activated(i);
+        });
+    }
+}
+
+void Window::popup(QMenu *menu, const QPoint &at)
+{
+    if (menu->actions().isEmpty()) { delete menu; return; }
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->popup(at);
+}
+
+void Window::stageMenu(const QPoint &at)
+{
+    auto *menu = new QMenu(this);
+    menu->setObjectName("viewfinderMenu");
+    const auto add = [&](const QString &icon, const QString &text, const std::function<void()> &run) {
+        auto *action = menu->addAction(inkIcon(icon), text);
+        connect(action, &QAction::triggered, this, run);
+        return action;
+    };
+    const auto toggle = [&](const QString &text, QAbstractButton *model) {
+        auto *action = menu->addAction(text);
+        action->setCheckable(true);
+        action->setChecked(model->isChecked());
+        connect(action, &QAction::triggered, model, [model](bool on) { model->setChecked(on); });
+    };
+    if (current != Barcode && shutter->isEnabled())
+        add(current == Video ? "camera-video" : "camera-photo", shutter->accessibleName(), [this] { capture(); });
+    if (wanted || camera.active())
+        add("media-playback-stop", tr("Stop camera"), [this] { toggleCamera(); })->setEnabled(!camera.videoBusy());
+    else add("camera-photo", tr("Enable Camera"), [this] { toggleCamera(); })->setEnabled(startCamera->isEnabled());
+    menu->addSeparator();
+    if (current == Photo || current == Portrait) {
+        choiceMenu(menu, tr("Timer"), "timer", timer);
+        choiceMenu(menu, tr("Aspect ratio"), "aspect", aspect);
+    }
+    choiceMenu(menu, tr("Resolution"), "resolution", formats);
+    if (current == Video) choiceMenu(menu, tr("Frame rate"), "camera-video", frameRates);
+    choiceMenu(menu, tr("Rotate preview"), "rotate", rotation);
+    menu->addSeparator();
+    toggle(tr("Composition grid"), grid);
+    toggle(tr("Mirror preview"), mirror);
+    toggle(tr("Fill the frame"), fill);
+    toggle(tr("Framing guides"), framing);
+    toggle(tr("Luminance histogram"), histogram);
+    menu->addSeparator();
+    if (current == Photo || current == Portrait) add("reset", tr("Reset adjustments"), [this] { resetAdjustments(); });
+    add("configure", studioToggle->isChecked() ? tr("Hide studio") : tr("Show studio"),
+        [this] { chooseStudio(!studioToggle->isChecked()); });
+    add("view-fullscreen", isFullScreen() ? tr("Leave fullscreen") : tr("Fullscreen"), [this] { fullscreen(); })
+        ->setShortcut(Qt::Key_F11);
+    popup(menu, at);
+}
+
+void Window::resetAdjustments()
+{
+    for (auto *control : {digitalZoom, brightness, contrast, saturation, intensity}) control->reset();
+    filter->setCurrentIndex(0);
+    updateQuickControls();
+}
+
+void Window::contextMenus()
+{
+    const auto on = [this](QWidget *widget, const std::function<void(const QPoint &)> &show) {
+        widget->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(widget, &QWidget::customContextMenuRequested, this,
+                [widget, show](const QPoint &at) { show(widget->mapToGlobal(at)); });
+    };
+    view->setContextMenuPolicy(Qt::NoContextMenu);
+    view->viewport()->setContextMenuPolicy(Qt::NoContextMenu);
+    on(stage, [this](const QPoint &at) { stageMenu(at); });
+
+    on(lastCapture, [this](const QPoint &at) {
+        const auto *item = gallery->recent()->item(0);
+        if (!item) return;
+        auto *menu = gallery->menu({item->data(Qt::UserRole).toString()}, this);
+        menu->setObjectName("latestMenu");
+        popup(menu, at);
+    });
+    on(shutter, [this](const QPoint &at) {
+        if (current != Photo && current != Portrait) return;
+        auto *menu = new QMenu(this);
+        menu->setObjectName("shutterMenu");
+        choiceMenu(menu, tr("Timer"), "timer", timer);
+        auto *bursts = menu->addMenu(inkIcon("camera-photo"), tr("Burst"));
+        for (const int count : {1, 3, 5, 10}) {
+            auto *action = bursts->addAction(count == 1 ? tr("Single shot") : tr("%1 photos").arg(count));
+            action->setCheckable(true);
+            action->setChecked(burst->value() == count);
+            connect(action, &QAction::triggered, this, [this, count] { burst->setValue(count); });
+        }
+        popup(menu, at);
+    });
+    on(documentPages, [this](const QPoint &at) {
+        auto *menu = new QMenu(this);
+        menu->setObjectName("pagesMenu");
+        const int row = documentPages->currentRow();
+        const auto add = [&](const QString &icon, const QString &text, bool enabled, const std::function<void()> &run) {
+            auto *action = menu->addAction(inkIcon(icon), text);
+            action->setEnabled(enabled);
+            connect(action, &QAction::triggered, this, run);
+        };
+        add("up", tr("Move up"), row > 0, [this] { movePage(-1); });
+        add("down", tr("Move down"), row >= 0 && row + 1 < scans.size(), [this] { movePage(1); });
+        menu->addSeparator();
+        add("open", tr("Export page…"), row >= 0, [this] { exportPages(false); });
+        add("scanner", tr("Export all as PDF…"), !scans.isEmpty(), [this] { exportPages(true); });
+        if (!QStandardPaths::findExecutable("tesseract").isEmpty())
+            add("view-barcode", tr("Recognize text"), row >= 0, [this] { recognizePage(); });
+        menu->addSeparator();
+        add("trash", tr("Remove page"), row >= 0, [this] { removePage(); });
+        popup(menu, at);
+    });
+    on(history, [this](const QPoint &at) {
+        auto *menu = new QMenu(this);
+        menu->setObjectName("historyMenu");
+        auto *item = history->currentItem();
+        const auto add = [&](const QString &icon, const QString &text, bool enabled, const std::function<void()> &run) {
+            auto *action = menu->addAction(inkIcon(icon), text);
+            action->setEnabled(enabled);
+            connect(action, &QAction::triggered, this, run);
+        };
+        add("copy", tr("Copy result"), item, [this] { copyResult(); });
+        add("open", tr("Open link…"), openLink->isEnabled(), [this] { openLink->click(); });
+        menu->addSeparator();
+        add("close", tr("Remove from history"), item, [this] { delete history->takeItem(history->currentRow()); updateContext(); });
+        add("trash", tr("Clear history"), history->count(), [this] { history->clear(); decodedContent->clear(); updateContext(); });
+        popup(menu, at);
+    });
+    on(rail, [this](const QPoint &at) {
+        auto *menu = new QMenu(this);
+        auto *labels = menu->addAction(tr("Show labels"));
+        labels->setCheckable(true);
+        labels->setChecked(prefs.value("railExpanded", true).toBool());
+        connect(labels, &QAction::triggered, this, [this](bool show) { railToggle->setChecked(show); });
+        popup(menu, at);
+    });
+    const auto key = [this](QWidget *owner, const QKeySequence &sequence, const std::function<void()> &run) {
+        auto *shortcut = new QShortcut(sequence, owner);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, this, run);
+    };
+    key(documentPages, Qt::Key_Delete, [this] { removePage(); });
+    key(history, QKeySequence::Copy, [this] { copyResult(); });
+}
+
+void Window::movePage(int delta)
+{
+    const int from = documentPages->currentRow(), to = from + delta;
+    if (from < 0 || to < 0 || to >= scans.size()) return;
+    scans.move(from, to);
+    auto *item = documentPages->takeItem(from);
+    documentPages->insertItem(to, item);
+    documentPages->setCurrentRow(to);
+}
+
+void Window::removePage()
+{
+    const int row = documentPages->currentRow();
+    if (row < 0 || row >= scans.size()) return;
+    scans.remove(row);
+    delete documentPages->takeItem(row);
+    updateContext();
+}
+
+void Window::copyResult()
+{
+    if (const auto *item = history->currentItem()) {
+        QApplication::clipboard()->setText(item->text());
+        status(tr("Result copied"));
+    }
+}
+
+QToolButton *Window::toggleTile(const QString &title, const QString &icon, QWidget *parent)
+{
+    auto *tile = new QToolButton(parent);
+    tile->setText(title);
+    tile->setAccessibleName(title);
+    tile->setCheckable(true);
+    tile->setProperty("kind", "tile");
+    tile->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    tile->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    tile->setIconSize(QSize(17, 17));
+    tile->setCursor(Qt::PointingHandCursor);
+    const auto draw = [this, tile, icon] { tile->setIcon(cameraIcon(icon, theme.color(tile->isChecked() ? "on_accent" : "fg"))); };
+    draw();
+    connect(&theme, &DmonTheme::changed, tile, draw);
+    connect(tile, &QToolButton::toggled, tile, draw);
+    return tile;
 }
 
 void Window::updateQuickControls()
 {
+    if (!toolbar || !filterSection) return;
     const bool still = current == Photo || current == Portrait;
-    timerTile->setVisible(still);
-    aspectTile->setVisible(still);
-    filterPanel->setVisible(still);
-    for (auto *preset : std::as_const(quickFilters))
-        preset->setChecked(preset->property("filterIndex").toInt() == filter->currentIndex());
-    timerTile->setText(tr("Timer\n%1").arg(timer->currentText()));
-    aspectTile->setText(tr("Aspect\n%1").arg(aspect->currentText()));
+    const bool full = isFullScreen();
+    timerTile->setVisible(still && !full);
+    aspectTile->setVisible(still && !full);
+    gridTile->setVisible(!full);
+    mirrorBadge->setVisible(!full);
+    resolutionBadge->setVisible(!full && !supportedFormats.isEmpty());
+    fpsBadge->setVisible(!full && current == Video && frameRates->count() > 1);
+    const QList<QPair<QToolButton *, QString>> words{
+        {timerTile, timer->currentIndex() > 0 ? QList<QString>{"", "3s", "5s", "10s"}.value(timer->currentIndex()) : tr("Timer")},
+        {aspectTile, aspect->currentIndex() > 0 ? aspect->currentText() : tr("Ratio")},
+        {gridTile, tr("Grid")}, {mirrorBadge, tr("Mirror")},
+        {resolutionBadge, view->sink()->videoSize().isValid() && camera.hasFrame() ?
+             tr("%1p").arg(view->sink()->videoSize().height()) : tr("Size")},
+        {fpsBadge, frameRates->currentData().toDouble() > 0 ? tr("%1 fps").arg(frameRates->currentData().toDouble()) : tr("Rate")}};
+    const auto label = [&](bool show) {
+        for (const auto &[control, text] : words) {
+            control->setText(text);
+            control->setToolButtonStyle(show ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+        }
+        toolbar->layout()->activate();
+    };
+    // names beside the icons whenever the viewfinder can hold them
+    const bool overlaid = studio->parentWidget() == stage && !studio->isHidden();
+    const int room = stage->width() - 28 - (overlaid ? studio->width() : 0);
+    label(true);
+    if (toolbar->sizeHint().width() > room) label(false);
     gridTile->setChecked(grid->isChecked());
-    gridTile->setText(grid->isChecked() ? tr("Grid\nOn") : tr("Grid\nOff"));
+    mirrorBadge->setChecked(mirror->isChecked());
+    filterSection->setVisible(still);
+    softwareAdjust->setVisible(still);
+    bool hardware = false;
+    for (int row = 0; row < hardwareForm->rowCount(); ++row) hardware |= hardwareForm->isRowVisible(row);
+    adjustSection->setVisible(still || hardware);
+    for (auto *item : std::as_const(filterTiles))
+        item->setChecked(item->property("filterIndex").toInt() == filter->currentIndex());
+    updateContext();
+    toolbar->layout()->activate();
+    stage->place();
+}
+
+// The capture dock and viewfinder chip say what this mode will do next.
+void Window::updateContext()
+{
+    if (!modeStrip || !chip) return;
+    const bool recording = camera.recording();
+    QStringList labels;
+    QString note;
+    int chosen = -1;
+    if (recording) {
+        note = activity->text();
+    } else if (selfTimer.isActive()) {
+        note = tr("Capturing in %1 s").arg(countdown);
+    } else if (processing) {
+        note = tr("Processing capture…");
+    } else if (current == Photo) {
+        labels = {tr("Single"), tr("Burst 3"), tr("Burst 10")};
+        chosen = burst->value() == 1 ? 0 : burst->value() == 3 ? 1 : burst->value() == 10 ? 2 : -1;
+    } else if (current == Portrait) {
+        labels = {tr("Natural"), tr("Soft blur"), tr("Strong blur")};
+        chosen = portraitBlur->value() == 0 ? 0 : portraitBlur->value() == 35 ? 1 : portraitBlur->value() == 70 ? 2 : -1;
+    } else if (current == Video) {
+        if (withAudio()) {
+            labels = {tr("Sound on"), tr("Muted")};
+            chosen = mute->isChecked() ? 1 : 0;
+        } else note = tr("No microphone");
+    } else if (current == Document) {
+        note = scans.isEmpty() ? tr("Fit the whole page in the frame") : tr("%n page(s) ready", nullptr, int(scans.size()));
+    } else if (current == Barcode) {
+        note = tr("Point the camera at a code");
+    }
+    for (qsizetype i = 0; i < subModes.size(); ++i) {
+        subModes[i]->setVisible(i < labels.size());
+        if (i < labels.size()) subModes[i]->setText(labels[i]);
+        subModes[i]->setChecked(i == chosen);
+    }
+    modeNote->setText(note);
+    modeNote->setVisible(!note.isEmpty());
+
+    shutter->setVisible(current != Barcode);
+    const bool busy = camera.videoBusy() || camera.takingPhoto() || processing || selfTimer.isActive();
+    captureModeSwitch->setVisible(!busy && (current == Photo || current == Video));
+    switchCamera->setVisible(available.size() > 1 && !busy);
+    const bool document = current == Document && !scans.isEmpty();
+    const bool code = current == Barcode && history->currentItem();
+    contextAction->setVisible(document || code);
+    contextAction->setText(document ? tr("Export PDF") : tr("Copy result"));
+    contextAction->setAccessibleName(contextAction->text());
+    contextAction->setIcon(cameraIcon(document ? "scanner" : "copy", theme.color("fg2")));
+
+    QStringList facts;
+    const bool live = camera.active() && camera.hasFrame();
+    const QSize size = view->sink()->videoSize();
+    if (live && size.isValid()) facts << tr("%1 × %2").arg(size.width()).arg(size.height());
+    const double fps = frameRates->currentData().toDouble();
+    if (live && fps > 0) facts << tr("%1 fps").arg(fps);
+    if (!freeSpace.isEmpty() && storageCard->isHidden()) facts << freeSpace;  // else the sidebar shows it
+    if (live) facts.prepend(tr("● LIVE"));
+    chip->setText(facts.join("  ·  "));
+    chip->setVisible(!facts.isEmpty());
 }
 
 void Window::toggleCamera()

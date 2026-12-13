@@ -35,14 +35,16 @@ public:
     void select(const QCameraDevice &device);
     void selectFormat(const QCameraFormat &format);
     void enable(bool enabled);
-    bool active() const { return camera.isActive(); }
+    bool active() const { return simulated || camera.isActive(); }
+    // Interface previews and tests only: show a still image as a live feed without opening a device.
+    void simulate(const QImage &image, bool recording = false);
     bool takingPhoto() const { return photoId >= 0 || waitingFrame; }
     bool hasFrame() const { return frame.isValid(); }
-    bool recording() const { return recorder.recorderState() != QMediaRecorder::StoppedState; }
+    bool recording() const { return simulatedRecording || recorder.recorderState() != QMediaRecorder::StoppedState; }
     bool paused() const { return recorder.recorderState() == QMediaRecorder::PausedState; }
     bool videoBusy() const { return !videoPath.isEmpty(); }
     bool canPause() const;
-    qint64 duration() const { return recorder.duration(); }
+    qint64 duration() const { return simulatedRecording ? 12000 : recorder.duration(); }
     void takePhoto();
     void captureJpeg(const QString &path, int quality);
     void record(const QString &path, const Encoding &encoding, const QAudioDevice &microphone,
@@ -82,6 +84,8 @@ private:
     Pulse *initializing = nullptr;
     Pulse *finalizing = nullptr;
     bool requested = false;
+    bool simulated = false;
+    bool simulatedRecording = false;
     bool waitingFrame = false;
     int photoId = -1;
     QString jpegPath;

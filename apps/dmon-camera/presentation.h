@@ -7,7 +7,7 @@ struct CameraLayout {
     int compact;
     int railWidth;
     int studioWidth;
-    int standbyMaximum;
+    int studioOpen;
     int showFilmstrip;
 };
 
@@ -17,6 +17,6 @@ enum ModeTools : std::uint32_t {
 
 enum class StandbyState : int { Ready, Starting, Unavailable, Failed, Live };
 
-extern "C" CameraLayout dmon_camera_layout(int width, int height, bool fullscreen, bool compact, bool live);
+extern "C" CameraLayout dmon_camera_layout(int width, int height, bool fullscreen, bool compact);
 extern "C" std::uint32_t dmon_camera_mode_tools(int mode);
 extern "C" StandbyState dmon_camera_standby(bool ready, bool requested, bool available, bool failed);
