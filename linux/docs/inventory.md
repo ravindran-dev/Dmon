@@ -27,7 +27,7 @@ part is packaged. Date: 2026-12-11.
 **Hardcoded paths.** `/home/ravi` appears in `sway/config` (37 lines),
 `sway/swayfx.conf`, `sway/power-menu.sh`, `waybar/style.css`,
 `waybar/network-popup.css`, `wofi/style.css`, `applications/wofi/style.css`,
-`nvidia/*`, `ai-usage/*`. *Packaging:* `stage.py` replaces it with `@HOME@`;
+`nvidia/*`, `ai-usage/*`. *Packaging:* `dmon-build stage` replaces it with `@HOME@`;
 `dmon-seed` substitutes the logged-in user's home. A package `check()` fails
 the build if any remain.
 
@@ -64,7 +64,7 @@ generated gradient instead, and `theme-spotlight` is not packaged.
 
 ## Package map
 
-| Package | Contents (from `linux/build/stage.py`) |
+| Package | Contents (from `rust/dmon-build/src/stage.rs`) |
 | --- | --- |
 | `dmon-core` | `dmon` CLI, `/usr/share/dmon` (themes, templates, profiles, brand assets, libs, schemas), `dmon-core` IPC service + user unit, completions, icons. Provides `dmon-cli dmon-themes dmon-icons dmon-cursors` |
 | `dmon-shell` | Desktop defaults (`/usr/share/dmon/desktop/config`, MANIFEST), `dmon-session`, `dmon-seed`, session entry, fallback session. Provides `dmon-session dmon-panel dmon-hub dmon-control dmon-notify dmon-pulse dmon-lock` |

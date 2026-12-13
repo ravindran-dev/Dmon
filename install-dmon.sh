@@ -123,7 +123,7 @@ command -v cargo >/dev/null && command -v pkg-config >/dev/null || {
   exit 1
 }
 BUILD="${XDG_CACHE_HOME:-$HOME/.cache}/dmon"
-for crate in dmon-daemon dmon-popups dmon-cli; do
+for crate in dmon-daemon dmon-popups dmon-cli dmon-build; do
   CARGO_TARGET_DIR="$BUILD/$crate-build" cargo build --release --locked --manifest-path "$REPO/rust/$crate/Cargo.toml" || {
     note "$crate could not be built - nothing was installed"
     exit 1
@@ -202,7 +202,7 @@ put "$REPO/session/sddm/dmon-lofi/Orbitron.ttf" "${XDG_DATA_HOME:-$HOME/.local/s
 command -v fc-cache >/dev/null && fc-cache -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts" >/dev/null 2>&1 || :
 if [[ -f /usr/share/sddm/themes/dmon-lofi/wallpaper.png ]]; then
   lock_wallpaper=$(mktemp)
-  if python3 "$REPO/lock/render-lofi.py" /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$lock_wallpaper"; then
+  if "$BUILD/dmon-build-build/release/dmon-build" lock-wallpaper /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$lock_wallpaper"; then
     put "$lock_wallpaper" "$CFG/sway/graphite/lock-lofi.png"
   else
     put /usr/share/sddm/themes/dmon-lofi/wallpaper.png "$CFG/sway/graphite/lock-lofi.png"
@@ -273,7 +273,6 @@ mkdir -p "$DATA"
 rm -rf "$DATA/branding" "$DATA/assets" "$DATA/boot" "$DATA/core" "$DATA/cli"
 mkdir -p "$DATA/branding" "$DATA/assets" "$DATA/boot/plymouth" "$DATA/cli" "$DATA/lib"
 cp -r "$REPO/branding/themes" "$REPO/branding/templates" "$DATA/branding/"
-cp "$REPO/branding/logo.py" "$DATA/branding/"
 cp -r "$REPO/assets/brand" "$DATA/assets/"
 [[ -d $REPO/assets/sounds ]] && cp -r "$REPO/assets/sounds" "$DATA/assets/"
 cp -r "$REPO/cli/completions" "$DATA/cli/"
@@ -320,7 +319,7 @@ grep -qs 'site-functions' "$HOME/.zshrc" || note "zsh completion: add  fpath=(~/
 # ---------------------------------------------------------------- Dmon wallpapers
 WP="$HOME/Pictures/wallpapers/Dmon"
 if [[ ! -d $WP ]] && command -v rsvg-convert >/dev/null; then
-  python3 "$REPO/scripts/build-wallpapers.py" "$WP" | sed 's/^/  /'
+  "$BUILD/dmon-build-build/release/dmon-build" wallpapers "$WP" | sed 's/^/  /'
   note "pick one with Super+W or: dmon wallpaper set <name>  (your current wallpaper is unchanged)"
 fi
 

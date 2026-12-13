@@ -24,7 +24,7 @@ while (( $# )); do
     shift
 done
 (( EUID == 0 )) || { echo "Administrator authorization is required." >&2; exit 1; }
-for cmd in grub-mkconfig grub-script-check grub-probe python3 findmnt flock mountpoint; do
+for cmd in grub-mkconfig grub-script-check grub-probe findmnt flock mountpoint; do
     command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }
 done
 if [[ -z $config ]]; then
@@ -54,7 +54,8 @@ if find "$source_theme" -mindepth 1 ! -type d ! -type f -print -quit | grep -q .
     echo "The built theme must contain only regular files and directories." >&2
     exit 1
 fi
-python3 "$(dirname -- "${BASH_SOURCE[0]}")/validate.py" "$source_theme"
+build="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)/rust/dmon-build/run.sh"
+"$build" genesis-check "$source_theme"
 root="${config%/*}/themes"
 dropin=/etc/default/grub.d/90-dmon-genesis.cfg
 fs="$(findmnt -n -o SOURCE,FSTYPE -T "$config")"
@@ -110,51 +111,7 @@ install -m644 "$backup/new-dropin.cfg" "$dropin"
 # selections survive, then apply appearance and any explicit overrides.
 grub-mkconfig -o "$backup/generated.cfg"
 grub-script-check "$backup/generated.cfg"
-python3 - "$backup/grub.cfg" "$backup/generated.cfg" "$update" "$destination/theme.txt" "$timeout_value" "$gfxmode_value" <<'PY'
-from pathlib import Path
-import re
-import sys
-
-previous, generated, result, theme = map(Path, sys.argv[1:5])
-timeout_value, gfxmode_value = sys.argv[5:]
-new = generated.read_text()
-if str(theme.relative_to("/boot")) not in new:
-    sys.exit("GRUB did not select Genesis. Check the active terminal and theme drop-ins.")
-old = previous.read_text()
-head, marker, body = old.partition("### END /etc/grub.d/00_header ###")
-if not marker or not re.search(r"(?m)^\s*terminal_output gfxterm\s*$", head):
-    sys.exit("The existing menu has no gfxterm setup. Its configuration has been preserved.")
-
-if timeout_value:
-    pattern = r"(?m)^(\s*set timeout=)[1-9][0-9]*(\s*)$"
-    head, count = re.subn(pattern, rf"\g<1>{timeout_value}\2", head)
-    if not count or f"set timeout={timeout_value}" not in new:
-        sys.exit("No positive countdown in the active config, or GRUB overrode the requested timeout.")
-if gfxmode_value:
-    pattern = r"(?m)^(\s*set gfxmode=)\S+(\s*)$"
-    head, count = re.subn(pattern, rf"\g<1>{gfxmode_value}\2", head)
-    if not count or f"set gfxmode={gfxmode_value}" not in new:
-        sys.exit("Could not verify the requested graphical mode.")
-opening = "# Dmon Genesis appearance start\n"
-closing = "# Dmon Genesis appearance end\n"
-head = re.sub(re.escape(opening) + r".*?" + re.escape(closing), "", head, flags=re.S)
-# The theme is next to grub.cfg on the same boot filesystem. prefix already
-# includes the device and the correct path inside that filesystem.
-directory = theme.parent.name
-block = f'''{opening}if [ -f "$prefix/themes/{directory}/theme.txt" ]; then
-  insmod gfxmenu
-  insmod png
-  insmod jpeg
-  loadfont "$prefix/themes/{directory}/inter-menu.pf2"
-  loadfont "$prefix/themes/{directory}/inter-small.pf2"
-  set theme="$prefix/themes/{directory}/theme.txt"
-  export theme
-fi
-{closing}'''
-result.write_text(head + block + marker + body)
-if result.read_text().partition(marker)[2] != body:
-    sys.exit("Boot entry verification failed.")
-PY
+"$build" genesis-config "$backup/grub.cfg" "$backup/generated.cfg" "$update" "$destination/theme.txt" "$timeout_value" "$gfxmode_value"
 grub-script-check "$update"
 mv -f -- "$update" "$config"
 activated=true

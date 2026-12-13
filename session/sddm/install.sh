@@ -15,7 +15,7 @@ command -v sddm-greeter-qt6 >/dev/null || { echo "SDDM's Qt 6 greeter is require
 
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
-python3 "$here/prepare-theme.py" "$stage/theme" "${options[@]}"
+"$here/../../rust/dmon-build/run.sh" greeter "$stage/theme" "${options[@]}"
 if $activate && [[ -r /etc/sddm.conf ]]; then
     selected="$(awk '
         /^[[:space:]]*\[/ { theme = ($0 ~ /^[[:space:]]*\[Theme\][[:space:]]*$/) }

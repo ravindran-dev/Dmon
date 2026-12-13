@@ -26,21 +26,20 @@ cd "hostapd-$version"
 
 # Keep the existing interface type. Intel exposes two-channel concurrency for
 # P2P-GO only, while nl80211 hostapd defaults to forcing the ordinary AP type.
-python3 - <<'PY'
-from pathlib import Path
-
-path = Path("src/drivers/driver_nl80211.c")
-source = path.read_text()
-original = "\tif (drv->hostapd || bss->static_ap)\n\t\tnlmode = NL80211_IFTYPE_AP;"
-replacement = """\tif (drv->hostapd &&
-\t    nl80211_get_ifmode(bss) == NL80211_IFTYPE_P2P_GO)
-\t\tnlmode = NL80211_IFTYPE_P2P_GO;
-\telse if (drv->hostapd || bss->static_ap)
-\t\tnlmode = NL80211_IFTYPE_AP;"""
-if source.count(original) != 1:
-    raise SystemExit("Hostapd source does not match the expected driver code.")
-path.write_text(source.replace(original, replacement))
-PY
+driver=src/drivers/driver_nl80211.c
+original='\tif \(drv->hostapd \|\| bss->static_ap\)\n\t\tnlmode = NL80211_IFTYPE_AP;'
+if [[ $(grep -Pzo -- "$original" "$driver" | tr -cd '\0' | wc -c) != 1 ]]; then
+  echo "Hostapd source does not match the expected driver code." >&2
+  exit 1
+fi
+sed -i '/^\tif (drv->hostapd || bss->static_ap)$/{
+N
+s/.*\n\t\tnlmode = NL80211_IFTYPE_AP;/\tif (drv->hostapd \&\&\
+\t    nl80211_get_ifmode(bss) == NL80211_IFTYPE_P2P_GO)\
+\t\tnlmode = NL80211_IFTYPE_P2P_GO;\
+\telse if (drv->hostapd || bss->static_ap)\
+\t\tnlmode = NL80211_IFTYPE_AP;/
+}' "$driver"
 
 cd hostapd
 cp defconfig .config

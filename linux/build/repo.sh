@@ -31,7 +31,7 @@ build_repo() {
       n="$(bsdtar -xOf "$f" .PKGINFO | awk -F' = ' '$1=="pkgname"{print $2}')"; printf '%s\t%s\n' "$n" "$f"
     done | sort -t$'\t' -k1,1 -k2,2Vr | awk -F'\t' '{c[$1]++; if (c[$1] > 2) print $2}' |
     while read -r old; do rm -f "$old" "$old.sig"; done)
-  python3 -I "$DMON_ROOT/linux/build/manifest.py" "$dir" "$channel" "$key"
+  "$DMON_ROOT/rust/dmon-build/run.sh" repo-manifest "$dir" "$channel" "$key"
   say "repository $channel: $dir (${#latest[@]} packages, signed by $key)"
 }
 
@@ -52,7 +52,7 @@ case "${1:-build}" in
     gpgv --keyring "$DMON_OUT/keys/keyring/dmon.gpg" "$iso.sig" "$iso" ||
       die "release ISO signature verification failed"
     [[ -f $src/manifest.json && -f $src/dmon.db.tar.zst ]] || die "no staging repository"
-    [[ "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["signing_key"])' "$src/manifest.json")" == "$key" ]] ||
+    [[ "$(jq -r .signing_key "$src/manifest.json")" == "$key" ]] ||
       die "staging was signed with a different key"
     stamp="$DMON_OUT/test-results/vm-passed"
     boots="$DMON_OUT/test-results/$(basename "$iso").boot-passed"

@@ -238,7 +238,7 @@ if [[ $mode == uninstall ]]; then
 fi
 
 # ------------------------------------------------------------------ install
-[[ -f $SRC/dmon.script ]] || die "theme not built: run boot/plymouth/build.py first"
+[[ -f $SRC/dmon.script ]] || die "theme not built: run rust/dmon-build/run.sh plymouth first"
 prev="$(current_theme)"
 [[ $prev == dmon && -f $STATE ]] && prev="$(sed -n 's/^prev_theme=//p' "$STATE")"
 echo "Dmon Awakening - install plan (distro tools: $pm, $initramfs, $loader):"

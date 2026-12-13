@@ -61,8 +61,8 @@ size=600MiB, type=DE94BBA4-06D1-4D40-A16A-BFD50179D6AC, name="Recovery"
 TABLE
   local part_info esp_start data_offset
   part_info=$(sfdisk --json "$vm/windows.raw")
-  esp_start=$(python3 -Ic 'import json,sys; print(json.load(sys.stdin)["partitiontable"]["partitions"][0]["start"])' <<< "$part_info")
-  data_offset=$(python3 -Ic 'import json,sys; p=json.load(sys.stdin)["partitiontable"]; print(p["partitions"][2]["start"] * p["sectorsize"])' <<< "$part_info")
+  esp_start=$(jq '.partitiontable.partitions[0].start' <<< "$part_info")
+  data_offset=$(jq '.partitiontable | .partitions[2].start * .sectorsize' <<< "$part_info")
   mkfs.fat -F 32 -s 1 -n WIN-EFI --offset="$esp_start" "$vm/windows.raw" "$((260 * 1024))" >/dev/null
   printf '%s\n' "$data_offset" > "$vm/windows-data-offset"
   qemu-img convert -f raw -O qcow2 "$vm/windows.raw" "$vm/windows.qcow2"
@@ -122,7 +122,7 @@ install_test() {
   mkfs.fat -n DMONTEST "$cfg" >/dev/null
   mcopy -o -i "$cfg" "$plan" ::plan.json
   mcopy -o -i "$cfg" "${plan%.json}.secrets.json" ::secrets.json
-  expect=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("expect","ok"))' "$plan")
+  expect=$(jq -r '.expect // "ok"' "$plan")
   network=online
   [[ $iso != *-full-test.iso ]] || network=offline
   local target=(-device "virtio-blk-pci,drive=target,serial=DMON-VM-TARGET")
@@ -177,7 +177,7 @@ case "${1:-}" in
     boot_iso "$iso"
     for plan in "$DMON_ROOT"/linux/tests/vm-plans/*.json; do
       [[ $plan == *.secrets.json ]] && continue
-      install_test "$iso" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["fixture"])' "$plan")" "$plan"
+      install_test "$iso" "$(jq -r .fixture "$plan")" "$plan"
     done
     repo="$DMON_OUT/repo/$DMON_CHANNEL/$ARCH"
     [[ -f $repo/manifest.json ]] || die "missing tested repository manifest: $repo"

@@ -72,7 +72,7 @@ Deploy the current Dmon checkout first so it provides the accent. With the SwayF
 0.6.1 build dependencies installed, run these from the checkout.
 
 ```bash
-python3 scripts/install-swayfx-click-ripple.py
+scripts/install-swayfx-click-ripple.sh
 install -Dm755 nvidia/swayfx-session "$HOME/.local/bin/swayfx-session"
 ```
 

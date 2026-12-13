@@ -1,8 +1,8 @@
 # Architecture
 
 ```
-branding/      logo.py (geometry), themes/*.json (tokens), templates/ (per-component)
-assets/brand/  generated logo system        scripts/build-brand.py
+branding/      themes/*.json (tokens), templates/ (per-component)
+assets/brand/  generated logo system        rust/dmon-build/run.sh brand
 boot/          Dmon Awakening Plymouth theme + distro-aware installer
 cli/           shell completions for the dmon command
 core/          Dmon Gaming Hub (core/lib, core/gaming-engine); dmon_theme.py (tokens for Python apps)

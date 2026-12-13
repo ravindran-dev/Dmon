@@ -10,7 +10,7 @@ kitty/foot/btop/fastfetch, wallpapers, rebranded installer and docs, tests.
   session file (`nvidia/install-nvidia.sh`), SDDM keeps showing the old
   "SwayFX (Graphite · hybrid GPU)" name.
 - **Boot splash is untested on hardware:** the Plymouth script was checked
-  offline (assets, layout, timing via `preview.py`) but Plymouth was not
+  offline (assets, layout, timing via `dmon-build plymouth-preview`) but Plymouth was not
   installed on the development machine, so the interpreter never ran it.
   Install it, then preview from a text console before rebooting.
 - **Boot → login handoff:** Plymouth quits right before SDDM, so there is

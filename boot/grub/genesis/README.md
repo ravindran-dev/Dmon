@@ -10,12 +10,12 @@ Plymouth provides the animation after a boot entry starts.
 
 ## Build and preview
 
-The repository includes the built standard profile in `theme/`. Python 3,
+The repository includes the built standard profile in `theme/`. Rust,
 ImageMagick, librsvg and `grub-mkfont` are required to rebuild the assets locally.
 
 ```sh
-python3 boot/grub/genesis/build.py /tmp/genesis-void --profile compact --wallpaper void
-python3 boot/grub/genesis/validate.py /tmp/genesis-void
+rust/dmon-build/run.sh genesis /tmp/genesis-void --profile compact --wallpaper void
+rust/dmon-build/run.sh genesis-check /tmp/genesis-void
 bash boot/grub/genesis/preview-vm.sh /tmp/genesis-void /tmp/genesis-test 1024x768
 ```
 

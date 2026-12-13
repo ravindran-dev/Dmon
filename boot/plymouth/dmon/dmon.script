@@ -1,5 +1,5 @@
 # Dmon Awakening - Plymouth boot splash for Dmon Desktop.
-# GENERATED from boot/plymouth/dmon.script.in by boot/plymouth/build.py.
+# GENERATED from boot/plymouth/dmon.script.in by dmon-build plymouth.
 #
 # Timeline at Plymouth's 50 Hz refresh (1 frame = 20 ms), boot only:
 #   0-0.30 s  initialization  lime point fades in and pulses once

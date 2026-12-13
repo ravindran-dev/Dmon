@@ -8,27 +8,19 @@ dev=/dev/disk/by-label/DMONTEST
 for _ in $(seq 30); do [ -e "$dev" ] && break; sleep 1; done
 [ -e "$dev" ] || { log "no DMONTEST disk; idle"; exit 0; }
 mkdir -p /run/dmontest && mount -o ro "$dev" /run/dmontest || { log "FAIL mount"; exit 1; }
-if ! python3 - <<'PY' > /run/dmon/test-plan.json
-import json
-import subprocess
-from pathlib import Path
-
-plan = json.loads(Path("/run/dmontest/plan.json").read_text())
-if plan.pop("dmon_test", False) is not True:
-    raise SystemExit("test plan marker is missing")
-for field in ("fixture", "expect"):
-    plan.pop(field, None)
-disks = json.loads(subprocess.check_output(["dmon-install", "--list-disks", "--json"]))
-matches = [disk for disk in disks if disk["serial"] == "DMON-VM-TARGET"]
-if len(matches) != 1 or matches[0]["live_medium"] or matches[0]["readonly"]:
-    raise SystemExit("expected one writable Dmon VM target")
-target = matches[0]
-if plan["disk_identity"]["size"] != target["size"]:
-    raise SystemExit("VM target size does not match test plan")
-plan["disk"] = target["path"]
-plan["disk_identity"] = {key: target[key] for key in ("path", "size", "serial", "wwn", "model")}
-print(json.dumps(plan))
-PY
+# The plan for the one disk made for this test, or an error.
+prepare='
+if .dmon_test != true then error("test plan marker is missing") else . end
+| [$disks[0][] | select(.serial == "DMON-VM-TARGET")] as $found
+| if ($found | length) != 1 or $found[0].live_medium or $found[0].readonly
+  then error("expected one writable Dmon VM target") else . end
+| $found[0] as $target
+| if .disk_identity.size != $target.size then error("VM target size does not match test plan") else . end
+| del(.dmon_test, .fixture, .expect)
+| .disk = $target.path
+| .disk_identity = ($target | {path, size, serial, wwn, model})'
+if ! { dmon-install --list-disks --json > /run/dmon/test-disks.json &&
+       jq --slurpfile disks /run/dmon/test-disks.json "$prepare" /run/dmontest/plan.json > /run/dmon/test-plan.json; }
 then
   log "HARNESS-FAIL invalid test plan or VM disk"
   systemctl poweroff

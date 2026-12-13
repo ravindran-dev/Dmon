@@ -1,7 +1,7 @@
 # Dmon Awakening (boot splash)
 
-A Plymouth `script` theme in `boot/plymouth/`. `build.py` renders every layer
-from `branding/logo.py` at 1x and 2x (4K); `dmon.script.in` is the timeline.
+A Plymouth `script` theme in `boot/plymouth/`. `rust/dmon-build/run.sh plymouth`
+renders every layer from `rust/dmon-build/src/logo.rs` at 1x and 2x (4K); `dmon.script.in` is the timeline.
 
 ```bash
 dmon boot install            # shows the plan + sudo command
@@ -30,7 +30,7 @@ back to its text splash on its own.
 Preview without rebooting: switch to a text console (Ctrl+Alt+F3), log in,
 run `sudo ~/.local/share/dmon/boot/install-boot-splash.sh --preview`. An
 offline approximation that needs no root is
-`boot/plymouth/preview.py OUTDIR --gif` (renders the same timeline with cairo;
+`rust/dmon-build/run.sh plymouth-preview OUTDIR --gif` (renders the same timeline with cairo;
 it does not run Plymouth's interpreter).
 
 ## Unified Kernel Images (UKI)

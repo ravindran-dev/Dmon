@@ -83,8 +83,8 @@ closes the previous popup before the next one appears. Network Speed opens
 under the Network control and starts only on demand.
 
 ## Logo
-Source of truth: `branding/logo.py` (geometry traced from the reference art
-and redrawn as clean vectors). `scripts/build-brand.py` builds everything in
+Source of truth: `rust/dmon-build/src/logo.rs` (geometry traced from the reference art
+and redrawn as clean vectors). `rust/dmon-build/run.sh brand` builds everything in
 `assets/brand/`:
 
 - `svg/dmon-mark*.svg`: dark, light, white, black, accent, small (16-32 px:
