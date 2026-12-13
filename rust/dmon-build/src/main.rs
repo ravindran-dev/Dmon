@@ -2,6 +2,10 @@
 //! boot splash, GRUB and login themes, and the file trees of the packages.
 mod brand;
 mod genesis;
+// the installer's own package lists, so the offline ISO can never disagree with it
+#[path = "../../dmon-installer/src/packages.rs"]
+#[allow(dead_code)]
+mod installer_packages;
 mod greeter;
 mod logo;
 mod pictures;
@@ -76,6 +80,8 @@ enum Cmd {
     LockWallpaper { source: PathBuf, destination: PathBuf },
     /// stage the repository into one file tree per package
     Stage(stage::Options),
+    /// print the packages the Full ISO carries for installing without internet
+    OfflinePackages,
     /// write manifest.json for a package repository
     RepoManifest { directory: PathBuf, channel: String, key: String },
 }
@@ -95,6 +101,10 @@ fn main() {
         Cmd::Greeter(options) => greeter::prepare(&options),
         Cmd::LockWallpaper { source, destination } => pictures::lock_wallpaper(&source, &destination),
         Cmd::Stage(options) => stage::run(&options),
+        Cmd::OfflinePackages => {
+            println!("{}", installer_packages::offline().join("\n"));
+            Ok(())
+        }
         Cmd::RepoManifest { directory, channel, key } => repository::manifest(&directory, &channel, &key),
     };
     if let Err(why) = done {

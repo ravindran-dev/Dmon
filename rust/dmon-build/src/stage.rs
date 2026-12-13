@@ -58,6 +58,12 @@ pub struct Options {
     /// prebuilt Rust popup host
     #[arg(long)]
     popups: Option<PathBuf>,
+    /// prebuilt installer (dmon-install)
+    #[arg(long)]
+    installer: Option<PathBuf>,
+    /// prebuilt recovery tool (dmon-recovery)
+    #[arg(long)]
+    recovery: Option<PathBuf>,
     /// stage only this part (may be repeated)
     #[arg(long, value_parser = ALL)]
     only: Vec<String>,
@@ -266,16 +272,12 @@ impl Stager {
 
     fn installer(&self) -> Result {
         let p = "dmon-installer";
-        self.tree(p, "linux/installer/dmon_installer", "/usr/lib/dmon/installer/dmon_installer")?;
-        self.put(p, "linux/installer/dmon-install", "/usr/bin/dmon-install", Some(0o755))?;
         self.put(p, "linux/installer/dmon-installer.desktop", "/usr/share/applications/dmon-installer.desktop", Some(0o644))?;
         self.licence(p)
     }
 
     fn recovery(&self) -> Result {
         let p = "dmon-recovery";
-        self.put(p, "linux/recovery/dmon-recovery", "/usr/bin/dmon-recovery", Some(0o755))?;
-        self.put(p, "linux/recovery/dmon_recovery.py", "/usr/lib/dmon/recovery/dmon_recovery.py", Some(0o644))?;
         self.licence(p)
     }
 
@@ -435,6 +437,8 @@ pub fn run(options: &Options) -> Result {
         (&options.cli, "core", "dmon-core", "/usr/bin/dmon"),
         (&options.daemon, "shell", "dmon-shell", "/usr/lib/dmon/dmon-daemon"),
         (&options.popups, "shell", "dmon-shell", "/usr/lib/dmon/dmon-popups"),
+        (&options.installer, "installer", "dmon-installer", "/usr/bin/dmon-install"),
+        (&options.recovery, "recovery", "dmon-recovery", "/usr/bin/dmon-recovery"),
     ] {
         if let Some(program) = program.as_ref().filter(|_| wanted(part)) {
             st.put(package, std::path::absolute(program).about(program.display())?, path, Some(0o755))?;

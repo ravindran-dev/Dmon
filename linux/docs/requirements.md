@@ -10,7 +10,7 @@
 
 The installer checks the target size before it writes anything and refuses
 plans that do not fit (the per-profile sizes are in
-`linux/installer/dmon_installer/packages.py`).
+`rust/dmon-installer/src/packages.rs`).
 
 ## Graphics drivers
 

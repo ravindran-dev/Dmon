@@ -1,0 +1,34 @@
+[package]
+name = "dmon-installer"
+version = "0.2.0"
+edition = "2024"
+publish = false
+description = "The Dmon Linux installer and its recovery tools"
+
+[lib]
+name = "dmon_installer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dmon-install"
+path = "src/bin/dmon-install.rs"
+
+[[bin]]
+name = "dmon-recovery"
+path = "src/bin/dmon-recovery.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4.5", features = ["derive"] }
+libc = "0.2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+# disk arithmetic must stop, never wrap around
+overflow-checks = true

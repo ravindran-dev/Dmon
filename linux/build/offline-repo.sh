@@ -31,17 +31,7 @@ Include = $mirrors
 CONF
 # Everything the installer offers offline: base + standard and minimal profiles,
 # every kernel, microcode, Mesa drivers and the optional-software list.
-list="$(python3 -I - "$DMON_ROOT/linux/installer" <<'PY'
-import sys; sys.path.insert(0, sys.argv[1])
-from dmon_installer import packages as p
-s = set(p.BASE) | set(p.KERNELS) | {"intel-ucode", "amd-ucode", "efibootmgr", "os-prober", "ntfs-3g",
-     "btrfs-progs", "cryptsetup", "zram-generator", "bluez", "bluez-utils", "vulkan-intel",
-     "intel-media-driver", "vulkan-radeon"} | set(p.OPTIONAL)
-s |= set(p.PROFILE_PACKAGES["standard"]) | set(p.PROFILE_PACKAGES["minimal"])
-s |= {f"{k}-headers" for k in p.KERNELS}
-print("\n".join(sorted(s)))
-PY
-)"
+list="$("$DMON_ROOT/rust/dmon-build/run.sh" offline-packages)"
 mapfile -t pkgs <<< "$list"
 pacman=("${runner[@]}" pacman --config "$tmp/pacman.conf" --dbpath "$db")
 cache_dirs=("$cache" "$DMON_OUT/iso-cache" /var/cache/pacman/pkg)
