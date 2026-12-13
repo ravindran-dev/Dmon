@@ -76,8 +76,10 @@ user settings.
 Dmon's Waybar popups choose an output and calculate their position before
 becoming visible. SwayFX supplies the bar's current dimensions through IPC.
 On standard Sway, the default bar spacing supplies the fallback. Anchored
-popups open with a short fade and a rise of up to 6 logical pixels. Reduced
-motion and GTK's disabled animations setting show the final position immediately.
+popups fade in and slide down from the bar by up to 6 logical pixels over
+180 ms. Native panel buttons and popup controls show an inset shadow during
+a press. Reduced motion and GTK's disabled animations setting show popups
+at their final position immediately.
 The bar stays clickable while a popup is open. Selecting another module
 closes the previous popup before the next one appears. Network Speed opens
 under the Network control and starts only on demand.
