@@ -208,6 +208,41 @@ fn proxy(name: &str, path: &str) -> Option<gio::DBusProxy> {
         .ok()
 }
 
+/// The bar button's line for a profile; `class` is the profile itself.
+fn bar_line(profile: &str) -> String {
+    let glyph = match profile {
+        "performance" => "\u{F04C5}",
+        "power-saver" => "\u{F032A}",
+        _ => "\u{F0F85}",
+    };
+    let tooltip = format!("Power profile: {profile}\nClick to choose");
+    serde_json::json!({"text": glyph, "tooltip": tooltip, "class": profile}).to_string()
+}
+
+/// `power-status`: print the bar button now and on every profile change.
+pub fn status() -> i32 {
+    fn show(profile: &str) {
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        // the bar went away
+        if writeln!(out, "{}", bar_line(profile)).and_then(|()| out.flush()).is_err() {
+            std::process::exit(0);
+        }
+    }
+    let Some(profiles) = proxy("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles") else { return 1 };
+    let current: Option<String> = profiles.cached_property("ActiveProfile").and_then(|v| v.get());
+    // nothing to choose from: print nothing and the module stays hidden
+    let Some(current) = current else { return 1 };
+    show(&current);
+    profiles.connect_local("g-properties-changed", false, move |values| {
+        let changed = glib::VariantDict::new(values.get(1)?.get::<glib::Variant>().ok().as_ref());
+        show(&changed.lookup::<String>("ActiveProfile").ok().flatten()?);
+        None
+    });
+    glib::MainLoop::new(None, false).run();
+    0
+}
+
 pub fn main(args: &[String]) -> i32 {
     if let Some(profile) = args.first().filter(|a| PROFILES.contains(&a.as_str())) {
         set_profile(profile);
@@ -284,6 +319,13 @@ pub fn main(args: &[String]) -> i32 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_bar_button_names_its_profile() {
+        let line: serde_json::Value = serde_json::from_str(&bar_line("power-saver")).unwrap();
+        assert_eq!(line["class"], "power-saver");
+        assert_eq!(line["tooltip"], "Power profile: power-saver\nClick to choose");
+    }
 
     #[test]
     fn card_only_when_the_profile_changes() {

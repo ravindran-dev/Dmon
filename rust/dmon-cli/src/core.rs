@@ -490,13 +490,7 @@ impl Core {
         let program = inside.ok().filter(|(entry, dir)| entry.starts_with(dir) && entry.is_file()).map(|p| p.0);
         let program = program.ok_or_else(|| bad("extension entry must be a file inside the extension"))?;
         let token = random_hex(24).map_err(|e| (INTERNAL_ERROR, e.to_string()))?;
-        let mut command = if program.extension().is_some_and(|e| e == "py") {
-            let mut python = Command::new("python3");
-            python.arg(&program);
-            python
-        } else {
-            Command::new(&program)
-        };
+        let mut command = Command::new(&program);
         command.current_dir(&dir).stdin(Stdio::null());
         command.env("DMON_CORE_TOKEN", &token).env("DMON_CORE_SOCKET", &self.socket).env("DMON_EXTENSION_ID", &id);
         let known = |scope: &&str| METHODS.iter().any(|m| m.1 == Some(*scope));

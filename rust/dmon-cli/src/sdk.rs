@@ -54,7 +54,7 @@ static API: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(>=)?1(\.[0-9]+)?$"));
 static HEX: LazyLock<Regex> = LazyLock::new(|| pattern("^#[0-9A-Fa-f]{6}$"));
 static THEME_ID: LazyLock<Regex> = LazyLock::new(|| pattern("^[a-z][a-z0-9-]{1,31}$"));
 static NOT_SLUG: LazyLock<Regex> = LazyLock::new(|| pattern("[^a-z0-9]+"));
-static EXCLUDED: LazyLock<Regex> = LazyLock::new(|| pattern(r"(^|/)(\.git|__pycache__|dist|\.venv|node_modules)(/|$)|\.pyc$"));
+static EXCLUDED: LazyLock<Regex> = LazyLock::new(|| pattern(r"(^|/)(\.git|dist|target|\.venv|node_modules)(/|$)"));
 
 fn extensions_dir() -> PathBuf {
     util::data_home().join("dmon/extensions")
@@ -67,6 +67,12 @@ fn themes_dir() -> PathBuf {
 fn templates() -> PathBuf {
     let here = conf::repo().map(|r| r.join("linux/sdk/templates"));
     here.filter(|p| p.is_dir()).unwrap_or_else(|| "/usr/share/dmon/sdk/templates".into())
+}
+
+/// The `dmon-sdk` crate that new projects depend on.
+fn library() -> PathBuf {
+    let here = conf::repo().map(|r| r.join("linux/sdk/rust"));
+    here.filter(|p| p.is_dir()).unwrap_or_else(|| "/usr/share/dmon/sdk/rust".into())
 }
 
 fn absolute(path: &str) -> PathBuf {
@@ -181,7 +187,8 @@ fn validate(project: &Path, m: &Value) -> Vec<String> {
         } else if !inside(project, entry) {
             errors.push("entry must be a relative path inside the project".into());
         } else if !project.join(entry).is_file() {
-            errors.push(format!("entry file {entry} does not exist"));
+            let hint = if project.join("Cargo.toml").is_file() { " (run dmon sdk build)" } else { "" };
+            errors.push(format!("entry file {entry} does not exist{hint}"));
         }
     }
     if kind == "theme" {
@@ -205,7 +212,7 @@ fn validate(project: &Path, m: &Value) -> Vec<String> {
     if kind == "app" && text(&m["desktop"], "name").is_empty() {
         errors.push("app extensions need desktop.name".into());
     }
-    for path in walk(project).iter().filter(|p| p.is_symlink()) {
+    for path in walk(project).iter().filter(|p| p.is_symlink() && !EXCLUDED.is_match(&shown(p, project))) {
         errors.push(format!("symlinks are not allowed in extensions: {}", shown(path, project)));
     }
     errors
@@ -321,7 +328,8 @@ fn create(new: &Project) -> Outcome {
     let user = user_name();
     let id = new.id.map_or_else(|| format!("local.{user}.{slug}"), String::from);
     let values = [("name", new.name.to_string()), ("slug", slug.clone()), ("id", id.clone()),
-                  ("author", new.author.map_or(user, String::from)), ("year", year().to_string())];
+                  ("author", new.author.map_or(user, String::from)), ("year", year().to_string()),
+                  ("sdk", library().to_string_lossy().into_owned())];
     if !ID.is_match(&id) {
         return fail(format!("id '{id}' is not reverse-DNS style"));
     }
@@ -334,7 +342,7 @@ fn create(new: &Project) -> Outcome {
     }
     for file in walk(&source).iter().filter(|f| f.is_file()) {
         let relative = shown(file, &source);
-        if relative.split('/').any(|p| p == "__pycache__") {
+        if EXCLUDED.is_match(&relative) {
             continue;
         }
         let target = destination.join(relative.replace("{{slug}}", &slug));
@@ -349,7 +357,8 @@ fn create(new: &Project) -> Outcome {
     }
     out::line(format!("created {} project {}", new.kind, destination.display()));
     let folder = destination.file_name().unwrap_or_default().to_string_lossy();
-    out::line(format!("next: cd {folder} && dmon sdk validate && dmon sdk preview"));
+    let then = if new.kind == "theme" { "validate && dmon sdk preview" } else { "test && dmon sdk build" };
+    out::line(format!("next: cd {folder} && dmon sdk {then}"));
     Ok(0)
 }
 
@@ -361,8 +370,33 @@ fn project(dir: Option<&str>) -> Result<(PathBuf, Value), Failure> {
 
 // ---- building
 
+/// Compile a Cargo project and put its program where the manifest's `entry` says.
+/// This runs the project's code, so it is never part of `install` or `validate`.
+fn compile(root: &Path, m: &Value) -> Result<(), Failure> {
+    let entry = text(m, "entry");
+    if !root.join("Cargo.toml").is_file() || entry.is_empty() {
+        return Ok(());
+    }
+    let Some(name) = Path::new(entry).file_name().filter(|_| inside(root, entry)) else {
+        return fail("entry must be a relative path inside the project");
+    };
+    let target = root.join("target");
+    let status = Command::new("cargo").args(["build", "--release"]).current_dir(root).env("CARGO_TARGET_DIR", &target)
+        .status().or_else(|e| fail(format!("cargo: {e} (install Rust to build this project)")))?;
+    if !status.success() {
+        return fail("cargo build failed");
+    }
+    let built = target.join("release").join(name);
+    let placed = root.join(entry);
+    fs::create_dir_all(placed.parent().unwrap_or(root)).map_err(about(&placed))?;
+    let _ = fs::remove_file(&placed); // it may be running
+    fs::copy(&built, &placed).map_err(about(&built))?;
+    Ok(())
+}
+
 fn build(dir: Option<&str>) -> Outcome {
     let (root, m) = project(dir)?;
+    compile(&root, &m)?;
     if !report(&validate(&root, &m), true) {
         return Ok(3);
     }
@@ -479,13 +513,9 @@ impl Drop for Core {
     }
 }
 
-/// Python extensions import dmon_ipc; point them at it and at the private Core.
+/// Point an extension at the private Core.
 fn extension_environment(command: &mut Command, socket: &Path, m: &Value) {
-    let mut paths: Vec<PathBuf> = conf::repo().map(|r| r.join("linux/core")).into_iter().collect();
-    paths.extend([PathBuf::from("/usr/share/dmon/lib"), util::data_home().join("dmon/lib")]);
-    paths.extend(std::env::var_os("PYTHONPATH").iter().flat_map(std::env::split_paths));
     command.env("DMON_CORE_SOCKET", socket).env("DMON_EXTENSION_ID", text(m, "id"));
-    command.env("PYTHONPATH", std::env::join_paths(paths).unwrap_or_default());
 }
 
 fn private_folder() -> Result<tempfile::TempDir, Failure> {
@@ -494,12 +524,13 @@ fn private_folder() -> Result<tempfile::TempDir, Failure> {
 
 fn test(dir: Option<&str>) -> Outcome {
     let (root, m) = project(dir)?;
+    compile(&root, &m)?;
     out::line("validate:");
     if !report(&validate(&root, &m), false) {
         return Ok(3);
     }
-    if !root.join("tests").is_dir() {
-        out::line("no tests/ directory; validation only");
+    if !root.join("Cargo.toml").is_file() {
+        out::line("no Cargo.toml; validation only");
         return Ok(0);
     }
     let folder = private_folder()?;
@@ -508,10 +539,10 @@ fn test(dir: Option<&str>) -> Outcome {
     if _core.is_none() {
         out::line("  ! dmon-core not found; IPC tests will be skipped by the template");
     }
-    let mut command = Command::new("python3");
-    command.args(["-m", "unittest", "discover", "-s", "tests", "-v"]).current_dir(&root);
+    let mut command = Command::new("cargo");
+    command.args(["test", "--release"]).current_dir(&root).env("CARGO_TARGET_DIR", root.join("target"));
     extension_environment(&mut command, &socket, &m);
-    let status = command.status().or_else(|e| fail(format!("python3: {e}")))?;
+    let status = command.status().or_else(|e| fail(format!("cargo: {e}")))?;
     Ok(if status.success() { 0 } else { 1 })
 }
 
@@ -604,6 +635,7 @@ fn preview(dir: Option<&str>, seconds: f64) -> Outcome {
         return Ok(2);
     }
     let limit = Duration::try_from_secs_f64(seconds).or_else(|_| fail("--seconds must be a positive number"))?;
+    compile(&root, &m)?;
     let entry = text(&m, "entry");
     if !inside(&root, entry) || !root.join(entry).is_file() {
         return fail(format!("entry file {entry} is not a file inside the project"));
@@ -612,13 +644,7 @@ fn preview(dir: Option<&str>, seconds: f64) -> Outcome {
     let socket = folder.path().join("core.sock");
     let _core = Core::start(&socket);
     let path = root.join(entry);
-    let mut command = if path.extension().is_some_and(|e| e == "py") {
-        let mut command = Command::new("python3");
-        command.arg(&path);
-        command
-    } else {
-        Command::new(&path)
-    };
+    let mut command = Command::new(&path);
     command.current_dir(&root);
     extension_environment(&mut command, &socket, &m);
     out::line(format!("running {entry} for {seconds:?}s against a private Dmon Core…"));
@@ -727,7 +753,7 @@ fn install(source: &str, yes: bool) -> Outcome {
     let folder = private_folder()?;
     let root = folder.path().join("x");
     if from.is_dir() {
-        copy_tree(&from, &root, &["dist", ".git", "__pycache__"])?;
+        copy_tree(&from, &root, &["dist", ".git", "target"])?;
     } else {
         unpack(&from, &root)?;
         verify_checksums(&root)?;
@@ -768,7 +794,7 @@ fn install(source: &str, yes: bool) -> Outcome {
         let desktop = &m["desktop"];
         let or = |key: &str, other: &str| one_line(desktop.get(key).and_then(Value::as_str).unwrap_or(other));
         let entry = format!(
-            "[Desktop Entry]\nType=Application\nName={}\nExec=/usr/bin/python3 {}\nIcon={}\nCategories={}\nX-Dmon-Extension={id}\n",
+            "[Desktop Entry]\nType=Application\nName={}\nExec={}\nIcon={}\nCategories={}\nX-Dmon-Extension={id}\n",
             or("name", id), destination.join(text(&m, "entry")).display(), or("icon", "dmon"), or("categories", "Utility;"));
         let target = desktop_entry(id);
         fs::create_dir_all(target.parent().unwrap_or(&destination)).map_err(about(&target))?;
@@ -824,7 +850,7 @@ fn panel_snippet(id: &str) -> Outcome {
     let Some((folder, m)) = found.filter(|(_, m)| text(m, "type") == "widget") else {
         return fail(format!("{id} is not an installed widget"));
     };
-    let mut module = json!({"exec": format!("python3 {}", folder.join(text(&m, "entry")).display()), "return-type": "json"});
+    let mut module = json!({"exec": folder.join(text(&m, "entry")).display().to_string(), "return-type": "json"});
     let interval = &m["panel"]["interval"];
     if interval != "continuous" {
         module["interval"] = interval.clone();
@@ -952,13 +978,13 @@ mod tests {
     #[test]
     fn manifests_are_checked() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("w.py"), "").unwrap();
+        fs::write(dir.path().join("w.sh"), "").unwrap();
         let good = json!({"manifest_version": 1, "id": "org.example.w", "name": "W", "version": "1.0.0", "type": "widget", "api": ">=1.0",
-                          "license": "MIT", "entry": "w.py", "panel": {"interval": 5}, "permissions": ["notify"]});
+                          "license": "MIT", "entry": "w.sh", "panel": {"interval": 5}, "permissions": ["notify"]});
         assert_eq!(validate(dir.path(), &good), Vec::<String>::new());
         for (key, value, problem) in [("id", json!("W"), "reverse-DNS"), ("version", json!("1"), "semantic"), ("api", json!("2"), "Core API 1"),
                                       ("permissions", json!(["root"]), "permissions must be"), ("extra", json!(1), "unknown field 'extra'"),
-                                      ("entry", json!("../w.py"), "inside the project"), ("entry", json!("/bin/sh"), "inside the project"),
+                                      ("entry", json!("../w.sh"), "inside the project"), ("entry", json!("/bin/sh"), "inside the project"),
                                       ("entry", json!("no.py"), "does not exist"), ("panel", json!({"interval": 0}), "interval")] {
             let mut bad = good.clone();
             bad[key] = value;

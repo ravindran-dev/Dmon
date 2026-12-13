@@ -33,6 +33,7 @@ mod osd;
 mod overlay;
 mod picker;
 mod power;
+mod profilepanel;
 mod search;
 mod sharepicker;
 mod shottoast;
@@ -53,8 +54,8 @@ mod wifi;
 mod wallpaper;
 
 /// Names as used in `<name>_popup` / `<name>-popup.pid`.
-pub const PORTED: [&str; 15] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
-    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage"];
+pub const PORTED: [&str; 16] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
+    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile"];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

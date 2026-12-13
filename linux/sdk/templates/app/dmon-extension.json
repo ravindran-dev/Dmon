@@ -8,7 +8,7 @@
   "description": "A small app themed by Dmon.",
   "author": "{{author}}",
   "license": "MIT",
-  "entry": "app.py",
+  "entry": "bin/{{slug}}",
   "permissions": ["theme.read"],
   "desktop": {"name": "{{name}}", "icon": "dmon", "categories": "Utility;"}
 }

@@ -8,6 +8,6 @@
   "description": "A background Dmon extension.",
   "author": "{{author}}",
   "license": "MIT",
-  "entry": "service.py",
+  "entry": "bin/{{slug}}",
   "permissions": ["events", "notify"]
 }

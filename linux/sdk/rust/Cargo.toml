@@ -1,0 +1,10 @@
+[package]
+name = "dmon-sdk"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Theme tokens and Dmon Core IPC for Dmon extensions"
+
+[dependencies]
+serde_json = "1"

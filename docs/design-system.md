@@ -20,7 +20,7 @@ Every colour on every Dmon surface comes from one theme file in
 | `overlay` / `shadow` | white (dark themes) or black (Frost) for hairlines; shadows | |
 
 GTK surfaces use the names directly (`@accent`, `alpha(@overlay, 0.06)`);
-Python components call `dmon_theme.rgb("accent")`.
+SDK extensions call `dmon_sdk::theme::rgb("accent")`.
 
 **Accent rule:** the accent marks *state*: focused window, active workspace,
 checked switches, sliders, the selected launcher row, progress. Never

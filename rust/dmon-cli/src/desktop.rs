@@ -108,10 +108,9 @@ pub fn doctor(as_json: bool) -> i32 {
     if problems.is_empty() {
         add("config valid", true, "", "error");
     }
-    for name in ["sway", "waybar", "mako", "wofi", "swayidle", "grim", "slurp", "wl-copy", "jq", "curl", "python3"] {
+    for name in ["sway", "waybar", "mako", "wofi", "swayidle", "grim", "slurp", "wl-copy", "jq", "curl"] {
         let package = match name {
             "wl-copy" => "wl-clipboard",
-            "python3" => "python",
             other => other,
         };
         add(&format!("command: {name}"), have(name), &format!("sudo pacman -S --needed {package}"), "error");

@@ -16,7 +16,7 @@ part is packaged. Date: 2026-12-11.
 | Design tokens / themes | `branding/themes/*.json` (8), `branding/templates/*` | Copied to `~/.local/share/dmon` |
 | Dmon CLI | `rust/dmon-cli` (theme, status, doctor, reload, backup, restore, boot, wallpaper, ...) | `~/.local/bin/dmon` |
 | Gaming Hub | `core/gaming-engine` | `~/.local/share/dmon/lib/dmon-gaming-engine` |
-| Theme library for extensions | `core/lib/dmon_theme.py` | `~/.local/share/dmon/lib` |
+| Theme library for extensions | `linux/sdk/rust` (`dmon-sdk` crate) | `/usr/share/dmon/sdk/rust` |
 | Dmon Genesis (GRUB) | `boot/grub/genesis/` (builder, validator, built `theme/` and `theme-spotlight/`) | Manual `sudo install.sh` |
 | Dmon Awakening (Plymouth) | `boot/plymouth/` (built `dmon/`) | `dmon boot install` (sudo) |
 | Dmon Gate (SDDM) | `session/sddm/dmon-gate`, `session/sddm/dmon-lofi` | Manual `sudo install.sh` |

@@ -1,3 +1,3 @@
 # {{name}}
 
-A background extension. `dmon sdk test` runs tests against a private Dmon Core.
+A background extension in Rust. `dmon sdk test` runs its tests against a private Dmon Core.

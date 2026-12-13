@@ -5,7 +5,7 @@ branding/      themes/*.json (tokens), templates/ (per-component)
 assets/brand/  generated logo system        rust/dmon-build/run.sh brand
 boot/          Dmon Awakening Plymouth theme + distro-aware installer
 cli/           shell completions for the dmon command
-core/          Dmon Gaming Hub (core/gaming-engine); lib/dmon_theme.py (tokens for Python extensions)
+core/          Dmon Gaming Hub (core/gaming-engine); linux/sdk/rust (the dmon-sdk crate for extensions)
 sway/          Dmon Shell: sway config, swayfx.conf, helper scripts
 rust/          dmon-cli (the dmon command, Google account, cursor theme, Firefox helper)
                dmon-daemon (background services, bar modules, AI usage monitor)

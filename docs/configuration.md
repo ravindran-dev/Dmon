@@ -4,7 +4,7 @@
 |---|---|
 | `~/.config/dmon/config.toml` | Dmon settings (below) |
 | `~/.config/dmon/theme/colors.css`, `tokens.json` | generated: active theme for GTK and Python |
-| `~/.local/share/dmon/` | installed data: themes, templates, brand assets, boot theme, `lib/dmon_theme.py` |
+| `~/.local/share/dmon/` | installed data: themes, templates, brand assets, boot theme |
 | `~/.local/state/dmon/backups/` | `dmon backup` archives |
 | `~/.config/dmon-backup-<ts>/` | what `install-dmon.sh` replaced |
 

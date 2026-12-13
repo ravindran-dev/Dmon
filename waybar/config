@@ -63,7 +63,7 @@
 
   "group/system": {
     "orientation": "horizontal",
-    "modules": ["cpu", "memory", "custom/gpu", "power-profiles-daemon", "battery"]
+    "modules": ["cpu", "memory", "custom/gpu", "custom/profile", "battery"]
   },
 
   "group/center": {
@@ -173,16 +173,14 @@
     "tooltip": true
   },
 
-  "power-profiles-daemon": {
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon}</span>",
-    "tooltip-format": "Power profile: {profile}\npower-saver = 60 Hz · no blur · max battery\nClick to cycle",
+  "custom/profile": {
+    "exec": "\"$HOME/.config/sway/dmon-run.sh\" power-status",
+    "return-type": "json",
+    "restart-interval": 5,
+    "exec-on-event": false,
+    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{}</span>",
     "tooltip": true,
-    "format-icons": {
-      "default": "󰾅",
-      "performance": "󰓅",
-      "balanced": "󰾅",
-      "power-saver": "󰌪"
-    }
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh profile"
   },
 
   "battery": {
@@ -190,14 +188,15 @@
     "adapter": "ADP1",
     "interval": 30,
     "states": {
+      "critical": 15,
       "warning": 30,
-      "critical": 15
+      "l45": 45,
+      "l60": 60,
+      "l75": 75,
+      "l90": 90,
+      "l100": 100
     },
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon} </span>{capacity}%",
-    "format-charging": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󱐋 {icon} </span>{capacity}%",
-    "format-plugged": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰚥 </span>{capacity}%",
-    "format-full": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰁹 </span>{capacity}%",
-    "format-icons": ["󰂎", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"],
+    "format": "{capacity}%",
     "tooltip-format": "{timeTo} · {capacity}%"
   },
 

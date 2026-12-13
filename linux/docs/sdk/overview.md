@@ -3,8 +3,8 @@
     dmon sdk init                      # check the toolchain
     dmon sdk new widget my-widget      # widget | theme | service | app
     cd my-widget
+    dmon sdk test                      # compiles, checks, runs against a private Dmon Core
     dmon sdk validate                  # manifest, schema, contrast
-    dmon sdk test                      # runs against a private Dmon Core
     dmon sdk preview
     dmon sdk build                     # dist/<id>-<version>.dmonext + .sha256
     dmon sdk package                   # PKGBUILD for distribution
@@ -13,6 +13,11 @@
 
 Examples: `linux/sdk/examples/` (system-pulse widget, neon-night theme,
 theme-announcer service, hello-dmon app).
+
+Widgets, services and apps are Cargo projects using the `dmon-sdk` crate
+(`/usr/share/dmon/sdk/rust`). `test`, `preview` and `build` compile them and put
+the program at the manifest's `entry`; `install` never compiles. A script with a
+`#!` line and the executable bit works as an entry too.
 
 ## Manifest
 
@@ -42,7 +47,7 @@ Unix socket `$XDG_RUNTIME_DIR/dmon/core.sock`, newline-delimited JSON
     {"id":1,"result":{"id":"cyberpunk",...}}
 
 From the shell: `dmon ipc call system.status`, `dmon ipc watch theme`. From
-Python: `from dmon_ipc import Client`.
+Rust: `dmon_sdk::ipc::Client`.
 
 ## Trust model
 

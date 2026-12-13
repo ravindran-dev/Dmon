@@ -8,7 +8,7 @@
   "description": "A Dmon Panel widget.",
   "author": "{{author}}",
   "license": "MIT",
-  "entry": "widget.py",
+  "entry": "bin/{{slug}}",
   "permissions": ["theme.read", "system.read"],
   "panel": {"interval": 10}
 }

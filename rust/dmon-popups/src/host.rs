@@ -1,5 +1,5 @@
 //! Popup lifecycle: warm FIFO triggers, PID files and "one popup at a time".
-use crate::{aiusage, bluetooth, calendar, clipboard, gpupanel, hotspotpanel, hub, launcher, media, motion, netspeed, notifications, picker, power, util, volume, wifi};
+use crate::{aiusage, bluetooth, calendar, clipboard, gpupanel, hotspotpanel, hub, launcher, media, motion, netspeed, notifications, picker, power, profilepanel, util, volume, wifi};
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -187,6 +187,7 @@ fn show(name: &'static str, args: Vec<String>) {
     let popup = match name {
         "ai-usage" => aiusage::build(handle),
         "power" => power::build(handle),
+        "profile" => profilepanel::build(handle),
         "volume" => volume::build(handle),
         "calendar" => calendar::build(handle),
         "clipboard" => clipboard::build(handle),

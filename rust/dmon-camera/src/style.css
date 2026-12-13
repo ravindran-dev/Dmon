@@ -1,0 +1,113 @@
+* { font-family: @family@; font-size: @size@pt; text-shadow: none; -gtk-icon-shadow: none; outline-width: 0; }
+window, dialog, .root { background-color: @bg0@; color: @text@; }
+dialog, .dialog { background-color: @panel@; color: @text@; }
+label { color: inherit; }
+.studio, .dock, .filmstrip { background-color: @panel@; border: 1px solid @hairline@; border-radius: @cardRadius@px; }
+.standby { background-image: radial-gradient(ellipse at 50% 42%, @wash@ 0%, @panel@ 75%); border: 1px solid @border@; border-radius: @cardRadius@px; }
+.section { background-color: @card@; border: 1px solid @hairline@; border-radius: @cardRadius@px; padding: 12px; }
+.floating { background-color: @glass@; border: 1px solid @hairline@; border-radius: 22px; padding: 5px; }
+.chip-label { background-color: @glass@; border: 1px solid @hairline@; border-radius: 10px; padding: 4px 12px; color: @text@; font-size: @small@pt; }
+.status-pill { background-color: @tint@; border: 1px solid @hairline@; border-radius: 15px; padding: 4px 14px 4px 12px; color: @muted@; }
+.caption { color: @muted@; font-size: @tiny@pt; font-weight: 700; letter-spacing: 1.4px; }
+.muted { color: @muted@; }
+.privacy { font-size: @small@pt; color: @muted@; }
+.brand { font-size: @brand@pt; font-weight: 700; }
+.title { font-size: @title@pt; font-weight: 700; }
+.section-title { font-size: @sectionSize@pt; font-weight: 700; }
+.page-title { font-size: @pageTitle@pt; font-weight: 700; }
+.standby-title { font-size: @standbyTitle@pt; font-weight: 700; }
+.notice { background-color: @surface@; color: @text@; border: 1px solid @border@; border-radius: @controlRadius@px; padding: 8px 16px; }
+.notice.error { color: @error@; border-color: @error@; }
+.banner { background-color: @surface@; border-radius: @radius@px; padding: 7px 12px; }
+
+button { background-image: none; background-color: @surface@; color: @text@; border: 1px solid transparent; border-radius: @controlRadius@px; padding: 5px 11px; box-shadow: none; min-height: 18px; min-width: 16px; }
+button:hover { background-color: @hover@; }
+button:focus { border-color: @accent@; }
+button:disabled, button:disabled label { color: @faint@; }
+button:checked { background-color: @active@; color: @text@; }
+button.quiet { background-color: transparent; padding: 5px 9px; }
+button.quiet:hover { background-color: @hover@; }
+button.quiet:checked { background-color: @tint@; }
+button.rail { background-color: transparent; border-radius: 14px; min-height: 28px; padding: 7px 0; color: @muted@; }
+button.rail.expanded { padding: 7px 14px; }
+button.rail:hover { background-color: @hover@; color: @text@; }
+button.rail:checked { background-color: @accent@; color: @onAccent@; font-weight: 700; }
+button.rail:focus { border-color: @accentHover@; }
+button.chip { background-color: @card@; border-color: @hairline@; border-radius: 16px; padding: 5px 14px; }
+button.chip:checked { background-color: @tint@; border-color: @accent@; }
+button.close { background-color: @card@; border-color: @hairline@; border-radius: 17px; padding: 0; min-width: 32px; min-height: 32px; }
+button.tile { background-color: @raised@; border-color: @hairline@; border-radius: 12px; padding: 7px 10px; }
+button.tile:checked { background-color: @accent@; color: @onAccent@; font-weight: 700; }
+button.danger { border-color: @error@; color: @error@; background-color: transparent; padding: 6px 16px; border-radius: 16px; }
+button.danger:hover { background-color: @hover@; }
+button.float { background-color: transparent; min-height: 20px; padding: 6px 9px; border-radius: 16px; }
+button.float label { font-size: @small@pt; }
+button.float:hover { background-color: @hover@; }
+button.float:checked { background-color: @tint@; border-color: @accent@; }
+button.segment { background-color: transparent; color: @muted@; padding: 1px 12px; border-radius: 10px; }
+button.segment label { font-size: @small@pt; }
+button.segment:hover { color: @text@; }
+button.segment:checked { background-color: @tint@; color: @text@; }
+button.round { background-color: @surface@; border-radius: 23px; padding: 0; min-width: 44px; min-height: 44px; }
+button.thumbnail { padding: 1px; background-color: @surface@; border-color: @border@; border-radius: 14px; }
+button.shutter, button.shutter:hover { background-color: transparent; border: none; padding: 0; }
+button.primary { background-color: @accent@; color: @onAccent@; font-weight: 700; padding: 8px 18px; border-radius: 14px; }
+button.primary:hover { background-color: @accentHover@; }
+button.primary:focus { border-color: @text@; }
+button.filter { padding: 3px 1px; background-color: transparent; border: 2px solid transparent; }
+button.filter label { font-size: @small@pt; }
+button.filter:checked { border-color: @accent@; background-color: @tint@; }
+button.disclosure { background-color: transparent; padding: 3px 0; color: @muted@; }
+button.disclosure:hover, button.disclosure:checked { color: @text@; background-color: transparent; }
+
+entry, spinbutton, textview, textview text, .list { background-image: none; background-color: @surface@; color: @text@; caret-color: @text@; }
+entry, spinbutton, .well { border: 1px solid @border@; border-radius: @controlRadius@px; box-shadow: none; min-height: 20px; }
+entry { padding: 3px 8px; }
+spinbutton { padding: 0; }
+spinbutton entry { border: none; padding: 3px 7px; min-height: 18px; background-color: transparent; }
+spinbutton button { padding: 0 4px; min-width: 14px; background-color: transparent; border: none; }
+entry:focus, spinbutton:focus-within { border-color: @accent@; }
+entry selection, textview text selection { background-color: @accent@; color: @onAccent@; }
+.well { background-color: @surface@; padding: 4px; }
+.well list, .well textview, .well textview text { background-color: transparent; }
+.well row { border-radius: 8px; padding: 4px 6px; }
+.well row:selected { background-color: @tint@; color: @text@; }
+combobox button.combo { background-color: @surface@; border: 1px solid @border@; border-radius: @controlRadius@px; padding: 3px 8px; min-height: 20px; }
+combobox button.combo:focus { border-color: @accent@; }
+combobox arrow { min-width: 12px; min-height: 12px; color: @muted@; }
+combobox window menu, combobox menu { padding: 4px; }
+
+menu { background-color: @panel@; border: 1px solid @border@; border-radius: @controlRadius@px; padding: 4px; color: @text@; }
+menuitem { padding: 6px 12px; border-radius: 8px; min-height: 18px; }
+menuitem:hover { background-color: @accent@; color: @onAccent@; }
+menuitem:disabled, menuitem:disabled label { color: @faint@; background-color: transparent; }
+menuitem check { min-width: 12px; min-height: 12px; border: none; background: none; color: inherit; -gtk-icon-source: none; margin-right: 6px; }
+menuitem check:checked { -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
+menuitem .accel { color: @muted@; }
+menuitem:hover .accel { color: @onAccent@; }
+menu separator { background-color: @hairline@; min-height: 1px; margin: 4px 8px; }
+tooltip, tooltip.background { background-color: @surface@; color: @text@; border: 1px solid @border@; }
+
+scale { padding: 4px 6px; }
+scale trough { background-color: @border@; min-height: 3px; border: none; }
+scale highlight { background-color: @accent@; border: none; }
+scale slider { background-image: none; background-color: @text@; min-width: 12px; min-height: 12px; margin: -5px; border: none; border-radius: 6px; box-shadow: none; }
+scrollbar { background-color: transparent; border: none; }
+scrollbar slider { background-color: @border@; border-radius: 3px; min-width: 6px; min-height: 24px; border: 1px solid transparent; }
+scrollbar slider:hover { background-color: @faint@; }
+scrolledwindow, viewport, list, flowbox { background-color: transparent; border: none; }
+progressbar trough { background-color: @border@; border: none; border-radius: 3px; min-height: 6px; }
+progressbar progress { background-color: @accent@; background-image: none; border: none; border-radius: 3px; min-height: 6px; }
+notebook, notebook stack { background-color: transparent; border: none; }
+notebook header { background-color: transparent; border: none; padding: 0; box-shadow: none; background-image: none; }
+notebook header tabs { margin: 0; }
+notebook tab { background-color: transparent; color: @muted@; border: none; border-bottom: 2px solid transparent; margin: 0; padding: 3px 6px; min-height: 20px; box-shadow: none; }
+notebook tab:checked { color: @text@; border-color: @accent@; }
+switch { background-image: none; background-color: @elevated@; border: 1px solid @border@; border-radius: 11px; min-width: 40px; }
+switch:checked { background-color: @accent@; border-color: @accent@; }
+switch slider { background-image: none; background-color: @muted@; border: none; box-shadow: none; border-radius: 8px; min-width: 16px; min-height: 16px; margin: 2px; }
+switch:checked slider { background-color: @onAccent@; }
+switch image { color: transparent; }
+.settings-group { background-color: @panel@; border: 1px solid @line@; border-radius: @radius@px; padding: 13px 18px; }
+flowboxchild { padding: 0; border: none; background-color: transparent; }
+window.popup, decoration { background-color: transparent; box-shadow: none; }

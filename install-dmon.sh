@@ -29,7 +29,7 @@ head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock quickshell awww kitty btop
            thunar tumbler gvfs hostapd iw nftables rust pkgconf
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
-           python-gobject gtk3 sqlite gtk-layer-shell libsecret curl libnm networkmanager dnsmasq
+           gtk3 sqlite gtk-layer-shell libsecret curl libnm networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
 OPT_PKGS=(fastfetch plymouth gamemode mangohud)
@@ -171,8 +171,9 @@ put "$REPO/waybar/popup.css"                 "$W/popup.css"
 put "$REPO/waybar/network-popup.css"         "$W/network-popup.css"
 put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
+for i in "$REPO"/waybar/icons/*.svg; do put "$i" "$W/icons/$(basename "$i")"; done
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup)
+POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup profile-popup)
 for d in "${POPUPS[@]}"; do
   put "$REPO/waybar/$d/styles.css" "$W/$d/styles.css"
 done
@@ -282,11 +283,10 @@ cp -r "$REPO/assets/brand" "$DATA/assets/"
 cp -r "$REPO/cli/completions" "$DATA/cli/"
 cp "$REPO/boot/install-boot-splash.sh" "$DATA/boot/"
 cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
-put "$REPO/core/lib/dmon_theme.py" "$DATA/lib/dmon_theme.py"
 put "$BUILD/gaming-build/release/dmon-gaming-engine" "$DATA/lib/dmon-gaming-engine" 755
 # the Python hub this replaces
 rm -f "$DATA"/lib/dmon_gaming*.py
-rm -rf "$DATA/lib/__pycache__"
+rm -rf "$DATA/lib/__pycache__" "$DATA"/lib/dmon_{theme,ipc}.py
 put "$REPO/assets/gaming/dashboard.css" "$DATA/assets/gaming/dashboard.css"
 put "$REPO/assets/gaming/expedition.jpg" "$DATA/assets/gaming/expedition.jpg"
 put "$REPO/assets/gaming/gamepad-master.png" "$DATA/assets/gaming/gamepad-master.png"
@@ -363,7 +363,7 @@ head_ "Dmon theme"
 # lines here start the new programs. Only this user's Dmon processes match.
 old_sway='autotiling|device-monitor|exam-focus-log|file-progress|keybindings-list|launch-toast|open-watch|power-mode|power-osd|screenshot-toast|sni-watcher|volume-osd-gtk|wifi-smart-switch|workspace-renumber'
 old_bar='gpu-status|hub-button|media_island|media-visualizer|openwhispr-ctl|window-title|animations|bar_anchor|popup_motion|popup_warm|[a-z]*_popup'
-for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr)|/bin/dmon account watch)" || true); do
+for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|power-status|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr)|/bin/dmon account watch)" || true); do
   case "$(cat "/proc/$p/comm" 2>/dev/null)" in python3|dmon*) kill "$p" 2>/dev/null || true ;; esac
 done
 # The Python programs they replace; scripts of your own stay.

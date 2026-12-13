@@ -51,6 +51,7 @@ fn main() {
         "hotspot-status" => hotspot::main(rest),
         "wallpaper" => wallpaper::main(rest),
         "power-mode" => powermode::main(rest),
+        "power-status" => powermode::status(),
         "keybindings" => keybindings::main(rest),
         "config" => config::main(rest),
         "ai-usage" => aiusage::main(rest),

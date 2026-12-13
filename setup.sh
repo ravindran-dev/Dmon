@@ -63,8 +63,8 @@ PKGS=(
   power-profiles-daemon upower
   # bar, notifications, launchers, terminals
   waybar mako wofi rofi kitty foot xdg-terminal-exec btop
-  # popups / helper scripts (Python GTK3 + layer-shell)
-  python python-gobject gtk3 gtk-layer-shell libnm libnotify jq
+  # popups (GTK3 + layer-shell)
+  gtk3 gtk-layer-shell libnm libnotify jq
   # network, hotspot, bluetooth
   networkmanager dnsmasq hostapd iw nftables bluez bluez-utils
   # audio (PipeWire) and media

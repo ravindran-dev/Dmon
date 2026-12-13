@@ -1,0 +1,11 @@
+[package]
+name = "system-pulse"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+dmon-sdk = { path = "../../rust" }
+
+# stand alone, wherever this folder is
+[workspace]

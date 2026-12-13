@@ -189,16 +189,18 @@ fn probe_battery() -> String {
     if capacity.is_empty() {
         capacity = "80".into();
     }
-    match read_trim(battery.join("status")).as_str() {
-        "Charging" => format!("\u{F140B} \u{F0079} {capacity}%"),
-        "Not charging" => format!("\u{F06A5} {capacity}%"),
-        _ => format!("\u{F0079} {capacity}%"),
-    }
+    format!("{capacity}%")
 }
 
 /// Width of a bar module; hidden (empty) modules take no space.
 fn module_width(text: &str, inset: f64) -> f64 {
     if text.is_empty() { 0.0 } else { text_width(text) + inset }
+}
+
+/// The battery module: its number plus the icon the stylesheet draws beside it.
+fn battery_width(inset: f64) -> f64 {
+    let text = probe_battery();
+    module_width(&text, if text.is_empty() { 0.0 } else { inset + 13.0 })
 }
 
 fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> {
@@ -210,9 +212,13 @@ fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> 
         return Some(rx - power / 2.0);
     }
     rx -= power + group_edge + group_gap;
+    if key == "profile" {
+        // left of the battery, at the end of the system group
+        return Some(rx - group_edge - battery_width(inset) - (16.0 + inset) / 2.0);
+    }
     if key == "gpu" {
         let sx = rx - group_edge;
-        let battery = module_width(&probe_battery(), inset);
+        let battery = battery_width(inset);
         let gpu = module_width(&probe_gpu(), inset);
         return Some(sx - battery - (16.0 + inset) - gpu / 2.0);
     }
@@ -221,7 +227,7 @@ fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> 
         + module_width(&probe_gpu(), inset)
         + 16.0
         + inset
-        + module_width(&probe_battery(), inset)
+        + battery_width(inset)
         + 2.0 * group_edge;
     rx -= system + group_gap + group_edge;
     let probes: [(&str, fn() -> String); 4] = [

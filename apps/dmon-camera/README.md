@@ -2,19 +2,16 @@
 
 Native camera, video recorder and document scanner for Dmon on Arch Linux and SwayFX. The app starts with the camera off unless you enable automatic startup in Settings.
 
-The executable entry point and responsive presentation policy are implemented in Rust. Qt Widgets renders the interface through the C++ adapter. The existing Qt Multimedia capture, processing, and playback pipeline is shared by both layers.
+The app is written in Rust (`rust/dmon-camera`) with GTK 3. FFmpeg does capture, recording and playback; this folder holds the desktop entry and icons.
 
 ## Build and run
 
-The local build requires Cargo and Rust 2024 edition support, CMake, a C++20 compiler, Qt 6.9 or later with Multimedia, and ZXing-C++ 3. On Arch, use the Qt Multimedia FFmpeg plugin and Qt Wayland. The Arch split package declares its runtime and optional dependencies.
-
-From the repository root:
+Needs Rust 2024 edition support, GTK 3 and FFmpeg; `pactl`/`parec` (libpulse) provide microphones. From the repository root:
 
 ```sh
-cmake -S apps/dmon-camera -B /tmp/dmon-camera-build -G Ninja
-cmake --build /tmp/dmon-camera-build
-ctest --test-dir /tmp/dmon-camera-build --output-on-failure
-PATH="$PWD/rust/dmon-popups/target/release:$PATH" /tmp/dmon-camera-build/dmon-camera
+cargo build --release --manifest-path rust/dmon-camera/Cargo.toml
+cargo test --release --manifest-path rust/dmon-camera/Cargo.toml
+rust/dmon-camera/target/release/dmon-camera
 ```
 
 The Dmon release pipeline includes `dmon-camera` in the split package. Once a signed build is published to your configured Dmon package repository, install it with `sudo pacman -S dmon-camera`. Dmon Hub and launchers discover the installed desktop entry through their usual application lists.
@@ -25,11 +22,11 @@ Pick a mode from the icon rail and click **Enable Camera**. The viewfinder fills
 
 Right-click for more: the viewfinder (capture, timer, ratio, resolution, rotation, view toggles, fullscreen), the shutter (timer and burst), the latest capture and gallery items (open, edit, favourite, rename, copy, show in folder, email, Trash), scanned pages (reorder, export, text recognition, remove), scan history (copy, open, remove, clear) and the sidebar (labels). In the gallery, Enter opens, F2 renames, Delete moves to Trash and the preview steps with the arrow keys. Escape leaves Gallery or Settings.
 
-- **Photo** uses the camera still-capture interface when available and a live frame otherwise. It supports timers, bursts, native or cropped aspect ratios and JPEG, PNG, or WebP when an encoder plugin is present. Photo effects and software zoom are separate from device controls.
-- **Video** uses one Qt capture session for video and microphone audio. Available encoding combinations depend on the local Qt Multimedia backend. You can disable hardware encoding in Settings if your driver cannot initialize an encoder. If recording fails after data has been written, a hidden partial file is kept beside the intended recording.
+- **Photo** saves the live frame. It supports timers, bursts, native or cropped aspect ratios and JPEG, PNG or WebP. Photo effects and software zoom are separate from device controls.
+- **Video** records the preview and microphone through one FFmpeg process. Available encodings depend on the local FFmpeg build. You can disable hardware encoding in Settings if your driver cannot initialize an encoder. If recording fails after data has been written, a hidden partial file is kept beside the intended recording.
 - **Portrait** can blur or replace the background and add foreground light. Its local segmentation is designed for a centred subject with a visible distinction from the background. If it cannot identify a suitable foreground, it saves a standard photograph.
 - **Document Scan** supports a live detection guide, manual corner adjustment, perspective correction, colour and grayscale rendering, page reordering and PDF export. Tesseract adds local OCR and optional text orientation detection when the corresponding language data is installed.
-- **QR Scanner** decodes locally with ZXing. Opening a scanned HTTP or HTTPS link requires confirmation of the displayed URL.
+- **QR Scanner** decodes locally with rxing, a Rust port of ZXing. Opening a scanned HTTP or HTTPS link requires confirmation of the displayed URL.
 - **Gallery** indexes the selected capture folders, supports playback, favourites and Trash, and exports edited copies. FFmpeg provides video thumbnails, trimming, conversion, frame extraction and audio removal. Photos, videos and scans default to a Dmon Camera subfolder in their respective XDG directories.
 
 ## Dmon integration
@@ -40,11 +37,10 @@ Operations report to the existing Dmon Pulse `launch-toast --progress-stdin` int
 
 ## Hardware verification
 
-The default test suite uses generated inputs and temporary files. Physical tests are opt-in and briefly activate the selected webcam. Their files are removed after the test.
+The default tests use generated inputs and temporary files. The webcam test is opt-in: it turns the camera on briefly, counts frames for every offered format and saves nothing.
 
 ```sh
-QT_QPA_PLATFORM=offscreen DMON_CAMERA_TEST_HARDWARE=1 \
-  /tmp/dmon-camera-build/dmon-camera-tests hardware
+cargo test --release --manifest-path rust/dmon-camera/Cargo.toml real_webcam -- --ignored --nocapture
 ```
 
-Add `DMON_CAMERA_TEST_AUDIO=1` to capture microphone audio as well. With `ffprobe` installed, the test checks the finalized recording's stream types and timing.
+`DMON_CAMERA_FEED` (an FFmpeg `lavfi` source such as `testsrc2=size=1280x720:rate=30`) replaces the webcam for testing.

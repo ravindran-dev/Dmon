@@ -31,8 +31,8 @@ const CONFIG: &str = "/usr/share/dmon/desktop/config";
 const SWAY_DROP: &str = r"open-?whispr|ai-usage|openwhispr|/nvidia\.conf|dotfiles/hotspot|popup\.sh hotspot";
 const WAYBAR_DROP_MODULES: [&str; 2] = ["group/ai-usage", "custom/hotspot"];
 const WAYBAR_SCRIPTS_SKIP: &str = "openwhispr|hotspot|ai-usage";
-const POPUPS: [&str; 13] = ["wifi", "bluetooth", "volume", "calendar", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
-                            "launcher", "gpu", "clipboard"];
+const POPUPS: [&str; 14] = ["wifi", "bluetooth", "volume", "calendar", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
+                            "launcher", "gpu", "clipboard", "profile"];
 const ALL: [&str; 13] = ["core", "shell", "wallpapers", "grub_theme", "plymouth", "sddm_theme", "branding", "installer", "recovery", "sdk",
                          "docs", "keyring", "mirrorlist"];
 
@@ -126,7 +126,7 @@ impl Stager {
         }
         for file in tools::files(&base)? {
             let below = file.strip_prefix(&base).about(file.display())?;
-            if below.iter().any(|p| p == "__pycache__") || file_name(&file).ends_with(".pyc") || file_name(&file).ends_with(skip) {
+            if below.iter().any(|p| p == "__pycache__" || p == "target") || file_name(&file).ends_with(".pyc") || file_name(&file).ends_with(skip) {
                 continue;
             }
             if file.is_symlink() {
@@ -148,15 +148,12 @@ impl Stager {
         for dir in ["branding/themes", "branding/templates", "branding/profiles", "assets/brand", "assets/gaming", "assets/sounds", "cli/completions"] {
             self.tree(p, dir, &format!("/usr/share/dmon/{dir}"))?;
         }
-        // theme tokens for Python extensions made with `dmon sdk`
-        self.put(p, "core/lib/dmon_theme.py", "/usr/share/dmon/lib/dmon_theme.py", Some(0o644))?;
         // `dmon boot` keeps working for Dmon Desktop on an existing Arch system
         self.put(p, "boot/install-boot-splash.sh", "/usr/share/dmon/boot/install-boot-splash.sh", Some(0o755))?;
         self.tree(p, "boot/plymouth/dmon", "/usr/share/dmon/boot/plymouth/dmon")?;
         self.tree(p, "linux/schemas", "/usr/share/dmon/schemas")?;
         self.link(p, "/usr/bin/dmon", "/usr/lib/dmon/dmon-core")?;
         self.put_all(p, &[
-            ("linux/core/dmon_ipc.py", "/usr/share/dmon/lib/dmon_ipc.py"),
             ("linux/core/dmon-core.service", "/usr/lib/systemd/user/dmon-core.service"),
             ("cli/completions/dmon.bash", "/usr/share/bash-completion/completions/dmon"),
             ("cli/completions/_dmon", "/usr/share/zsh/site-functions/_dmon"),
@@ -178,6 +175,7 @@ impl Stager {
         }
         self.tree(p, "sway/scripts", &format!("{CONFIG}/sway/scripts"))?;
         let bar = format!("{CONFIG}/sway/waybar");
+        self.tree(p, "waybar/icons", &format!("{bar}/icons"))?;
         for name in ["config", "style.css", "popup.css", "network-popup.css", "media-visualizer-cava.conf"] {
             self.put(p, format!("waybar/{name}"), &format!("{bar}/{name}"), None)?;
         }
@@ -284,6 +282,8 @@ impl Stager {
         let p = "dmon-sdk";
         self.tree(p, "linux/sdk/templates", "/usr/share/dmon/sdk/templates")?;
         self.tree(p, "linux/sdk/examples", "/usr/share/dmon/sdk/examples")?;
+        self.tree(p, "linux/sdk/rust/src", "/usr/share/dmon/sdk/rust/src")?;
+        self.put(p, "linux/sdk/rust/Cargo.toml", "/usr/share/dmon/sdk/rust/Cargo.toml", Some(0o644))?;
         self.link(p, "/usr/bin/dmon", "/usr/bin/dmon-sdk")?;
         for doc in tools::entries(&self.repo.join("linux/docs/sdk"))?.iter().filter(|f| file_name(f).ends_with(".md")) {
             self.put(p, doc, &format!("/usr/share/doc/dmon-sdk/{}", file_name(doc)), Some(0o644))?;
