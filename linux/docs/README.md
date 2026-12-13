@@ -10,7 +10,7 @@ independent project and not an official Arch Linux product.
 | Dmon Desktop | The desktop as pacman packages, also for existing Arch systems | `linux/packages/dmon` |
 | Dmon Installer | Guided installer, terminal frontend | `rust/dmon-installer` (`dmon-install`) |
 | Dmon Core | Desktop services and IPC (`dmon-core`, `dmon` CLI) | `rust/dmon-cli`, `linux/core` |
-| Dmon SDK | Extension toolkit (`dmon sdk`) | `linux/sdk`, `docs/sdk/` |
+| Dmon SDK | Extension toolkit (`dmon sdk`) | `rust/dmon-cli`, templates in `linux/sdk`, `docs/sdk/` |
 | Dmon Repository | Signed pacman repository | `linux/build/repo.sh` |
 | Dmon Build | Package, repository, ISO and VM-test tooling | `Makefile`, `linux/build` |
 | Dmon Recovery | Recovery environment and tools | `rust/dmon-installer` (`dmon-recovery`), ISO "Recovery" entry |

@@ -3,7 +3,7 @@ use crate::conf::{data, repo, state_dir};
 use crate::out::{become_program, fail, have, line, run, which};
 use crate::util;
 use regex::Regex;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 const FPS_LIMITS: [u32; 8] = [30, 45, 60, 90, 120, 144, 165, 240];
@@ -133,15 +133,6 @@ pub fn launch(options: &Options, command: &[String], dry: bool) -> i32 {
         fail(format!("{}: command not found", argv[0]), 1);
     }
     become_program(Command::new(&argv[0]).args(&argv[1..]))
-}
-
-/// `dmon sdk ...` is the dmon-sdk program.
-pub fn sdk(args: &[std::ffi::OsString]) -> ! {
-    let here = repo().map(|r| r.join("linux/sdk/dmon-sdk"));
-    let Some(program) = here.into_iter().chain([Path::new("/usr/bin/dmon-sdk").into()]).find(|p| p.is_file()) else {
-        fail("the Dmon SDK is not installed: sudo pacman -S dmon-sdk", 1)
-    };
-    become_program(Command::new(program).args(args))
 }
 
 #[cfg(test)]

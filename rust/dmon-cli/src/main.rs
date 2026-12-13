@@ -21,6 +21,7 @@ mod google;
 mod ipc;
 mod out;
 mod progress;
+mod sdk;
 mod seed;
 mod signin;
 #[allow(dead_code)]
@@ -287,10 +288,11 @@ fn main() {
         Some(browser::HOST) => std::process::exit(browser::host(&args)),
         Some("dmon-core") => std::process::exit(core::main()),
         Some("dmon-seed") => std::process::exit(seed::main()),
+        Some(sdk::PROGRAM) => std::process::exit(sdk::main(&args)),
         _ => {}
     }
     if args.first().is_some_and(|a| a == "sdk") {
-        gaming::sdk(&args[1..]); // pass every option through to the SDK unchanged
+        std::process::exit(sdk::main(&args[1..])); // every option goes to the SDK unchanged
     }
     let Some(command) = Cli::parse().command else {
         let _ = Cli::command().print_help();
@@ -349,7 +351,7 @@ fn dispatch(command: Cmd) -> i32 {
         Cmd::Gaming { action: Some(GamingCmd::Run { performance, boost, hud, discrete, fps, dry_run, command }) } => {
             gaming::launch(&gaming::Options { performance, boost, hud, discrete, fps }, &command, dry_run)
         }
-        Cmd::Sdk { args } => gaming::sdk(&args.into_iter().map(Into::into).collect::<Vec<_>>()),
+        Cmd::Sdk { args } => sdk::main(&args.into_iter().map(Into::into).collect::<Vec<_>>()),
         Cmd::Ipc { action, method, params } => ipc::command(&action, &method, &params),
         Cmd::PackExtension { folder, out } => browser::pack_command(&folder, &out),
         Cmd::Completion { shell } => desktop::completion(&shell),

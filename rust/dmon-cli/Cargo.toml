@@ -21,12 +21,11 @@ libsecret = "0.4"
 regex = "1"
 roxmltree = "0.20"
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 tar = "0.4"
+tempfile = "3"
 toml = { version = "0.8", features = ["preserve_order"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
-
-[dev-dependencies]
-tempfile = "3"
 
 [profile.release]
 lto = true

@@ -283,10 +283,9 @@ impl Stager {
 
     fn sdk(&self) -> Result {
         let p = "dmon-sdk";
-        self.tree(p, "linux/sdk/dmon_sdk", "/usr/lib/dmon/sdk/dmon_sdk")?;
         self.tree(p, "linux/sdk/templates", "/usr/share/dmon/sdk/templates")?;
         self.tree(p, "linux/sdk/examples", "/usr/share/dmon/sdk/examples")?;
-        self.put(p, "linux/sdk/dmon-sdk", "/usr/bin/dmon-sdk", Some(0o755))?;
+        self.link(p, "/usr/bin/dmon", "/usr/bin/dmon-sdk")?;
         for doc in tools::entries(&self.repo.join("linux/docs/sdk"))?.iter().filter(|f| file_name(f).ends_with(".md")) {
             self.put(p, doc, &format!("/usr/share/doc/dmon-sdk/{}", file_name(doc)), Some(0o644))?;
         }
