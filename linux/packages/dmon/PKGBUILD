@@ -73,7 +73,7 @@ _ship() { cp -a "$srcdir/stage/$1/." "$pkgdir/"; }
 package_dmon-core() {
   pkgdesc="Dmon Core: dmon CLI, design tokens, themes, brand assets and the Dmon Core IPC service"
   depends=('python' 'python-cairo' 'python-gobject' 'librsvg' 'hicolor-icon-theme' 'libnotify' 'sqlite'
-           'cairo' 'gdk-pixbuf2' 'libsecret' 'curl')
+           'cairo' 'gdk-pixbuf2' 'gtk3' 'libsecret' 'curl')
   optdepends=('fastfetch: dmon fetch'
               'plymouth: dmon boot (Dmon Awakening on an existing Arch system)'
               'dmon-sdk: dmon sdk')

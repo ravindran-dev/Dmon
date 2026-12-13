@@ -136,25 +136,25 @@ fn art(root: &Path, appid: &str, names: &[&str]) -> Option<PathBuf> {
     None
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SteamTitle {
-    appid: String,
-    name: String,
-    installed: bool,
-    size: u64,
-    last_played: u64,
-    downloaded: u64,
-    to_download: u64,
-    staged: u64,
-    to_stage: u64,
-    patching: bool,
-    cover: Option<PathBuf>,
-    banner: Option<PathBuf>,
-    location: Option<PathBuf>,
+    pub appid: String,
+    pub name: String,
+    pub installed: bool,
+    pub size: u64,
+    pub last_played: u64,
+    pub downloaded: u64,
+    pub to_download: u64,
+    pub staged: u64,
+    pub to_stage: u64,
+    pub patching: bool,
+    pub cover: Option<PathBuf>,
+    pub banner: Option<PathBuf>,
+    pub location: Option<PathBuf>,
 }
 
 impl SteamTitle {
-    fn downloading(&self) -> bool {
+    pub fn downloading(&self) -> bool {
         (self.downloaded < self.to_download || self.patching)
             && (self.to_download != 0 || self.to_stage != 0)
     }
@@ -266,17 +266,17 @@ pub fn steam_titles(roots: &[PathBuf]) -> Vec<SteamTitle> {
 
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct LocalTitle {
-    key: String,
-    name: String,
-    source: &'static str,
-    location: Option<PathBuf>,
-    uri: String,
-    runner: String,
-    description: String,
-    cover: Option<PathBuf>,
-    version: String,
-    size: u64,
-    executable: Option<PathBuf>,
+    pub key: String,
+    pub name: String,
+    pub source: &'static str,
+    pub location: Option<PathBuf>,
+    pub uri: String,
+    pub runner: String,
+    pub description: String,
+    pub cover: Option<PathBuf>,
+    pub version: String,
+    pub size: u64,
+    pub executable: Option<PathBuf>,
 }
 
 fn directory(value: &Value) -> Option<PathBuf> {

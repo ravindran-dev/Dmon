@@ -1,5 +1,5 @@
 //! dmon gaming: the Gaming Hub window, and launching a game with options.
-use crate::conf::{data, repo, state_dir};
+use crate::conf::{data, repo};
 use crate::out::{become_program, fail, have, line, run, which};
 use crate::util;
 use regex::Regex;
@@ -14,17 +14,17 @@ pub fn shell_quoted(word: &str) -> String {
     if !word.is_empty() && word.chars().all(plain) { word.into() } else { format!("'{}'", word.replace('\'', "'\"'\"'")) }
 }
 
-/// The hub is still the Python window in core/lib; its Rust version is being
-/// built in core/gaming-engine.
+/// The hub is its own program, core/gaming-engine.
 pub fn hub() -> ! {
     if util::env_path("WAYLAND_DISPLAY").or_else(|| util::env_path("DISPLAY")).is_none() {
         fail("Dmon Gaming Hub requires a graphical session.", 1);
     }
-    let lib = repo().map(|r| r.join("core/lib")).unwrap_or_else(|| data().join("lib"));
-    let start = "import sys\nfrom pathlib import Path\nlib, state = sys.argv[1:]\nsys.path.insert(0, lib)\n\
-                 from dmon_gaming_diagnostics import session_log\nwith session_log(Path(state)):\n\
-                 \x20   from dmon_gaming_ui import main\n    raise SystemExit(main())\n";
-    become_program(Command::new("python3").args(["-c", start]).arg(lib).arg(state_dir()))
+    let built = repo().map(|r| r.join("core/gaming-engine/target/release/dmon-gaming-engine"));
+    let installed = [data().join("lib/dmon-gaming-engine"), PathBuf::from("/usr/lib/dmon/dmon-gaming-engine")];
+    let Some(engine) = built.into_iter().chain(installed).find(|path| path.is_file()) else {
+        fail("The Gaming Hub is not installed. Run ./install-dmon.sh or install dmon-core.", 1);
+    };
+    become_program(&mut Command::new(engine))
 }
 
 struct Gpu {

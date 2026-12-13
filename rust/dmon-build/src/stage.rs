@@ -148,9 +148,8 @@ impl Stager {
         for dir in ["branding/themes", "branding/templates", "branding/profiles", "assets/brand", "assets/gaming", "assets/sounds", "cli/completions"] {
             self.tree(p, dir, &format!("/usr/share/dmon/{dir}"))?;
         }
-        for lib in tools::entries(&self.repo.join("core/lib"))?.iter().filter(|f| f.extension().is_some_and(|e| e == "py")) {
-            self.put(p, lib, &format!("/usr/share/dmon/lib/{}", file_name(lib)), Some(0o644))?;
-        }
+        // theme tokens for Python extensions made with `dmon sdk`
+        self.put(p, "core/lib/dmon_theme.py", "/usr/share/dmon/lib/dmon_theme.py", Some(0o644))?;
         // `dmon boot` keeps working for Dmon Desktop on an existing Arch system
         self.put(p, "boot/install-boot-splash.sh", "/usr/share/dmon/boot/install-boot-splash.sh", Some(0o755))?;
         self.tree(p, "boot/plymouth/dmon", "/usr/share/dmon/boot/plymouth/dmon")?;

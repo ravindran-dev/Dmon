@@ -29,7 +29,7 @@ head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock quickshell awww kitty btop
            thunar tumbler gvfs hostapd iw nftables rust pkgconf
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
-           python-gobject gtk-layer-shell libsecret curl libnm networkmanager dnsmasq
+           python-gobject gtk3 sqlite gtk-layer-shell libsecret curl libnm networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
 OPT_PKGS=(fastfetch plymouth gamemode mangohud)
@@ -129,6 +129,10 @@ for crate in dmon-daemon dmon-popups dmon-cli dmon-build; do
     exit 1
   }
 done
+CARGO_TARGET_DIR="$BUILD/gaming-build" cargo build --release --locked --manifest-path "$REPO/core/gaming-engine/Cargo.toml" || {
+  note "the Gaming Hub could not be built (needs gtk3 and sqlite) - nothing was installed"
+  exit 1
+}
 say "built"
 
 head_ "backing up -> $BACKUP"
@@ -279,21 +283,10 @@ cp -r "$REPO/cli/completions" "$DATA/cli/"
 cp "$REPO/boot/install-boot-splash.sh" "$DATA/boot/"
 cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
 put "$REPO/core/lib/dmon_theme.py" "$DATA/lib/dmon_theme.py"
-put "$REPO/core/lib/dmon_gaming.py" "$DATA/lib/dmon_gaming.py"
-put "$REPO/core/lib/dmon_gaming_art.py" "$DATA/lib/dmon_gaming_art.py"
-put "$REPO/core/lib/dmon_gaming_diagnostics.py" "$DATA/lib/dmon_gaming_diagnostics.py"
-put "$REPO/core/lib/dmon_gaming_ui.py" "$DATA/lib/dmon_gaming_ui.py"
-put "$REPO/core/lib/dmon_gaming_library.py" "$DATA/lib/dmon_gaming_library.py"
-put "$REPO/core/lib/dmon_gaming_native.py" "$DATA/lib/dmon_gaming_native.py"
-put "$REPO/core/lib/dmon_gaming_stores.py" "$DATA/lib/dmon_gaming_stores.py"
-if command -v cargo >/dev/null && command -v pkg-config >/dev/null && pkg-config --exists sqlite3; then
-  engine_target="${XDG_CACHE_HOME:-$HOME/.cache}/dmon/gaming-build"
-  if CARGO_TARGET_DIR="$engine_target" cargo build --release --locked --manifest-path "$REPO/core/gaming-engine/Cargo.toml"; then
-    put "$engine_target/release/dmon-gaming-engine" "$DATA/lib/dmon-gaming-engine" 755
-  else
-    note "Rust Gaming Hub engine build failed. The existing Gaming Hub remains available."
-  fi
-fi
+put "$BUILD/gaming-build/release/dmon-gaming-engine" "$DATA/lib/dmon-gaming-engine" 755
+# the Python hub this replaces
+rm -f "$DATA"/lib/dmon_gaming*.py
+rm -rf "$DATA/lib/__pycache__"
 put "$REPO/assets/gaming/dashboard.css" "$DATA/assets/gaming/dashboard.css"
 put "$REPO/assets/gaming/expedition.jpg" "$DATA/assets/gaming/expedition.jpg"
 put "$REPO/assets/gaming/gamepad-master.png" "$DATA/assets/gaming/gamepad-master.png"

@@ -9,13 +9,11 @@ Minimize the hub to keep it running in Waybar’s system tray. The tray icon
 menu has **Open Dmon Gaming Hub** and **Quit Gaming Hub**.
 
 Use `dmon logs gaming` for startup and application errors and
-`dmon logs gaming-crash` for fatal Python tracebacks. The logs are
+`dmon logs gaming-crash` for crash backtraces. The logs are
 stored locally in `$XDG_STATE_HOME/dmon` (usually `~/.local/state/dmon`).
 
-The native engine in `core/gaming-engine` handles installed-game discovery,
-library-state files, CPU and memory readings, fan readings, launch arguments,
-and Epic download status. The GTK interface and launcher integrations still
-use Python. From a checkout, build the engine with
+The hub is a Rust and GTK 3 program in `core/gaming-engine`. From a checkout,
+build it with
 `cargo build --release --locked --manifest-path core/gaming-engine/Cargo.toml`.
 
 ## Library and activity

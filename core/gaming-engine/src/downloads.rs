@@ -12,8 +12,8 @@ const COMPLETED: &[u8] = b"Finished installation process";
 
 #[derive(Default, Serialize)]
 pub struct DownloadStatus {
-    progress: Option<f64>,
-    completed: bool,
+    pub progress: Option<f64>,
+    pub completed: bool,
 }
 
 pub fn download_status(path: &Path) -> DownloadStatus {
@@ -117,6 +117,41 @@ fn epic_process_log(
         }
     }
     None
+}
+
+pub fn interrupt_process(
+    legendary: &Path,
+    directory: &Path,
+    appid: &str,
+    pid: i32,
+) -> std::io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    if pid <= 1 {
+        return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+    }
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    if !epic_process_log(legendary, directory, &process).is_some_and(|(id, _)| id == appid) {
+        return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+    }
+    let result = unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            fd.as_raw_fd(),
+            libc::SIGINT,
+            std::ptr::null::<libc::siginfo_t>(),
+            0,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }
 
 #[cfg(test)]
