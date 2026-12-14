@@ -1,52 +1,16 @@
 //! The screenshot toast, with working Copy and Delete buttons.
 use crate::ui::{boxed, label};
-use crate::{overlay, ui, util};
+use crate::{overlay, ui};
 use gtk::gdk_pixbuf::Pixbuf;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk_layer_shell::{Edge, LayerShell};
-use serde_json::Value;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
 const CSS: &str = include_str!("../assets/screenshot-toast.css");
-/// Top margin with no notifications on screen.
-const TOP: i32 = 8;
-
-/// The height mako gives a notification, estimated from its text.
-fn card_height(item: &Value) -> i32 {
-    let text = |key: &str| {
-        let value = &item[key];
-        value.as_str().or_else(|| value["data"].as_str()).unwrap_or_default().trim().to_string()
-    };
-    let wrapped = |line: &str| line.chars().count().div_ceil(35).max(1) as i32;
-    let (summary, body) = (text("summary"), text("body"));
-    let mut lines = if summary.is_empty() { 0 } else { wrapped(&summary) };
-    lines += body.lines().map(wrapped).sum::<i32>();
-    (32 + lines.min(4) * 18).clamp(64, 140)
-}
-
-/// Where the toast goes so that it sits below the visible notifications.
-fn offset(list: &str) -> i32 {
-    let parsed: Value = serde_json::from_str(list).unwrap_or_default();
-    let data = if parsed.is_object() { &parsed["data"] } else { &parsed };
-    let items = if data[0].is_array() { &data[0] } else { data };
-    let cards = items.as_array().map_or(&[][..], Vec::as_slice);
-    TOP + cards.iter().take(4).map(|c| card_height(c) + 8).sum::<i32>()
-}
-
-fn notifications_offset() -> i32 {
-    offset(&util::run(&["makoctl", "list", "-j"], Duration::from_millis(600)).1)
-}
-
-/// One frame of the glide towards `target`.
-fn ease(from: i32, target: i32) -> i32 {
-    let left = target - from;
-    if left.abs() <= 2 { target } else { from + (f64::from(left) * 0.45).round() as i32 }
-}
-
 struct Toast {
     path: PathBuf,
     timer: RefCell<Option<glib::SourceId>>,
@@ -112,14 +76,28 @@ impl Toast {
     }
 }
 
+/// Read actual layer rectangles, including wrapped text, thumbnails and grouping.
+fn stack_bottom() -> Option<i32> {
+    let (_, json) = crate::util::run(&["swaymsg", "-r", "-t", "get_outputs"], Duration::from_millis(500));
+    let outputs: Vec<serde_json::Value> = serde_json::from_str(&json).ok()?;
+    let output = outputs.iter().find(|o| o["layer_shell_surfaces"].as_array().is_some_and(|layers|
+        layers.iter().any(|s| s["namespace"] == "dmon-capture-toast")))
+        .or_else(|| outputs.iter().find(|o| o["focused"] == true)).or_else(|| outputs.first())?;
+    let height=output["rect"]["height"].as_i64()?;
+    let layers=output["layer_shell_surfaces"].as_array()?;
+    let bottom=layers.iter().filter(|layer| layer["namespace"]=="notifications" ||
+        (layer["namespace"]=="waybar" && layer["extent"]["y"].as_i64().unwrap_or(height)<height/2))
+        .filter_map(|layer| Some(layer["extent"]["y"].as_i64()?+layer["extent"]["height"].as_i64()?)).max().unwrap_or(0);
+    Some((bottom+8) as i32)
+}
+
 fn show(path: &Path) {
     let window = overlay::window("dmon-capture-toast", CSS);
-    window.set_exclusive_zone(0); // below the bar
+    window.set_exclusive_zone(-1); // margins below use output-local compositor coordinates
     window.set_anchor(Edge::Top, true);
     window.set_anchor(Edge::Right, true);
     window.set_layer_shell_margin(Edge::Right, 10);
-    let top = Rc::new(Cell::new(notifications_offset()));
-    window.set_layer_shell_margin(Edge::Top, top.get());
+    window.set_layer_shell_margin(Edge::Top, stack_bottom().unwrap_or(50));
 
     let card = boxed(gtk::Orientation::Horizontal, 14, &["toast-card"]);
     if let Ok(picture) = Pixbuf::from_file_at_scale(path, 64, 64, true) {
@@ -187,17 +165,13 @@ fn show(path: &Path) {
     });
     toast.close_in(9000);
 
-    // follow the notifications above as they come and go
-    let sliding = window.clone();
+    let positioned = window.clone();
     glib::spawn_future_local(async move {
         loop {
-            let Ok(target) = gtk::gio::spawn_blocking(notifications_offset).await else { return };
-            while top.get() != target {
-                top.set(ease(top.get(), target));
-                sliding.set_layer_shell_margin(Edge::Top, top.get());
-                glib::timeout_future(Duration::from_millis(50)).await;
+            if let Ok(Some(top)) = gtk::gio::spawn_blocking(stack_bottom).await {
+                positioned.set_layer_shell_margin(Edge::Top, top);
             }
-            glib::timeout_future(Duration::from_millis(150)).await;
+            glib::timeout_future(Duration::from_millis(120)).await;
         }
     });
     window.show_all();
@@ -215,31 +189,4 @@ pub fn main(args: &[String]) -> i32 {
     show(path);
     gtk::main();
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sits_below_the_notifications() {
-        assert_eq!(offset(""), 8);
-        assert_eq!(offset("[]"), 8);
-        assert_eq!(offset(r#"[{"summary":"Hi","body":""}]"#), 8 + 64 + 8);
-        let long = "x".repeat(80);
-        // three wrapped lines: 32 + 3 * 18
-        assert_eq!(offset(&format!(r#"{{"data":[[{{"summary":{{"data":"{long}"}}}}]]}}"#)), 8 + 86 + 8);
-        let many = format!("[{}]", vec![r#"{"summary":"a","body":"b\nc"}"#; 9].join(","));
-        assert_eq!(offset(&many), 8 + 4 * (86 + 8));
-    }
-
-    #[test]
-    fn glides_and_arrives() {
-        let mut at = 8;
-        let steps = std::iter::from_fn(|| {
-            (at != 300).then(|| at = ease(at, 300))
-        });
-        assert!(steps.count() < 14);
-        assert_eq!(ease(300, 8), 169);
-    }
 }

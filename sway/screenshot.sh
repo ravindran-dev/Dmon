@@ -53,7 +53,7 @@ case "$mode" in
     grim -t png -g "$geom" "$file" && [ -s "$file" ] || exit 1
     wl-copy --type image/png < "$file" || exit 1
     shutter
-    notify-send -a "Screenshot" -t 2500 "Screenshot copied" "Copied selection to clipboard"
+    notify-send -a "Screenshot" -t 10000 "Screenshot copied" "Copied selection to clipboard"
     exit 0
     ;;
   *)
