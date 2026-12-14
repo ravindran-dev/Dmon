@@ -4,7 +4,7 @@ use crate::theme::{rgb, tokens};
 use crate::ui::{self, boxed, label};
 use crate::{motion, util};
 use gtk::gdk::{keys::constants as key, prelude::GdkContextExt};
-use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+use gtk::gdk_pixbuf::{prelude::PixbufLoaderExt, Colorspace, Pixbuf, PixbufLoader};
 use gtk::gio;
 use gtk::glib::{self, ToVariant, Variant};
 use gtk::pango;
@@ -153,13 +153,26 @@ fn cover_is_allowed(url: &str) -> bool {
     COVER_HOSTS.iter().any(|h| h.eq_ignore_ascii_case(host))
 }
 
+/// Decode enough pixels to fill the square after cropping, including on HiDPI.
+fn cover_decode_size(width: i32, height: i32, size: i32) -> (i32, i32) {
+    let short_edge = f64::from(width.min(height).max(1));
+    let long_edge = f64::from(width.max(height).max(1));
+    let scale = (f64::from(size) / short_edge)
+        .min(4.0 * f64::from(size) / long_edge)
+        .min(1.0);
+    let scaled = |edge| (f64::from(edge) * scale).round().max(1.0) as i32;
+    (scaled(width), scaled(height))
+}
+
 fn read_cover(url: &str, size: i32) -> Option<Cover> {
     let pixbuf = if url.starts_with("file:") {
         let (path, host) = glib::filename_from_uri(url).ok()?;
         if host.is_some_and(|h| h != "localhost") || !path.is_file() {
             return None;
         }
-        Pixbuf::from_file_at_scale(path, size, size, true).ok()?
+        let (_, width, height) = Pixbuf::file_info(&path)?;
+        let (width, height) = cover_decode_size(width, height, size);
+        Pixbuf::from_file_at_scale(path, width, height, false).ok()?
     } else if cover_is_allowed(url) {
         // curl follows no redirects unless asked to
         let out = std::process::Command::new("curl")
@@ -170,8 +183,16 @@ fn read_cover(url: &str, size: i32) -> Option<Cover> {
         if !out.status.success() || out.stdout.len() > COVER_LIMIT {
             return None;
         }
-        let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(out.stdout));
-        Pixbuf::from_stream_at_scale(&stream, size, size, true, gio::Cancellable::NONE).ok()?
+        let loader = PixbufLoader::new();
+        loader.connect_size_prepared(move |loader, width, height| {
+            let (width, height) = cover_decode_size(width, height, size);
+            loader.set_size(width, height);
+        });
+        let written = loader.write(&out.stdout);
+        let closed = loader.close();
+        written.ok()?;
+        closed.ok()?;
+        loader.pixbuf()?
     } else {
         return None;
     };
@@ -189,7 +210,7 @@ struct Art {
     size: i32,
     area: gtk::DrawingArea,
     pixbuf: RefCell<Option<Pixbuf>>,
-    url: RefCell<String>,
+    cover_request: RefCell<(String, i32)>,
     playing: Cell<bool>,
     phase: Cell<f64>,
     accent: (f64, f64, f64),
@@ -201,7 +222,7 @@ impl Art {
             size,
             area: gtk::DrawingArea::new(),
             pixbuf: RefCell::default(),
-            url: RefCell::default(),
+            cover_request: RefCell::default(),
             playing: Cell::new(false),
             phase: Cell::new(0.0),
             accent: rgb(&tokens(), "accent"),
@@ -218,24 +239,39 @@ impl Art {
     }
 
     fn set_state(self: &Rc<Self>, url: &str, playing: bool) {
-        self.playing.set(playing);
-        if *self.url.borrow() != url {
-            self.url.replace(url.to_string());
-            self.pixbuf.replace(None);
+        let playing_changed = self.playing.replace(playing) != playing;
+        let size = self.size * self.area.scale_factor();
+        let reload = {
+            let request = self.cover_request.borrow();
+            request.0 != url || request.1 != size
+        };
+        if reload {
+            let (previous, _) = self.cover_request.replace((url.to_owned(), size));
+            if previous != url {
+                self.pixbuf.replace(None);
+            }
             if !url.is_empty() {
-                let (weak, url, size) = (Rc::downgrade(self), url.to_string(), self.size * self.area.scale_factor());
+                let (weak, url) = (Rc::downgrade(self), url.to_owned());
                 glib::spawn_future_local(async move {
                     let wanted = url.clone();
                     let cover = gio::spawn_blocking(move || read_cover(&wanted, size)).await.ok().flatten();
-                    let Some(art) = weak.upgrade().filter(|a| *a.url.borrow() == url) else { return };
-                    art.pixbuf.replace(cover.map(|c| {
-                        Pixbuf::from_bytes(&c.pixels, Colorspace::Rgb, c.alpha, 8, c.width, c.height, c.stride)
-                    }));
-                    art.area.queue_draw();
+                    let Some(art) = weak.upgrade() else { return };
+                    if *art.cover_request.borrow() != (url, size) {
+                        return;
+                    }
+                    if let Some(c) = cover {
+                        let pixbuf = Pixbuf::from_bytes(
+                            &c.pixels, Colorspace::Rgb, c.alpha, 8, c.width, c.height, c.stride,
+                        );
+                        art.pixbuf.replace(Some(pixbuf));
+                        art.area.queue_draw();
+                    }
                 });
             }
         }
-        self.area.queue_draw();
+        if reload || playing_changed {
+            self.area.queue_draw();
+        }
     }
 
     fn step(&self) {
@@ -531,9 +567,7 @@ impl Island {
         self.artist.set_tooltip_text(Some(&byline));
         self.play.set_label(if playing { "\u{F03E4}" } else { "\u{F040A}" });
         name_widget(&self.play, if playing { "Pause" } else { "Play" });
-        if *self.art.url.borrow() != s.art_url || self.art.playing.get() != playing {
-            self.art.set_state(&s.art_url, playing);
-        }
+        self.art.set_state(&s.art_url, playing);
         let hertix = self.hertix_pid().is_some();
         self.previous.set_sensitive(s.can_previous || hertix);
         self.play.set_sensitive(s.can_play);
@@ -619,6 +653,9 @@ impl Island {
         island.pack_start(&progress, false, false, 0);
 
         let volume = gtk::VolumeButton::new();
+        if let Some(popup) = volume.popup() {
+            popup.style_context().add_class("media-player-volume");
+        }
         let source = gtk::MenuButton::new();
         let footer = boxed(Horizontal, 6, &["media-footer"]);
         footer.set_center_widget(Some(&controls));
@@ -792,6 +829,14 @@ mod tests {
             "https://i.scdn.co\\@evil.test/a", "https://i.scdn.co.evil.test/a"] {
             assert!(!cover_is_allowed(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn cover_decode_keeps_the_short_edge_sharp_after_cropping() {
+        assert_eq!(cover_decode_size(960, 540, 88), (156, 88));
+        assert_eq!(cover_decode_size(540, 960, 176), (176, 313));
+        assert_eq!(cover_decode_size(44, 44, 88), (44, 44));
+        assert_eq!(cover_decode_size(16_000, 200, 88), (352, 4));
     }
 
     #[test]
