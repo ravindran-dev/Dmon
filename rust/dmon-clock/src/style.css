@@ -1,0 +1,161 @@
+.dmon-clock, .dmon-clock-dialog {
+    background-color: @dmon_bg0;
+    color: @dmon_fg;
+}
+.dmon-clock headerbar {
+    background-image: none;
+    background-color: @dmon_bg0;
+    border: 0;
+    box-shadow: none;
+    color: @dmon_fg;
+    padding: 6px 14px;
+}
+.dmon-clock .clock-tabs {
+    background-color: @dmon_bg1;
+    border: 1px solid @dmon_border;
+    border-radius: 12px;
+    padding: 3px;
+}
+.dmon-clock button, .dmon-clock-dialog button {
+    background-image: none;
+    background-color: @dmon_surface;
+    color: @dmon_fg;
+    border: 1px solid @dmon_border;
+    border-radius: 9px;
+    box-shadow: none;
+    text-shadow: none;
+    padding: 7px 13px;
+}
+.dmon-clock button:hover, .dmon-clock-dialog button:hover {
+    background-color: @dmon_elevated;
+}
+.dmon-clock button:disabled {
+    color: @dmon_fg2;
+    opacity: 0.55;
+}
+.dmon-clock button:focus, .dmon-clock-dialog button:focus {
+    border-color: @dmon_accent;
+}
+.dmon-clock .clock-tabs button {
+    border-color: transparent;
+    background-color: transparent;
+    color: @dmon_fg2;
+    padding: 5px 20px;
+}
+.dmon-clock .clock-tabs button:hover {
+    background-color: @dmon_elevated;
+    color: @dmon_fg;
+}
+.dmon-clock .clock-tabs button:checked {
+    background-color: @dmon_elevated;
+    color: @dmon_fg;
+    border-color: @dmon_border;
+}
+.dmon-clock button.primary, .dmon-clock-dialog button.primary {
+    background-color: @dmon_accent;
+    border-color: @dmon_accent;
+    color: @dmon_on_accent;
+    font-weight: bold;
+}
+.dmon-clock button.primary:hover, .dmon-clock-dialog button.primary:hover {
+    background-color: shade(@dmon_accent, 0.92);
+}
+.dmon-clock .clock-card, .dmon-clock .clock-list row {
+    background-color: @dmon_bg1;
+    border: 1px solid @dmon_border;
+    border-radius: 14px;
+}
+.dmon-clock .clock-list, .dmon-clock .clock-list viewport {
+    background-color: transparent;
+}
+.dmon-clock .clock-list row {
+    margin-bottom: 7px;
+}
+.dmon-clock .section-title {
+    font-size: 23px;
+    font-weight: bold;
+}
+.dmon-clock .readout {
+    font-family: monospace;
+    font-size: 55px;
+    font-weight: bold;
+}
+.dmon-clock .clock-time {
+    font-family: monospace;
+    font-size: 49px;
+    font-weight: bold;
+}
+.dmon-clock .alarm-time {
+    font-family: monospace;
+    font-size: 23px;
+    font-weight: bold;
+}
+.dmon-clock .muted {
+    color: @dmon_fg2;
+}
+.dmon-clock .accent {
+    color: @dmon_accent;
+}
+.dmon-clock .clock-dial {
+    color: @dmon_fg;
+}
+.dmon-clock .alert {
+    background-color: @dmon_elevated;
+    border: 1px solid @dmon_accent;
+    border-radius: 12px;
+    padding: 7px 10px;
+}
+.dmon-clock .error {
+    color: @dmon_error;
+}
+.dmon-clock progressbar trough {
+    background-color: @dmon_elevated;
+    border: 0;
+    border-radius: 4px;
+    min-height: 6px;
+}
+.dmon-clock progressbar progress {
+    background-image: none;
+    background-color: @dmon_accent;
+    border: 0;
+    border-radius: 4px;
+    min-height: 6px;
+}
+.dmon-clock .navigation, .dmon-clock .navigation list {
+    background-color: @dmon_bg1;
+    color: @dmon_fg;
+}
+.dmon-clock .navigation row {
+    padding: 13px 14px;
+    margin: 4px 8px;
+    border-radius: 12px;
+    color: @dmon_fg2;
+}
+.dmon-clock .navigation row:selected {
+    background-image: linear-gradient(to right, alpha(@dmon_accent, 0.32), alpha(@dmon_accent, 0.07));
+    color: @dmon_fg;
+}
+.dmon-clock .card-title { font-size: 16px; font-weight: bold; color: @dmon_accent; }
+.dmon-clock .world-time { font-family: monospace; font-weight: bold; }
+.dmon-clock .clock-time { font-size: 32px; }
+.dmon-clock headerbar { min-height: 46px; padding: 0 10px; background-color: @dmon_bg1; }
+.dmon-clock headerbar .section-title {font-size:17px;}
+.dmon-clock headerbar button,.dmon-clock .icon-control { min-width:28px; min-height:28px; padding:4px; border-color:transparent; background-color:transparent;}
+.dmon-clock .rail { background-color:@dmon_bg1; border-radius:12px;padding:6px; }
+.dmon-clock .rail button {padding:10px 8px; margin:2px; min-width:28px;}
+.dmon-clock .rail button.selected {color:@dmon_accent;background-color:alpha(@dmon_selection,.13);border-color:alpha(@dmon_accent,.42);}
+.dmon-clock button:focus,.dmon-clock entry:focus {border-color:@dmon_accent;outline-color:@dmon_accent;}
+.dmon-clock button:active {background-color:@dmon_elevated;}
+.dmon-clock .clock-time {font-size:52px;font-weight:600;}
+.dmon-clock .clock-time.big-digital {font-size:76px;}
+.dmon-clock .clock-time.compact {font-size:32px;}
+.dmon-clock .clock-time.flip {padding:12px;background-color:@dmon_elevated;border-radius:12px;border-bottom:3px solid @dmon_border;}
+.dmon-clock .clock-time.hybrid {color:@dmon_secondary_accent;}
+.dmon-clock .timer-digits {font-size:28px;}
+.dmon-clock .card-title {color:@dmon_fg;font-size:15px;}
+.dmon-clock .world-time {font-size:17px;}
+.dmon-clock entry,.dmon-clock spinbutton,.dmon-clock combobox button {color:@dmon_fg;background-color:@dmon_surface;border-color:@dmon_border;}
+.dmon-clock switch:checked,.dmon-clock-dialog button:checked {background-color:@dmon_accent;color:@dmon_on_accent;}
+.dmon-clock .clock-list row,.dmon-clock .clock-card {color:@dmon_fg;}
+.dmon-clock .flip-tile { font-family:monospace; font-size:42px; font-weight:bold; padding:8px 10px; background-color:@dmon_elevated; border-radius:8px; border-bottom:3px solid @dmon_border; }
+.dmon-clock checkbutton check:checked,.dmon-clock-dialog checkbutton check:checked {background-image:none;background-color:@dmon_accent;color:@dmon_on_accent;border-color:@dmon_accent;}

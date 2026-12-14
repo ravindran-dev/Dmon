@@ -1,0 +1,16 @@
+[package]
+name = "dmon-clock"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Clock, alarms, stopwatch and timer for Dmon Desktop"
+
+[dependencies]
+chrono-tz = "0.10"
+chrono = { version = "0.4", features = ["serde"] }
+gtk = "0.18"
+rustix = { version = "1", features = ["time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"

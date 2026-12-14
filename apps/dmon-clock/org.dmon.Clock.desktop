@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Dmon Clock
+Comment=Check the time, set alarms, and use a stopwatch or timer
+Exec=dmon-clock
+TryExec=dmon-clock
+Icon=org.dmon.Clock
+Terminal=false
+Categories=Utility;Clock;
+Keywords=Time;Alarm;Stopwatch;Timer;Countdown;
+StartupNotify=true

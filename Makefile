@@ -16,7 +16,7 @@ lint:
 	@echo "lint ok"
 
 test:
-	@for c in rust/dmon-daemon rust/dmon-popups rust/dmon-cli rust/dmon-root rust/dmon-build rust/dmon-installer rust/dmon-camera core/gaming-engine linux/sdk/rust linux/sdk/examples/system-pulse linux/sdk/examples/theme-announcer linux/sdk/examples/hello-dmon; do \
+	@for c in rust/dmon-daemon rust/dmon-popups rust/dmon-cli rust/dmon-root rust/dmon-build rust/dmon-installer rust/dmon-camera rust/dmon-clock core/gaming-engine linux/sdk/rust linux/sdk/examples/system-pulse linux/sdk/examples/theme-announcer linux/sdk/examples/hello-dmon; do \
 	  lock=; [ -f $$c/Cargo.lock ] && lock=--locked; \
 	  cargo build --release $$lock --manifest-path $$c/Cargo.toml && \
 	  cargo test --release $$lock --manifest-path $$c/Cargo.toml || exit 1; done
