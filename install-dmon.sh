@@ -29,7 +29,7 @@ head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock quickshell awww kitty btop
            thunar tumbler gvfs hostapd iw nftables rust pkgconf
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
-           gtk3 sqlite gtk-layer-shell libsecret curl libnm networkmanager dnsmasq
+           gtk3 sqlite gtk-layer-shell libsecret curl libnm libpulse networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
 OPT_PKGS=(fastfetch plymouth gamemode mangohud)
@@ -363,7 +363,7 @@ head_ "Dmon theme"
 # lines here start the new programs. Only this user's Dmon processes match.
 old_sway='autotiling|device-monitor|exam-focus-log|file-progress|keybindings-list|launch-toast|open-watch|power-mode|power-osd|screenshot-toast|sni-watcher|volume-osd-gtk|wifi-smart-switch|workspace-renumber'
 old_bar='gpu-status|hub-button|media_island|media-visualizer|openwhispr-ctl|window-title|animations|bar_anchor|popup_motion|popup_warm|[a-z]*_popup'
-for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|power-status|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr)|/bin/dmon account watch)" || true); do
+for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|power-status|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr|audio-mixer watch)|/bin/dmon account watch)" || true); do
   case "$(cat "/proc/$p/comm" 2>/dev/null)" in python3|dmon*) kill "$p" 2>/dev/null || true ;; esac
 done
 # The Python programs they replace; scripts of your own stay.

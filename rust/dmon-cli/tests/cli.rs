@@ -40,7 +40,8 @@ fn mako_plays_a_sound_except_in_do_not_disturb() {
     let home = Home::new();
     home.dmon(&["theme", "set", "frost", "--no-reload"]);
     let conf = read(home.path("config/mako/config"));
-    assert!(conf.contains("on-notify=exec pw-play") && conf.contains("assets/sounds/dmon-notify.wav"));
+    assert!(conf.contains("dmon-run.sh\" audio-mixer play notifications") && conf.contains("assets/sounds/dmon-notify.wav"));
+    assert!(conf.contains("[app-name=\"Dmon Clock\"]\non-notify=none"));
     assert!(conf.split_once("[mode=do-not-disturb]").unwrap().1.contains("on-notify=none"));
 }
 

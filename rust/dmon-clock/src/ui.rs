@@ -1,3 +1,4 @@
+use crate::audio_levels::{self, Category};
 use crate::clock::{self, Alarm, Stopwatch, Timer};
 use crate::preferences::{Preferences, Settings, icon};
 use chrono::{Local, NaiveTime, Timelike, Utc};
@@ -6,7 +7,6 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::f64::consts::TAU;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -1421,14 +1421,10 @@ impl ClockApp {
 }
 
 fn ring(alarm: Option<&Alarm>) {
-    let volume = alarm.map_or(100, |a| a.volume);
+    let kind = Category::Alarms;
+    let configured = alarm.map_or(100, |a| a.volume.min(100));
+    let volume = (u16::from(configured) * u16::from(kind.level()) / 100) as u8;
     if volume == 0 || alarm.is_some_and(|a| a.sound == "silent") {
-        return;
-    }
-    if alarm.is_some_and(|a| a.sound == "bell") {
-        if let Some(d) = gdk::Display::default() {
-            d.beep();
-        }
         return;
     }
 
@@ -1438,22 +1434,19 @@ fn ring(alarm: Option<&Alarm>) {
         .collect();
     roots.push(glib::user_data_dir().join("dmon"));
     roots.push("/usr/share/dmon".into());
-    let sound = roots
+    let chime = roots
         .into_iter()
         .map(|root| root.join("assets/sounds/dmon-notify.wav"))
         .find(|path| path.is_file());
+    let bell = PathBuf::from("/usr/share/sounds/freedesktop/stereo/bell.oga");
+    let sound = if alarm.is_some_and(|a| a.sound == "bell") && bell.is_file() { Some(bell) } else { chime };
     if let Some(sound) = sound
-        && let Ok(mut child) = Command::new("paplay")
-            .arg(format!("--volume={}", u32::from(volume) * 65536 / 100))
-            .arg(sound)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
+        && let Ok(mut child) = audio_levels::play(kind, &sound, volume)
     {
         std::thread::spawn(move || {
             let _ = child.wait();
         });
-    } else if let Some(display) = gdk::Display::default() {
+    } else if volume == 100 && let Some(display) = gdk::Display::default() {
         display.beep();
     }
 }

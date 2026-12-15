@@ -1,4 +1,5 @@
-//! Volume slider, driven by `pactl subscribe` events.
+//! Output and playback category volume controls.
+use crate::audio_levels::Category;
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, label};
 use crate::{motion, util};
@@ -14,7 +15,7 @@ use std::time::Duration;
 
 const BAR_HEIGHT: i32 = 48;
 const GAP: i32 = 10;
-const MIN_WIDTH: i32 = 300;
+const MIN_WIDTH: i32 = 340;
 const SINK: &str = "@DEFAULT_SINK@";
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -147,6 +148,91 @@ fn watch(view: Rc<View>, stream: gio::DataInputStream, cancel: gio::Cancellable)
     });
 }
 
+struct CategoryControl {
+    kind: Category,
+    percent: gtk::Label,
+    wanted: Cell<u8>,
+    pending: RefCell<Option<glib::SourceId>>,
+}
+
+impl CategoryControl {
+    fn save(&self) {
+        let level = self.wanted.get();
+        match util::write_atomic(&self.kind.path(), level.to_string().as_bytes()) {
+            Ok(()) => self.percent.set_tooltip_text(None),
+            Err(error) => {
+                self.percent.set_text("—");
+                self.percent.set_tooltip_text(Some("Volume level could not be saved"));
+                eprintln!("save {} volume: {error}", self.kind.key());
+            }
+        }
+    }
+
+    fn changed(self: &Rc<Self>, level: u8) {
+        self.wanted.set(level);
+        self.percent.set_text(&format!("{level}%"));
+        if self.pending.borrow().is_none() {
+            let control = self.clone();
+            let id = glib::timeout_add_local_once(Duration::from_millis(45), move || {
+                control.pending.take();
+                control.save();
+            });
+            self.pending.replace(Some(id));
+        }
+    }
+
+    fn finish(&self) {
+        if let Some(id) = self.pending.take() {
+            id.remove();
+            self.save();
+        }
+    }
+}
+
+fn scale() -> gtk::Scale {
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 100.0, 1.0);
+    scale.set_draw_value(false);
+    scale.set_hexpand(true);
+    scale.style_context().add_class("volume-scale");
+    scale
+}
+
+fn category_controls(root: &gtk::Box) -> Vec<Rc<CategoryControl>> {
+    let grid = gtk::Grid::new();
+    grid.style_context().add_class("volume-categories");
+    grid.set_column_spacing(12);
+    grid.set_row_spacing(5);
+    root.pack_start(&grid, false, false, 0);
+
+    Category::ALL.iter().enumerate().map(|(row, &kind)| {
+        let row = row as i32;
+        let name = match kind {
+            Category::Notifications => "Notifications",
+            Category::Alarms => "Alarms",
+            Category::Media => "Media",
+            Category::Calls => "Calls",
+            Category::Other => "Other apps",
+        };
+        let level = kind.level();
+        let caption = label(name, &["volume-category-label"], 0.0);
+        let slider = scale();
+        if let Some(accessible) = slider.accessible() {
+            accessible.set_property("accessible-name", name);
+        }
+        slider.set_value(f64::from(level));
+        let percent = label(&format!("{level}%"), &["secondary"], 1.0);
+        percent.set_width_chars(4);
+        grid.attach(&caption, 0, row, 1, 1);
+        grid.attach(&slider, 1, row, 1, 1);
+        grid.attach(&percent, 2, row, 1, 1);
+
+        let control = Rc::new(CategoryControl { kind, percent, wanted: Cell::new(level), pending: RefCell::default() });
+        let changed = control.clone();
+        slider.connect_value_changed(move |scale| changed.changed(scale.value().round() as u8));
+        control
+    }).collect()
+}
+
 pub fn build(handle: Handle) -> Popup {
     use gtk::Orientation::{Horizontal, Vertical};
     ui::close_wofi_prompt();
@@ -162,7 +248,7 @@ pub fn build(handle: Handle) -> Popup {
     window.add(&root);
 
     let header = boxed(Horizontal, 0, &["wifi-header"]);
-    let title = label("Volume", &["title"], 0.0);
+    let title = label("Output volume", &["title"], 0.0);
     title.set_hexpand(true);
     let percent = label("", &["secondary"], 0.0);
     header.pack_start(&title, true, true, 0);
@@ -178,12 +264,10 @@ pub fn build(handle: Handle) -> Popup {
     mute.style_context().add_class("wifi-flat");
     mute.style_context().add_class("volume-mute-btn");
     row.pack_start(&mute, false, false, 0);
-    let scale = gtk::Scale::with_range(Horizontal, 0.0, 100.0, 1.0);
-    scale.set_draw_value(false);
-    scale.set_hexpand(true);
-    scale.style_context().add_class("volume-scale");
+    let scale = scale();
     row.pack_start(&scale, true, true, 0);
     root.pack_start(&row, false, false, 0);
+    let categories = category_controls(&root);
 
     let view = Rc::new(View {
         percent,
@@ -228,6 +312,9 @@ pub fn build(handle: Handle) -> Popup {
         show: Box::new(move || motion::show_at_button(&shown, &panel, "volume", BAR_HEIGHT, GAP)),
         cleanup: Box::new(move || {
             view.finish();
+            for control in &categories {
+                control.finish();
+            }
             cancel.cancel();
             if let Some(process) = subscribe {
                 process.force_exit();

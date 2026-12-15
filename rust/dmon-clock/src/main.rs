@@ -1,3 +1,6 @@
+#[allow(dead_code)]
+#[path = "../../dmon-daemon/src/audio_levels.rs"]
+mod audio_levels;
 mod clock;
 mod preferences;
 mod theme;

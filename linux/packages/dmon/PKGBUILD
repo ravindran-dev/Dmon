@@ -95,7 +95,7 @@ package_dmon-shell() {
   pkgdesc="Dmon Shell: the SwayFX session, Dmon Panel, Hub, Control Centre, Pulse, notifications and lock"
   depends=('dmon-core' 'swayfx' 'waybar' 'mako' 'wofi' 'swayidle' 'swaylock' 'hyprlock' 'awww' 'kitty'
            'foot' 'wl-clipboard' 'cliphist' 'grim' 'slurp' 'jq' 'playerctl' 'brightnessctl'
-           'gtk-layer-shell' 'gtk3' 'libayatana-appindicator' 'libnm' 'networkmanager' 'iw' 'curl' 'sqlite' 'polkit-kde-agent'
+           'gtk-layer-shell' 'gtk3' 'libayatana-appindicator' 'libnm' 'libpulse' 'networkmanager' 'iw' 'curl' 'sqlite' 'polkit-kde-agent'
            'xdg-desktop-portal-wlr' 'xdg-desktop-portal-gtk' 'ttf-jetbrains-mono-nerd' 'xorg-xwayland')
   optdepends=('quickshell: animated Dmon Lock'
               'cava: panel media visualizer'

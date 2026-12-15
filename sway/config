@@ -90,6 +90,7 @@ exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" open-watch
 # Volume display: a small window drawn by Dmon itself. One copy runs per
 # session; a reload that starts another one finds the lock taken and leaves.
 exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" volume-osd
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" audio-mixer watch
 # Keeps workspace numbers contiguous as they're opened/closed (e.g. 1, 2,
 # 5 becomes 1, 2, 3 once nothing's left on 3 or 4).
 exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" workspace-renumber

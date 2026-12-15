@@ -9,6 +9,9 @@ mod account;
 mod aiconf;
 mod aiusage;
 mod anchor;
+#[allow(dead_code)]
+#[path = "../../dmon-daemon/src/audio_levels.rs"]
+mod audio_levels;
 mod bluetooth;
 mod calendar;
 mod clipboard;

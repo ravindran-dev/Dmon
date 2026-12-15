@@ -133,6 +133,16 @@ button.wifi-flat:hover {
   color: @faint;
 }
 
+.volume-categories {
+  border-top: 1px solid alpha(@overlay, 0.12);
+  padding: 10px 16px 14px;
+}
+
+.volume-category-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
 /* GTK3's Gtk.Scale draws trough (full track) + highlight (filled portion)
  * + slider (the draggable handle) as separate CSS nodes - each needs its
  * own rule, there's no single "just recolor the bar" shorthand. */
