@@ -50,6 +50,7 @@ pub struct ClockApp {
     activity: gtk::Label,
     dial: gtk::DrawingArea,
     alarms: gtk::ListBox,
+    alarms_twelve: std::cell::Cell<bool>,
     stopwatch_time: gtk::Label,
     stopwatch_start: gtk::Button,
     lap: gtk::Button,
@@ -379,7 +380,7 @@ impl ClockApp {
                 let loc = prefs.borrow().location.clone();
                 weather_frame.set_visible(!loc.is_empty());
                 if !loc.is_empty() {
-                    update_weather(&forecast, &loc);
+                    update_weather(&forecast, &loc, prefs.borrow().twelve);
                 }
             }
         });
@@ -603,6 +604,7 @@ impl ClockApp {
             activity,
             dial,
             alarms,
+            alarms_twelve: Default::default(),
             stopwatch_time,
             stopwatch_start,
             lap,
@@ -816,6 +818,7 @@ impl ClockApp {
         if let Some((t, a)) = next {
             let local = t.with_timezone(&Local);
             let minutes = (t - Utc::now()).num_minutes().max(0);
+            let twelve = self.prefs.borrow().twelve;
             let summary = format!(
                 "{} · {} · in {}h {}m",
                 if a.label.is_empty() {
@@ -829,7 +832,7 @@ impl ClockApp {
             );
             self.next_alarm.set_markup(&format!(
                 "<span size='xx-large' weight='bold'>{}</span>\n<span weight='normal'>{}</span>",
-                local.format("%H:%M"),
+                local.format(time_of_day(twelve)),
                 glib::markup_escape_text(&summary)
             ));
             self.preview_switch.set_active(true);
@@ -846,11 +849,16 @@ impl ClockApp {
     fn render_alarms(self: &Rc<Self>) {
         self.update_summary();
         self.alarms.foreach(|child| self.alarms.remove(child));
+        let twelve = self.prefs.borrow().twelve;
+        self.alarms_twelve.set(twelve);
         for alarm in &self.state.borrow().alarms {
             let content = row(12);
             margin(&content, 11);
             let details = column(3);
-            let time = label(&alarm.time.format("%H:%M").to_string(), "alarm-time");
+            let time = label(
+                &alarm.time.format(time_of_day(twelve)).to_string(),
+                "alarm-time",
+            );
             let schedule = if alarm.daily {
                 "Daily".into()
             } else if alarm.weekdays == 0 {
@@ -871,7 +879,8 @@ impl ClockApp {
             let info = match alarm.snoozed_until.or(alarm.next) {
                 Some(next) => format!(
                     "{name} · {schedule} · {}",
-                    next.with_timezone(&Local).format("%a, %H:%M")
+                    next.with_timezone(&Local)
+                        .format(&format!("%a, {}", time_of_day(twelve)))
                 ),
                 None => format!("{name} · {schedule}"),
             };
@@ -1194,9 +1203,7 @@ impl ClockApp {
                 };
                 let time = now.with_timezone(&zone);
                 let city = name.rsplit('/').next().unwrap_or(name).replace('_', " ");
-                let text = time
-                    .format(if p.twelve { "%I:%M %p" } else { "%H:%M" })
-                    .to_string();
+                let text = time.format(time_of_day(p.twelve)).to_string();
                 if idx < 4 {
                     let line = row(8);
                     let place = column(2);
@@ -1210,9 +1217,7 @@ impl ClockApp {
                     now + chrono::TimeDelta::hours(i64::from(self.compare.value_as_int()));
                 let time = compared.with_timezone(&zone);
                 let local = compared.with_timezone(&Local);
-                let text = time
-                    .format(if p.twelve { "%I:%M %p" } else { "%H:%M" })
-                    .to_string();
+                let text = time.format(time_of_day(p.twelve)).to_string();
                 let line = row(8);
                 line.style_context().add_class("clock-card");
                 let info = column(4);
@@ -1298,13 +1303,14 @@ impl ClockApp {
 
     fn tick(self: &Rc<Self>) {
         let now = Utc::now();
+        let twelve = self.prefs.borrow().twelve;
         let (alarms_changed, new_alert) = {
             let mut state = self.state.borrow_mut();
             let mut due = VecDeque::new();
             for alarm in &mut state.alarms {
                 if alarm.take_due(now) {
                     let label = if alarm.label.is_empty() {
-                        format!("Alarm · {}", alarm.time.format("%H:%M"))
+                        format!("Alarm · {}", alarm.time.format(time_of_day(twelve)))
                     } else {
                         alarm.label.clone()
                     };
@@ -1328,8 +1334,11 @@ impl ClockApp {
             state.alerts.append(&mut due);
             (alarms_changed, new_alert)
         };
-        if alarms_changed {
-            if let Err(error) = clock::save_alarms(&self.alarm_path, &self.state.borrow().alarms) {
+        if alarms_changed || twelve != self.alarms_twelve.get() {
+            if alarms_changed
+                && let Err(error) =
+                    clock::save_alarms(&self.alarm_path, &self.state.borrow().alarms)
+            {
                 self.show_error(format!("Could not save alarms: {error}"));
             }
             self.render_alarms();
@@ -1688,7 +1697,7 @@ fn dashboard_card(parent: &gtk::Box, title: &str) -> gtk::Box {
     body
 }
 
-fn update_weather(label: &gtk::Label, location: &str) {
+fn update_weather(label: &gtk::Label, location: &str, twelve: bool) {
     let location = location.to_owned();
     let url = format!(
         "https://wttr.in/{}?format=%c+%t+%C",
@@ -1719,10 +1728,15 @@ fn update_weather(label: &gtk::Label, location: &str) {
                 "{}\n{} · {}",
                 location,
                 result.as_deref().unwrap_or("Weather unavailable"),
-                Local::now().format("%H:%M")
+                Local::now().format(time_of_day(twelve))
             ));
         }
     });
+}
+
+/// A time of day in the format chosen by the 12-hour time setting.
+fn time_of_day(twelve: bool) -> &'static str {
+    if twelve { "%I:%M %p" } else { "%H:%M" }
 }
 
 fn hand_turns(hour: u32, minute: u32, seconds: f64) -> (f64, f64, f64) {
@@ -1743,5 +1757,11 @@ mod dial_tests {
         assert!((m * 360. - 147.6).abs() < 1e-9);
         assert!((s * 360. - 216.).abs() < 1e-9);
         assert_eq!(hand_turns(12, 0, 0.), (0., 0., 0.));
+    }
+    #[test]
+    fn times_follow_the_12_hour_setting() {
+        let t = NaiveTime::from_hms_opt(19, 5, 0).unwrap();
+        assert_eq!(t.format(time_of_day(true)).to_string(), "07:05 PM");
+        assert_eq!(t.format(time_of_day(false)).to_string(), "19:05");
     }
 }
