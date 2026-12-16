@@ -50,7 +50,7 @@ fn command(args: &[&str], input: Option<&str>, timeout: Duration) -> Result<Outp
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_end(&mut buf);
             }
-            let _ = tx.send(String::from_utf8_lossy(&buf).trim().to_string());
+                let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
         });
         rx
     };
@@ -74,16 +74,21 @@ fn command(args: &[&str], input: Option<&str>, timeout: Duration) -> Result<Outp
 }
 
 fn checked(args: &[&str], input: Option<&str>, timeout: u64) -> Result<String, String> {
+    checked_output(args, input, timeout).map(|out| out.trim().to_owned())
+}
+
+fn checked_output(args: &[&str], input: Option<&str>, timeout: u64) -> Result<String, String> {
     let done = command(args, input, Duration::from_secs(timeout))?;
     if done.ok {
         return Ok(done.out);
     }
-    Err([done.err, done.out, format!("{} failed", args[0])].into_iter().find(|m| !m.is_empty()).unwrap_or_default())
+    let fallback = format!("{} failed", args[0]);
+    Err([done.err.trim(), done.out.trim(), &fallback].into_iter().find(|m| !m.is_empty()).unwrap_or_default().into())
 }
 
 /// Output of a read-only query, empty when it fails.
 fn query(args: &[&str]) -> String {
-    command(args, None, Duration::from_secs(10)).map(|o| o.out).unwrap_or_default()
+    command(args, None, Duration::from_secs(10)).map(|o| o.out.trim().to_owned()).unwrap_or_default()
 }
 
 pub fn nmcli(args: &[&str]) -> Result<String, String> {
@@ -352,7 +357,17 @@ pub fn ensure() -> Result<(), String> {
 }
 
 pub fn password() -> Result<String, String> {
-    nmcli(&["--show-secrets", "-g", "802-11-wireless-security.psk", "connection", "show", PROFILE])
+    profile_values("802-11-wireless-security.psk", true)
+}
+
+fn profile_values(fields: &str, secrets: bool) -> Result<String, String> {
+    let mut args = vec!["nmcli"];
+    if secrets {
+        args.push("--show-secrets");
+    }
+    args.extend(["-e", "no", "-g", fields, "connection", "show", PROFILE]);
+    let out = checked_output(&args, None, 30)?;
+    Ok(out.strip_suffix('\n').unwrap_or(&out).to_owned())
 }
 
 fn current_connection() -> String {
@@ -406,7 +421,7 @@ pub fn start(allow_disconnect: bool, via_alternative: bool) -> Result<bool, Star
     }
     ensure()?;
     if let (Some((channel, p2p)), Some(link)) = (plan.concurrent, &plan.link) {
-        let ssid = nmcli(&["-g", "802-11-wireless.ssid", "connection", "show", PROFILE])?;
+        let ssid = profile_values("802-11-wireless.ssid", false)?;
         let hex: String = ssid.bytes().map(|b| format!("{b:02x}")).collect();
         if !helper_ready() {
             return Err(StartError::Failed(NOT_INSTALLED.into()));
@@ -472,8 +487,12 @@ pub fn stop() -> Result<String, String> {
     Ok(resume)
 }
 
-pub fn set_psk(psk: &str) -> Result<(), String> {
-    nm::set_psk(PROFILE, psk)
+pub fn save_settings(ssid: Option<&str>, password: Option<&str>) -> Result<(), String> {
+    match (ssid, password) {
+        (ssid, Some(password)) => nm::set_wifi_credentials(PROFILE, ssid, password),
+        (Some(ssid), None) => nmcli(&["connection", "modify", PROFILE, "802-11-wireless.ssid", ssid]).map(drop),
+        (None, None) => Ok(()),
+    }
 }
 
 // ---- devices ---------------------------------------------------------------------
@@ -762,7 +781,6 @@ pub struct State {
     pub ssid: String,
     pub band: String,
     pub channel: String,
-    pub uuid: String,
     pub clients: Vec<Device>,
     pub recent: Vec<Device>,
     pub paused: BTreeSet<String>,
@@ -776,11 +794,10 @@ pub fn read_state() -> Result<State, String> {
         return Ok(state);
     }
     state.active = concurrent || active();
-    let fields = "802-11-wireless.ssid,802-11-wireless.band,802-11-wireless.channel,connection.uuid";
-    let values = nmcli(&["-g", fields, "connection", "show", PROFILE])?;
+    let values = profile_values("802-11-wireless.ssid,802-11-wireless.band,802-11-wireless.channel", false)?;
     let mut values = values.lines().map(String::from);
     let mut next = || values.next().unwrap_or_default();
-    (state.ssid, state.band, state.channel, state.uuid) = (next(), next(), next(), next());
+    (state.ssid, state.band, state.channel) = (next(), next(), next());
     if concurrent {
         let text = util::read_trim(Path::new(RUN_DIR).join("active"));
         if let Some(Ok(channel)) = text.split_whitespace().nth(2).map(str::parse::<u32>) {

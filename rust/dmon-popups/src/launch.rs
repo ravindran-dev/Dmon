@@ -32,6 +32,13 @@ struct Toast<'a> {
     done: &'a str,
     delay: f64,
     single: &'a str,
+    origin: Origin,
+}
+
+#[derive(Clone, Copy)]
+pub enum Origin {
+    Hub,
+    Launcher,
 }
 
 /// This program's path, also right after an update replaced the file.
@@ -51,6 +58,9 @@ fn toast(t: Toast) {
 
         .map(String::from)
         .collect();
+    if matches!(t.origin, Origin::Hub) {
+        args.push("--upper-right".into());
+    }
     let mut add = |flag: &str, value: String| args.extend([flag.to_string(), value]);
     let mut delay = t.delay;
     if t.pid > 0 {
@@ -111,7 +121,7 @@ fn icon_name(app: &gio::AppInfo) -> Option<String> {
     app.icon().and_then(|i| IconExt::to_string(&i)).map(|s| s.to_string())
 }
 
-pub fn announce(app: &gio::AppInfo) {
+pub fn announce(app: &gio::AppInfo, origin: Origin) {
     let id = app.id().unwrap_or_default();
     let id = id.trim_end_matches(".desktop");
     let single = app.downcast_ref::<gio::DesktopAppInfo>().is_some_and(|d| d.boolean("X-Dmon-SingleInstance"));
@@ -124,23 +134,24 @@ pub fn announce(app: &gio::AppInfo) {
         done: "Ready",
         delay: 0.0,
         single: if single { id } else { "" },
+        origin,
     });
 }
 
 /// A command or tool that opens a window.
-pub fn announce_command(name: &str, icon: &str, matching: &str) {
-    toast(Toast { name, icon, matching, pid: 0, sub: "Opening", done: "Ready", delay: 0.0, single: "" });
+pub fn announce_command(name: &str, icon: &str, matching: &str, origin: Origin) {
+    toast(Toast { name, icon, matching, pid: 0, sub: "Opening", done: "Ready", delay: 0.0, single: "", origin });
 }
 
 /// A background action, tracked by its process id.
 pub fn announce_action(name: &str, icon: &str, pid: i32, sub: &str) {
     if pid > 0 {
-        toast(Toast { name, icon, matching: "", pid, sub, done: "Done", delay: 0.12, single: "" });
+        toast(Toast { name, icon, matching: "", pid, sub, done: "Done", delay: 0.12, single: "", origin: Origin::Hub });
     }
 }
 
 /// A file, folder or link opened with its default application.
-pub fn announce_uri(target: &str, label: &str) {
+pub fn announce_uri(target: &str, label: &str, origin: Origin) {
     let link = target.split_once("://").filter(|(scheme, _)| *scheme != "file");
     let (handler, fallback, icon) = if let Some((scheme, rest)) = link {
         (gio::AppInfo::default_for_uri_scheme(scheme), rest.split('/').next().unwrap_or("Link").to_string(), "web-browser")
@@ -159,8 +170,8 @@ pub fn announce_uri(target: &str, label: &str) {
         Some(app) => {
             let shown = if label.is_empty() { app.display_name().to_string() } else { label.to_string() };
             let icon = icon_name(&app).unwrap_or_else(|| icon.into());
-            announce_command(&shown, &icon, &tokens(&app));
+            announce_command(&shown, &icon, &tokens(&app), origin);
         }
-        None => announce_command(&fallback, icon, &fallback),
+        None => announce_command(&fallback, icon, &fallback, origin),
     }
 }

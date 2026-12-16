@@ -42,7 +42,9 @@ fn mako_plays_a_sound_except_in_do_not_disturb() {
     let conf = read(home.path("config/mako/config"));
     assert!(conf.contains("dmon-run.sh\" audio-mixer play notifications") && conf.contains("assets/sounds/dmon-notify.wav"));
     assert!(conf.contains("[app-name=\"Dmon Clock\"]\non-notify=none"));
-    assert!(conf.split_once("[mode=do-not-disturb]").unwrap().1.contains("on-notify=none"));
+    for mode in ["do-not-disturb", "dmon-notifications-muted"] {
+        assert!(conf.contains(&format!("[mode={mode}]\ninvisible=1\non-notify=none")));
+    }
 }
 
 #[test]

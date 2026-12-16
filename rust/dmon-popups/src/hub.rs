@@ -37,7 +37,7 @@ const PIN_SYMBOLS: [(&str, &str, &str); 3] = [
 const SECTIONS: [(&str, &str, &str); 6] = [
     ("home", "Apps", "view-grid-symbolic"), ("recent", "Recent", "dmon-clock"), ("files", "Files", "folder-symbolic"),
     ("system", "System", "dmon-layers"), ("workspaces", "Workspaces", "dmon-screen"),
-    ("preferences", "Preferences", "preferences-desktop-symbolic"),
+    ("preferences", "Settings", "preferences-desktop-symbolic"),
 ];
 
 /// id, title, description, symbol, tone, search words
@@ -59,13 +59,19 @@ const QUICK: [Tool; 5] = [
         "version system information"),
 ];
 const INTERNAL: [Tool; 5] = [
-    ("@settings", "Desktop preferences", "Customize your experience", "preferences-desktop-symbolic", "lime", ""),
+    ("@settings", "Settings", "Dmon desktop preferences", "preferences-desktop-symbolic", "lime", "settings preferences"),
     ("@pins", "Edit pinned apps", "Add, remove or reorder apps", "view-grid-symbolic", "lime", "favorites recent"),
     ("@monitor", "System monitor", "Open btop", "utilities-system-monitor-symbolic", "mint", "cpu ram memory"),
     ("@autolock", "Toggle auto-lock", "Enable or disable automatic screen lock", "changes-prevent-symbolic", "lime",
         "idle screen lock"),
     ("@screenshot-sound", "Screenshot sound", "Toggle camera shutter sound", "camera-photo-symbolic", "blue",
         "capture photo click shutter audio"),
+];
+const SETTINGS: [Tool; 4] = [
+    ("@wifi-settings", "Wi-Fi", "Join networks and manage connections", "network-wireless-symbolic", "blue", "wifi network settings"),
+    ("@hotspot-settings", "Hotspot", "Sharing, password and connected devices", "network-wireless-hotspot-symbolic", "lime", "hotspot wifi settings"),
+    ("@sound-settings", "Sound", "Output, category volumes and capture", "audio-volume-high-symbolic", "violet", "audio volume settings"),
+    ("@notification-settings", "Notifications", "Control when notifications appear", "preferences-system-notifications-symbolic", "blue", "notifications mute settings"),
 ];
 
 fn tools(list: &[Tool]) -> Vec<Item> {
@@ -408,6 +414,7 @@ pub struct Hub {
     pub next_event: gtk::Box,
 
     pub page: Cell<&'static str>,
+    settings_cleanup: RefCell<Option<Box<dyn FnOnce()>>>,
     grid: RefCell<Vec<(gtk::Button, Item)>>,
     selected: Cell<usize>,
     columns: Cell<usize>,
@@ -603,23 +610,15 @@ impl Hub {
 
     pub fn run_external(&self, args: &[&str], (name, symbol, matching): Toast) {
         let argv: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
-        launch::announce_command(name, symbol, matching);
+        launch::announce_command(name, symbol, matching, launch::Origin::Hub);
         match gio::Subprocess::newv(&argv, SubprocessFlags::NONE) {
             Ok(_) => self.handle.close(),
             Err(e) => self.error(e.message()),
         }
     }
 
-    /// `dmon <args>` in a terminal that waits before it closes.
-    pub fn run_in_terminal(&self, title: &str, script: &str, hint: &str, toast: (&str, &str)) {
-        let Some(terminal) = terminal() else { return self.error(hint) };
-        let matching = format!("{title},{terminal}");
-        let args = [terminal, "--title", title, "-e", "sh", "-c", script, &dmon()];
-        self.run_external(&args, (toast.0, toast.1, &matching));
-    }
-
     fn open_uri(&self, target: &str, uri: &str, label: &str) {
-        launch::announce_uri(target, label);
+        launch::announce_uri(target, label, launch::Origin::Hub);
         match gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>) {
             Ok(()) => self.handle.close(),
             Err(e) => self.error(e.message()),
@@ -648,7 +647,7 @@ impl Hub {
             return self.run_checked(&["swaymsg", "workspace", &Value::from(name).to_string()], None, None);
         }
         if let Some(app) = self.apps.get(&item.id) {
-            launch::announce(app.upcast_ref());
+            launch::announce(app.upcast_ref(), launch::Origin::Hub);
             let context = gdk::Display::default().and_then(|d| d.app_launch_context());
             if let Err(e) = app.launch(&[], context.as_ref()) {
                 return self.error(e.message());
@@ -661,6 +660,10 @@ impl Hub {
         let dmon = dmon();
         match item.id.as_str() {
             "@settings" => self.show_preferences(),
+            "@wifi-settings" => self.show_wifi_settings(),
+            "@hotspot-settings" => self.show_hotspot_settings(None, false),
+            "@sound-settings" => self.show_sound_settings(),
+            "@notification-settings" => self.show_notification_settings(),
             "@pins" => self.show_pins(None),
             "@themes" => self.show_themes(),
             "@about" => self.show_about(),
@@ -731,6 +734,7 @@ impl Hub {
     // ---- pages ----
 
     pub fn reset(&self, page: &'static str) {
+        self.cleanup_settings();
         self.page.set(page);
         self.theme_rows.borrow_mut().clear();
         self.file_cards.borrow_mut().clear();
@@ -748,7 +752,7 @@ impl Hub {
     fn update_nav(&self) {
         let active = match self.page.get() {
             "search" | "apps" | "pins" => "home",
-            "themes" | "about" | "account" => "preferences",
+            "themes" | "about" | "account" | "wifi-settings" | "hotspot-settings" | "sound-settings" | "notification-settings" => "preferences",
             page => page,
         };
         for entry in self.nav.borrow().iter() {
@@ -770,6 +774,10 @@ impl Hub {
     }
 
     fn back(self: &Rc<Self>) {
+        if self.page.get().ends_with("-settings") {
+            self.show_preferences();
+            return;
+        }
         self.search_changed();
         self.entry.grab_focus();
     }
@@ -1024,8 +1032,55 @@ impl Hub {
 
     fn show_preferences(self: &Rc<Self>) {
         self.reset("preferences");
-        self.populate_grid(tools(&QUICK).into_iter().chain(tools(&INTERNAL)).collect());
-        let card = self.card("Sound & Capture", "camera-photo-symbolic", None);
+        self.populate_grid(
+            tools(&SETTINGS).into_iter().chain(tools(&QUICK)).chain(tools(&INTERNAL).into_iter().filter(|item| item.id != "@settings")).collect(),
+        );
+        self.add_notification_settings();
+        self.entry.grab_focus();
+    }
+
+    fn show_wifi_settings(self: &Rc<Self>) {
+        self.reset("wifi-settings");
+        self.page_header("Wi-Fi Settings");
+        let panel = column(0, "settings-panel");
+        let hub = Rc::downgrade(self);
+        let cleanup = crate::wifi::populate(self.handle, &panel, move |confirm| {
+            if let Some(hub) = hub.upgrade().filter(|hub| hub.page.get() == "wifi-settings") {
+                hub.show_hotspot_settings(None, confirm);
+            }
+        });
+        self.settings_cleanup.replace(Some(cleanup));
+        self.add(&panel);
+    }
+
+    fn show_hotspot_settings(self: &Rc<Self>, password: Option<bool>, confirm: bool) {
+        self.reset("hotspot-settings");
+        self.page_header("Hotspot");
+        let panel = column(0, "settings-panel");
+        let cleanup = crate::hotspotpanel::populate(self.handle, &panel, None, password, confirm);
+        self.settings_cleanup.replace(Some(cleanup));
+        self.add(&panel);
+    }
+
+    fn show_notification_settings(self: &Rc<Self>) {
+        self.reset("notification-settings");
+        self.page_header("Notification Settings");
+        self.add_notification_settings();
+    }
+
+    fn add_notification_settings(&self) {
+        let notifications = self.card("Notifications", "preferences-system-notifications-symbolic", None);
+        notifications.pack_start(&crate::notification_mute::row(), false, false, 0);
+        self.add(&notifications);
+    }
+
+    fn show_sound_settings(self: &Rc<Self>) {
+        self.reset("sound-settings");
+        self.page_header("Sound Settings");
+        let panel = column(0, "settings-panel");
+        self.settings_cleanup.replace(Some(crate::volume::populate(&panel)));
+        self.add(&panel);
+        let card = self.card("Capture", "camera-photo-symbolic", None);
         let row = row_box(10, "");
         let titles = column(2, "");
         titles.pack_start(&text("Screenshot sound", ""), false, false, 0);
@@ -1044,7 +1099,19 @@ impl Hub {
         row.pack_end(&toggle, false, false, 0);
         card.pack_start(&row, false, false, 0);
         self.add(&card);
-        self.entry.grab_focus();
+        let advanced = Item::new("", "Advanced audio controls", "Manage devices and stream routing", "audio-volume-high-symbolic", "fg", "");
+        self.add(&self.row(&advanced, true, |hub| {
+            match crate::volume::open_advanced() {
+                Ok(()) => hub.handle.close(),
+                Err(error) => hub.error(&error),
+            }
+        }));
+    }
+
+    fn cleanup_settings(&self) {
+        if let Some(cleanup) = self.settings_cleanup.take() {
+            cleanup();
+        }
     }
 
     fn set_screenshot_sound(self: &Rc<Self>, toggle: &gtk::Switch, on: bool) {
@@ -1620,6 +1687,7 @@ impl Hub {
     }
 
     fn close(&self) {
+        self.cleanup_settings();
         self.stop_meters();
         for timer in [&self.appearance_timer, &self.palette_timer] {
             if let Some(timer) = timer.take() {
@@ -1768,7 +1836,7 @@ pub fn build(handle: Handle) -> Popup {
         .filter_map(|a| Some((a.id().filter(|i| !i.is_empty())?.to_string(), a.downcast().ok()?)))
         .collect();
     let mut items: Vec<Item> = apps.iter().map(|(id, app)| ui::app_item(id, app.upcast_ref())).collect();
-    items.extend([&QUICK, &INTERNAL, &POWER].into_iter().flat_map(|list| tools(list)));
+    items.extend([QUICK.as_slice(), &INTERNAL, &POWER, &SETTINGS].into_iter().flat_map(tools));
     let aliases = default_apps(&apps);
     let defaults = aliases.iter().map(|a| a.id.clone()).chain(PINNABLE_TOOLS.map(String::from)).collect();
     let notice = text("", "error");
@@ -1801,6 +1869,7 @@ pub fn build(handle: Handle) -> Popup {
         identity: row_box(0, ""),
         next_event: middle(row_box(0, "")),
         page: Cell::new("home"),
+        settings_cleanup: RefCell::default(),
         grid: RefCell::default(),
         selected: Cell::new(0),
         columns: Cell::new(2),
@@ -1856,7 +1925,6 @@ pub fn build(handle: Handle) -> Popup {
     body.pack_start(&main, true, true, 0);
     frame.pack_start(&body, true, true, 0);
     hub.fill_identity();
-    hub.build_home();
     hub.watch_appearance();
 
     let keyed = hub.clone();
@@ -1865,6 +1933,7 @@ pub fn build(handle: Handle) -> Popup {
     });
 
     let (opened, shown) = (hub.clone(), window.clone());
+    let settings = host::arg_value("--settings");
     Popup {
         window,
         show: Box::new(move || {
@@ -1879,7 +1948,19 @@ pub fn build(handle: Handle) -> Popup {
             opened.refresh_backdrop();
             motion::clear_background(&shown, !opened.palette.borrow().light);
             shown.show_all();
-            opened.entry.grab_focus();
+            match settings.as_deref() {
+                Some("wifi") => opened.show_wifi_settings(),
+                Some("hotspot") => opened.show_hotspot_settings(None, false),
+                Some("hotspot-edit") => opened.show_hotspot_settings(Some(false), false),
+                Some("hotspot-password") => opened.show_hotspot_settings(Some(true), false),
+                Some("sound") => opened.show_sound_settings(),
+                Some("notifications") => opened.show_notification_settings(),
+                Some(_) => opened.show_preferences(),
+                None => {
+                    opened.build_home();
+                    opened.entry.grab_focus();
+                }
+            }
             reveal.set_reveal_child(true);
             opened.cover_other_monitors();
             opened.load_files();

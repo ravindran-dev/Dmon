@@ -54,11 +54,18 @@ fn band(state: &State) -> &str {
 }
 
 fn valid_ssid(text: &str) -> Option<&'static str> {
-    (!(1..=32).contains(&text.len())).then_some("Name must be 1–32 bytes")
+    if !(1..=32).contains(&text.len()) {
+        Some("Network name must be 1–32 bytes.")
+    } else if text.chars().any(char::is_control) || text.trim().is_empty() {
+        Some("Enter a visible network name.")
+    } else {
+        None
+    }
 }
 
 fn valid_password(text: &str) -> Option<&'static str> {
-    (!(text.is_ascii() && (8..=63).contains(&text.len()))).then_some("Use 8–63 ASCII characters")
+    (!(8..=63).contains(&text.len()) || text.bytes().any(|b| !(b' '..=b'~').contains(&b)))
+        .then_some("Use 8–63 printable ASCII characters.")
 }
 
 fn valid_alias(text: &str) -> Option<&'static str> {
@@ -92,10 +99,15 @@ fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
     ui::text(text, classes, 0.0, Some(36))
 }
 
-fn text_button(text: &str, primary: bool, clicked: impl Fn() + 'static) -> gtk::Button {
+fn styled_button(text: &str, primary: bool) -> gtk::Button {
     let button = gtk::Button::with_label(text);
     button.style_context().add_class("hs-btn");
     set_class(&button, "hs-btn-primary", primary);
+    button
+}
+
+fn text_button(text: &str, primary: bool, clicked: impl Fn() + 'static) -> gtk::Button {
+    let button = styled_button(text, primary);
     button.connect_clicked(move |_| clicked());
     button
 }
@@ -174,10 +186,14 @@ impl Rows {
 
 struct View {
     handle: Handle,
-    window: gtk::Window,
+    window: Option<gtk::Window>,
+    active: Cell<bool>,
+    pages: gtk::Stack,
     body: gtk::Box,
     status: gtk::Label,
     error: gtk::Label,
+    feedback: gtk::Label,
+    settings_link: gtk::ListBoxRow,
     switch: gtk::Switch,
     switch_handler: RefCell<Option<glib::SignalHandlerId>>,
     spinner: gtk::Spinner,
@@ -192,9 +208,142 @@ struct View {
     read_again: Cell<bool>,
     confirming: Cell<bool>,
     body_stale: Cell<bool>,
+    settings: SettingsForm,
+}
+
+struct SettingsForm {
+    page: gtk::Box,
+    controls: gtk::Box,
+    original_name: RefCell<String>,
+    name: gtk::Entry,
+    password: gtk::Entry,
+    show_password: gtk::Button,
+    message: gtk::Label,
+    cancel: gtk::Button,
+    save: gtk::Button,
+}
+
+impl SettingsForm {
+    fn new() -> Self {
+        use gtk::Orientation::{Horizontal, Vertical};
+        let page = boxed(Vertical, 0, &[]);
+        let header = boxed(Vertical, 0, &["wifi-header"]);
+        header.pack_start(&label("Hotspot Settings", &["title"], 0.0), false, false, 0);
+        page.pack_start(&header, false, false, 0);
+        page.pack_start(&separator(), false, false, 0);
+
+        let controls = boxed(Vertical, 10, &["hs-settings"]);
+        let name = gtk::Entry::new();
+        let password = gtk::Entry::new();
+        for entry in [&name, &password] {
+            entry.style_context().add_class("wifi-password");
+            entry.set_width_chars(1);
+            entry.set_hexpand(true);
+        }
+        password.set_input_purpose(gtk::InputPurpose::Password);
+        password.set_placeholder_text(Some("Keep current password"));
+        password.set_visibility(false);
+
+        let name_label = label("Network name", &["hs-key"], 0.0);
+        name_label.set_mnemonic_widget(Some(&name));
+        let name_field = boxed(Vertical, 4, &[]);
+        name_field.pack_start(&name_label, false, false, 0);
+        name_field.pack_start(&name, false, false, 0);
+        controls.pack_start(&name_field, false, false, 0);
+
+        let show_password = styled_button("Show", false);
+        let typed = password.clone();
+        show_password.connect_clicked(move |button| {
+            let visible = !gtk::prelude::EntryExt::is_visible(&typed);
+            typed.set_visibility(visible);
+            button.set_label(if visible { "Hide" } else { "Show" });
+        });
+        let password_label = label("New password", &["hs-key"], 0.0);
+        password_label.set_mnemonic_widget(Some(&password));
+        let password_field = boxed(Vertical, 4, &[]);
+        let password_row = boxed(Horizontal, 6, &[]);
+        password_row.pack_start(&password, true, true, 0);
+        password_row.pack_end(&show_password, false, false, 0);
+        password_field.pack_start(&password_label, false, false, 0);
+        password_field.pack_start(&password_row, false, false, 0);
+
+        let message = wrapped("", &["hs-hint"]);
+        let (typed, status) = (password.clone(), message.clone());
+        let generate = text_button("Generate password", false, move || {
+            let generated = ctl::new_password();
+            if generated.is_empty() {
+                status.set_text("Could not generate a password.");
+                set_class(&status, "hs-invalid", true);
+            } else {
+                typed.set_text(&generated);
+                typed.grab_focus();
+                typed.set_position(-1);
+            }
+        });
+        let password_actions = boxed(Horizontal, 6, &[]);
+        password_actions.pack_start(&label("8–63 characters", &["hs-hint"], 0.0), false, false, 0);
+        password_actions.pack_end(&generate, false, false, 0);
+        password_field.pack_start(&password_actions, false, false, 0);
+        controls.pack_start(&password_field, false, false, 0);
+
+        let radio = boxed(Vertical, 2, &["hs-radio"]);
+        radio.pack_start(&label("Channel · Automatic", &["hs-key"], 0.0), false, false, 0);
+        radio.pack_start(&wrapped("Dmon picks a channel based on your Wi-Fi connection.", &["hs-hint"]), false, false, 0);
+        controls.pack_start(&radio, false, false, 0);
+        controls.pack_start(&message, false, false, 0);
+        let actions = boxed(Horizontal, 6, &[]);
+        actions.set_halign(gtk::Align::End);
+        let cancel = styled_button("Cancel", false);
+        let save = styled_button("Save settings", true);
+        actions.pack_start(&cancel, false, false, 0);
+        actions.pack_start(&save, false, false, 0);
+        controls.pack_start(&actions, false, false, 0);
+        page.pack_start(&controls, false, false, 0);
+
+        Self { page, controls, original_name: RefCell::default(), name, password, show_password, message, cancel, save }
+    }
+
+    fn reset_password(&self) {
+        self.password.set_text("");
+        self.password.set_visibility(false);
+        self.show_password.set_label("Show");
+    }
+
+    fn connect(&self, view: &Rc<View>) {
+        let weak = Rc::downgrade(view);
+        self.cancel.connect_clicked(move |_| {
+            if let Some(view) = weak.upgrade() {
+                view.close_settings();
+            }
+        });
+        let weak = Rc::downgrade(view);
+        self.save.connect_clicked(move |_| {
+            if let Some(view) = weak.upgrade() {
+                view.save_settings();
+            }
+        });
+        for entry in [&self.name, &self.password] {
+            let weak = Rc::downgrade(view);
+            entry.connect_activate(move |_| {
+                if let Some(view) = weak.upgrade() {
+                    view.save_settings();
+                }
+            });
+        }
+    }
 }
 
 impl View {
+    fn is_open(&self) -> bool {
+        self.active.get() && self.handle.is_open()
+    }
+
+    fn keyboard_mode(&self, mode: KeyboardMode) {
+        if let Some(window) = &self.window {
+            window.set_keyboard_mode(mode);
+        }
+    }
+
     /// Run blocking work in the background, then `done` with its result here.
     fn work<T: Send + 'static>(
         self: &Rc<Self>,
@@ -204,7 +353,7 @@ impl View {
         let view = self.clone();
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(work).await.unwrap_or_else(|_| Err("Hotspot action failed".into()));
-            if view.handle.is_open() {
+            if view.is_open() {
                 done(&view, result);
             }
         });
@@ -238,7 +387,7 @@ impl View {
                     view.state.borrow_mut().get_or_insert_default();
                 }
             }
-            if view.confirming.get() || view.editing() {
+            if view.confirming.get() || view.editing() || view.in_settings() {
                 view.body_stale.set(true);
                 view.show_status();
             } else {
@@ -251,12 +400,110 @@ impl View {
         self.editors.borrow().iter().any(|e| e.reveals_child())
     }
 
+    fn in_settings(&self) -> bool {
+        self.pages.visible_child_name().as_deref() == Some("settings")
+    }
+
+    fn show_settings(&self, password: bool) {
+        if self.window.is_some() {
+            if password {
+                ui::open_popup_from(self.handle, &["hub", "--settings", "hotspot-password"]);
+            } else {
+                ui::open_popup_from(self.handle, &["hub", "--settings", "hotspot-edit"]);
+            }
+        } else {
+            self.open_settings(password);
+        }
+    }
+
+    fn open_settings(&self, password: bool) {
+        if self.busy.get() {
+            return;
+        }
+        let state = self.state.borrow();
+        let Some(state) = state.as_ref().filter(|s| s.exists) else { return };
+        let form = &self.settings;
+        form.original_name.replace(state.ssid.clone());
+        form.name.set_text(&state.ssid);
+        form.reset_password();
+        form.message.set_text(if state.active {
+            "Changes apply the next time you start the hotspot."
+        } else {
+            ""
+        });
+        set_class(&form.message, "hs-invalid", false);
+        self.error.hide();
+        self.pages.set_transition_duration(if motion::motion_enabled() { 160 } else { 0 });
+        self.pages.set_visible_child_name("settings");
+        self.keyboard_mode(KeyboardMode::Exclusive);
+        if password {
+            form.password.grab_focus();
+        } else {
+            form.name.grab_focus();
+            form.name.set_position(-1);
+        }
+    }
+
+    fn close_settings(self: &Rc<Self>) {
+        self.settings.reset_password();
+        self.keyboard_mode(KeyboardMode::OnDemand);
+        self.pages.set_visible_child_name("overview");
+        self.render_later();
+    }
+
+    fn save_settings(self: &Rc<Self>) {
+        if self.busy.get() {
+            return;
+        }
+        let form = &self.settings;
+        let name = form.name.text().to_string();
+        let password = form.password.text().to_string();
+        let name = (name != *form.original_name.borrow()).then_some(name);
+        let password = (!password.is_empty()).then_some(password);
+        let invalid = name.as_deref().and_then(valid_ssid).or_else(|| password.as_deref().and_then(valid_password));
+        if let Some(message) = invalid {
+            form.message.set_text(message);
+            set_class(&form.message, "hs-invalid", true);
+            return;
+        }
+        if name.is_none() && password.is_none() {
+            self.close_settings();
+            return;
+        }
+        self.busy.set(true);
+        form.controls.set_sensitive(false);
+        form.message.set_text("Saving…");
+        set_class(&form.message, "hs-invalid", false);
+        let saved_password = password.clone();
+        self.work(move || ctl::save_settings(name.as_deref(), password.as_deref()), move |view, result| {
+            view.busy.set(false);
+            view.settings.controls.set_sensitive(true);
+            if let Err(message) = result {
+                view.settings.message.set_text(&message);
+                set_class(&view.settings.message, "hs-invalid", true);
+                return;
+            }
+            if saved_password.is_some() {
+                view.password.replace(saved_password);
+                view.password_visible.set(false);
+            }
+            view.feedback.set_text(if view.state.borrow().as_ref().is_some_and(|s| s.active) {
+                "Settings saved. Turn the hotspot off and back on to use them."
+            } else {
+                "Hotspot settings saved."
+            });
+            view.feedback.show();
+            view.close_settings();
+            view.reload();
+        });
+    }
+
     fn show_error(self: &Rc<Self>, message: &str) {
         self.error.set_text(&message.trim().chars().take(220).collect::<String>());
         self.error.show();
         let view = Rc::downgrade(self);
         glib::timeout_add_seconds_local_once(6, move || {
-            if let Some(view) = view.upgrade().filter(|v| v.handle.is_open()) {
+            if let Some(view) = view.upgrade().filter(|v| v.is_open()) {
                 view.error.hide();
             }
         });
@@ -281,6 +528,7 @@ impl View {
         let Some(state) = state.as_ref().filter(|_| !self.busy.get()) else { return };
         self.set_switch(state.active);
         self.switch.set_sensitive(true);
+        self.settings_link.set_sensitive(state.exists);
         self.spin(false);
         self.status.set_text(&if !state.exists {
             "Not set up yet".into()
@@ -302,7 +550,7 @@ impl View {
     fn render_later(self: &Rc<Self>) {
         let view = self.clone();
         glib::idle_add_local_once(move || {
-            if view.handle.is_open() && view.state.borrow().is_some() {
+            if view.is_open() && view.state.borrow().is_some() {
                 view.render();
             }
         });
@@ -356,17 +604,12 @@ impl View {
         self.add(&section("Network"));
         let net = Rows::new();
         let view = self.clone();
-        let (editor, open) = self.editor("Network name", &state.ssid, valid_ssid, false, move |name| {
-            view.modify("Name saved", None, move || {
-                ctl::nmcli(&["connection", "modify", ctl::PROFILE, "802-11-wireless.ssid", &name]).map(drop)
-            })
-        });
-        net.add_value("Name", &short(&state.ssid, &["hs-value"], 16), Some(open), &[]);
-        net.add(&editor_row(&editor), None);
+        let name = short(&state.ssid, &["hs-value"], 16);
+        net.add_value("Name", &name, Some(Rc::new(move || view.show_settings(false))), &[]);
 
         let visible = self.password_visible.get();
         let password = self.password.borrow().clone().filter(|_| visible);
-        let value = label(password.as_deref().unwrap_or("••••••••••"), &["hs-value", "hs-mono"], 0.0);
+        let value = short(password.as_deref().unwrap_or("••••••••••"), &["hs-value", "hs-mono"], 16);
         value.set_selectable(visible);
         let view = self.clone();
         let (glyph, tip) = if visible { ("\u{F0209}", "Hide password") } else { ("\u{F0208}", "Show password") };
@@ -379,12 +622,7 @@ impl View {
         let view = self.clone();
         let copy = icon_button("\u{F018F}", "Copy password", move || view.with_password(|view, p| view.copy(p)));
         let view = self.clone();
-        let (editor, open) = self.editor("New password", "", valid_password, true, move |psk| {
-            let saved = psk.clone();
-            view.modify("Password saved", Some(saved), move || ctl::set_psk(&psk))
-        });
-        net.add_value("Password", &value, Some(open), &[&eye, &copy]);
-        net.add(&editor_row(&editor), None);
+        net.add_value("Password", &value, Some(Rc::new(move || view.show_settings(true))), &[&eye, &copy]);
         let mut security = format!("WPA2 · {}", band(state));
         if !["", "0"].contains(&state.channel.as_str()) {
             security.push_str(&format!(" · ch {}", state.channel));
@@ -476,7 +714,7 @@ impl View {
         actions.set_halign(gtk::Align::End);
         actions.set_margin_top(6);
         let (view, mac) = (self.clone(), device.mac.clone());
-        let (editor, open) = self.editor("Device name", &device.name, valid_alias, false, move |alias| {
+        let (editor, open) = self.editor(&device.name, move |alias| {
             let mac = mac.clone();
             view.then_reload(move || ctl::rename(&mac, &alias), None);
         });
@@ -514,10 +752,7 @@ impl View {
     /// An entry with Cancel and Save that slides open in place.
     fn editor(
         self: &Rc<Self>,
-        placeholder: &str,
         initial: &str,
-        invalid: fn(&str) -> Option<&'static str>,
-        secret: bool,
         save: impl Fn(String) + 'static,
     ) -> (gtk::Revealer, Action) {
         let reveal = gtk::Revealer::new();
@@ -532,30 +767,23 @@ impl View {
         let form = boxed(gtk::Orientation::Vertical, 6, &["hs-editor"]);
         let entry = gtk::Entry::new();
         entry.style_context().add_class("wifi-password");
-        entry.set_placeholder_text(Some(placeholder));
-        if secret {
-            entry.set_visibility(false);
-            entry.set_icon_from_icon_name(gtk::EntryIconPosition::Secondary, Some("view-reveal-symbolic"));
-            entry.connect_icon_press(|e, _, _| e.set_visibility(!gtk::prelude::EntryExt::is_visible(e)));
-        }
-        let advice = if secret {
-            "8–63 characters · Enter to save · Esc to cancel"
-        } else {
-            "1–32 bytes · Enter to save · Esc to cancel"
-        };
+        entry.set_placeholder_text(Some("Device name"));
+        let advice = "1–64 characters · Enter to save · Esc to cancel";
         let hint = label("", &["secondary", "hs-hint"], 0.0);
         let line = boxed(gtk::Orientation::Horizontal, 6, &[]);
         line.set_halign(gtk::Align::End);
 
-        let (window, editor) = (self.window.clone(), reveal.clone());
+        let (view, editor) = (Rc::downgrade(self), reveal.clone());
         let close = Rc::new(move || {
             editor.set_reveal_child(false);
-            window.set_keyboard_mode(KeyboardMode::OnDemand);
+            if let Some(view) = view.upgrade() {
+                view.keyboard_mode(KeyboardMode::OnDemand);
+            }
         });
         let (typed, shown, done) = (entry.clone(), hint.clone(), close.clone());
         let submit = Rc::new(move || {
             let value = typed.text().to_string();
-            if let Some(message) = invalid(&value) {
+            if let Some(message) = valid_alias(&value) {
                 shown.set_text(message);
                 set_class(&shown, "hs-invalid", true);
                 return;
@@ -582,7 +810,7 @@ impl View {
             set_class(&hint, "hs-invalid", false);
             editor.set_reveal_child(!editor.reveals_child());
             if editor.reveals_child() {
-                view.window.set_keyboard_mode(KeyboardMode::Exclusive);
+                view.keyboard_mode(KeyboardMode::Exclusive);
                 entry.grab_focus();
             }
         };
@@ -612,7 +840,7 @@ impl View {
                 view.confirming.set(false);
                 let view = view.clone();
                 glib::idle_add_local_once(move || {
-                    if view.handle.is_open() {
+                    if view.is_open() {
                         view.render();
                         then(&view);
                     }
@@ -658,6 +886,7 @@ impl View {
         if self.busy.get() {
             return;
         }
+        self.feedback.hide();
         if !on {
             self.begin("Stopping…");
             return self.work(ctl::stop, |view, result| {
@@ -713,25 +942,6 @@ impl View {
         });
     }
 
-    fn modify(
-        self: &Rc<Self>,
-        message: &'static str,
-        password: Option<String>,
-        work: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) {
-        self.work(work, move |view, result| {
-            if let Err(message) = result {
-                return view.show_error(&message);
-            }
-            if password.is_some() {
-                view.password.replace(password);
-            }
-            let active = view.state.borrow().as_ref().is_some_and(|s| s.active);
-            view.status.set_text(&format!("{message}{}", if active { " · restart hotspot to apply" } else { "" }));
-            view.reload();
-        });
-    }
-
     fn with_password(self: &Rc<Self>, then: impl FnOnce(&Rc<Self>, &str) + 'static) {
         let known = self.password.borrow().clone();
         if let Some(password) = known {
@@ -773,15 +983,41 @@ fn watch_files(view: &Rc<View>) -> Option<gio::FileMonitor> {
 }
 
 pub fn build(handle: Handle) -> Popup {
-    use gtk::Orientation::{Horizontal, Vertical};
     ui::spawn(&["pkill", "-x", "rofi"]);
     let window = ui::overlay("wifi-popup", "hotspot", KeyboardMode::OnDemand);
     window.style_context().add_class("wifi-popup");
-    let root = boxed(Vertical, 0, &["wifi-popup-panel"]);
+    let root = boxed(gtk::Orientation::Vertical, 0, &["wifi-popup-panel"]);
     root.set_halign(gtk::Align::End);
     root.set_valign(gtk::Align::Start);
     root.set_size_request(WIDTH, -1);
     window.add(&root);
+    let cleanup = populate(handle, &root, Some(&window), None, host::has_arg("--confirm-start"));
+    ui::close_on_outside_click(&window, &root, handle);
+
+    let (shown, panel) = (window.clone(), root.clone());
+    Popup {
+        window,
+        show: Box::new(move || motion::show_at_button(&shown, &panel, "hotspot", BAR_HEIGHT, GAP)),
+        cleanup,
+    }
+}
+
+pub fn populate(
+    handle: Handle,
+    root: &gtk::Box,
+    window: Option<&gtk::Window>,
+    edit_password: Option<bool>,
+    confirm_start: bool,
+) -> Box<dyn FnOnce()> {
+    use gtk::Orientation::{Horizontal, Vertical};
+    let pages = gtk::Stack::new();
+    pages.set_vhomogeneous(false);
+    pages.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
+    root.pack_start(&pages, false, false, 0);
+    let overview = boxed(Vertical, 0, &[]);
+    pages.add_named(&overview, "overview");
+    let form = SettingsForm::new();
+    pages.add_named(&form.page, "settings");
 
     let head = boxed(Horizontal, 0, &["wifi-header"]);
     let titles = boxed(Vertical, 2, &[]);
@@ -795,33 +1031,42 @@ pub fn build(handle: Handle) -> Popup {
     let spinner = gtk::Spinner::new();
     spinner.set_no_show_all(true);
     head.pack_end(&spinner, false, false, 8);
-    root.pack_start(&head, false, false, 0);
+    overview.pack_start(&head, false, false, 0);
     let error = wrapped("", &["hs-error"]);
     error.set_no_show_all(true);
-    root.pack_start(&error, false, false, 0);
+    overview.pack_start(&error, false, false, 0);
+    let feedback = wrapped("", &["hs-feedback"]);
+    feedback.set_no_show_all(true);
+    overview.pack_start(&feedback, false, false, 0);
     let body = boxed(Vertical, 0, &[]);
-    root.pack_start(&body, false, false, 0);
+    overview.pack_start(&body, false, false, 0);
 
     let footer = boxed(Vertical, 0, &[]);
     footer.pack_start(&separator(), false, false, 0);
     let settings = Rows::new();
     let row = gtk::ListBoxRow::new();
+    row.set_sensitive(false);
     row.style_context().add_class("wifi-row");
     row.style_context().add_class("hs-footer-row");
     let line = boxed(Horizontal, 8, &[]);
-    let link = label("Hotspot Settings…", &["hs-link"], 0.0);
+    let link = label("Hotspot Settings", &["hs-link"], 0.0);
     link.set_hexpand(true);
     line.pack_start(&link, true, true, 0);
+    line.pack_end(&label(CHEVRON, &["hs-chevron"], 0.0), false, false, 0);
     row.add(&line);
     footer.pack_start(&settings.list, false, false, 0);
-    root.pack_end(&footer, false, false, 0);
+    overview.pack_end(&footer, false, false, 0);
 
     let view = Rc::new(View {
         handle,
-        window: window.clone(),
+        window: window.cloned(),
+        active: Cell::new(true),
+        pages,
         body,
         status,
         error,
+        feedback,
+        settings_link: row.clone(),
         switch: switch.clone(),
         switch_handler: RefCell::default(),
         spinner,
@@ -836,14 +1081,14 @@ pub fn build(handle: Handle) -> Popup {
         read_again: Cell::new(false),
         confirming: Cell::new(false),
         body_stale: Cell::new(false),
+        settings: form,
     });
-    let v = view.clone();
+    view.settings.connect(&view);
+    let weak = Rc::downgrade(&view);
     settings.add(&row, Some(Rc::new(move || {
-        let uuid = v.state.borrow().as_ref().map(|s| s.uuid.clone()).unwrap_or_default();
-        let edit = format!("--edit={uuid}");
-        let command = ["nm-connection-editor", edit.as_str()];
-        ui::spawn(if uuid.is_empty() { &command[..1] } else { &command });
-        ui::close_later(handle);
+        if let Some(view) = weak.upgrade() {
+            view.show_settings(false);
+        }
     })));
     let v = view.clone();
     let id = switch.connect_state_set(move |_, on| {
@@ -852,33 +1097,37 @@ pub fn build(handle: Handle) -> Popup {
         glib::Propagation::Stop
     });
     view.switch_handler.replace(Some(id));
-    ui::close_on_outside_click(&window, &root, handle);
-    let v = view.clone();
-    window.connect_key_press_event(move |window, event| {
-        if event.keyval() != key::Escape {
-            return glib::Propagation::Proceed;
-        }
-        if v.editing() {
-            let editors = v.editors.borrow().clone();
-            editors.iter().for_each(|e| e.set_reveal_child(false));
-            window.set_keyboard_mode(KeyboardMode::OnDemand);
-        } else {
-            ui::close_later(handle);
-        }
-        glib::Propagation::Stop
-    });
+    if let Some(window) = window {
+        let v = view.clone();
+        window.connect_key_press_event(move |window, event| {
+            if event.keyval() != key::Escape {
+                return glib::Propagation::Proceed;
+            }
+            if v.editing() {
+                let editors = v.editors.borrow().clone();
+                editors.iter().for_each(|e| e.set_reveal_child(false));
+                window.set_keyboard_mode(KeyboardMode::OnDemand);
+            } else {
+                ui::close_later(handle);
+            }
+            glib::Propagation::Stop
+        });
+    }
 
     view.loading();
     view.reload();
-    if host::has_arg("--confirm-start") {
-        // handed over by the Wi-Fi popup: starting would disconnect Wi-Fi
+    if confirm_start || edit_password.is_some() {
         let v = view.clone();
         glib::spawn_future_local(async move {
-            while v.handle.is_open() && v.state.borrow().is_none() {
+            while v.is_open() && v.state.borrow().is_none() {
                 glib::timeout_future(Duration::from_millis(30)).await;
             }
-            if v.handle.is_open() {
-                v.toggle(true);
+            if v.is_open() {
+                if let Some(password) = edit_password {
+                    v.open_settings(password);
+                } else {
+                    v.toggle(true);
+                }
             }
         });
     }
@@ -901,7 +1150,7 @@ pub fn build(handle: Handle) -> Popup {
     let (v, watching) = (view.clone(), subscription.clone());
     glib::spawn_future_local(async move {
         if let Some(nm) = crate::nm::Nm::connect().await {
-            if v.handle.is_open() {
+            if v.is_open() {
                 let view = v.clone();
                 watching.replace(Some(nm.watch(move || view.reload())));
             }
@@ -916,18 +1165,15 @@ pub fn build(handle: Handle) -> Popup {
         glib::ControlFlow::Continue
     });
 
-    let (shown, panel) = (window.clone(), root.clone());
-    Popup {
-        window,
-        show: Box::new(move || motion::show_at_button(&shown, &panel, "hotspot", BAR_HEIGHT, GAP)),
-        cleanup: Box::new(move || {
-            poll.remove();
-            subscription.take();
-            for monitor in monitor.take().into_iter().chain(parent) {
-                monitor.cancel();
-            }
-        }),
-    }
+    Box::new(move || {
+        view.active.set(false);
+        view.settings.reset_password();
+        poll.remove();
+        subscription.take();
+        for monitor in monitor.take().into_iter().chain(parent) {
+            monitor.cancel();
+        }
+    })
 }
 
 /// The bar's right click: toggle without the panel, unless starting would cut

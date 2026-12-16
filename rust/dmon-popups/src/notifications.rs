@@ -417,7 +417,6 @@ struct View {
     handle: Handle,
     window_box: gtk::Box,
     last_window: RefCell<Option<Window>>,
-    dnd: gtk::Button,
     mute: gtk::Button,
     count: gtk::Label,
     clear: gtk::Button,
@@ -474,14 +473,6 @@ impl View {
 
     fn reload(self: &Rc<Self>) {
         self.reload_window();
-        let dnd = mako(&["mode"]).is_some_and(|m| m.lines().any(|l| l == "do-not-disturb"));
-        set_class(&self.dnd, "active", dnd);
-        self.dnd.set_label(if dnd { "\u{F009B}" } else { "\u{F009A}" });
-        self.dnd.set_tooltip_text(Some(if dnd {
-            "Do Not Disturb: ON (click to turn off)"
-        } else {
-            "Do Not Disturb: OFF (click to turn on)"
-        }));
         let (ok, volume) = util::run(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], Duration::from_millis(1500));
         let muted = ok && volume.contains("[MUTED]");
         set_class(&self.mute, "active", muted);
@@ -706,12 +697,10 @@ pub fn build(handle: Handle) -> Popup {
     let runs = |glyph: &str, tip: &str, classes: &[&str], command: Vec<String>| {
         icon_button(glyph, tip, classes, move || close_then(handle, command.clone()))
     };
-    let dnd = icon_button("\u{F009B}", "Do Not Disturb", &["jak-quick-btn"], || {});
     let mute = icon_button("\u{F075F}", "Mute Audio", &["jak-quick-btn"], || {});
     let lock = vec![dmon.to_string_lossy().into_owned(), "lock".into()];
     for button in [
         &runs("\u{F033E}", "Lock Screen", &["jak-quick-btn"], lock),
-        &dnd,
         &mute,
         &runs("\u{F05A9}", "Wi-Fi", &["jak-quick-btn"], vec![popup.clone(), "wifi".into()]),
         &runs("\u{F00AF}", "Bluetooth", &["jak-quick-btn"], vec![popup.clone(), "bluetooth".into()]),
@@ -744,9 +733,14 @@ pub fn build(handle: Handle) -> Popup {
     clear.set_tooltip_text(Some("Clear all notifications"));
     clear.style_context().add_class("jak-clear-btn");
     head.pack_start(&clear, false, false, 0);
+    let settings = icon_button("\u{F0493}", "Notification Settings", &["notif-icon-btn"], move || {
+        ui::open_popup_from(handle, &["hub", "--settings", "notifications"]);
+    });
+    head.pack_start(&settings, false, false, 0);
     let close = icon_button("\u{F0156}", "Close (Esc)", &["notif-icon-btn"], move || ui::close_later(handle));
     head.pack_start(&close, false, false, 0);
     root.pack_start(&head, false, false, 0);
+    root.pack_start(&crate::notification_mute::row(), false, false, 0);
     let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     scroll.set_max_content_height(380);
@@ -759,18 +753,12 @@ pub fn build(handle: Handle) -> Popup {
         handle,
         window_box,
         last_window: RefCell::default(),
-        dnd: dnd.clone(),
         mute: mute.clone(),
         count,
         clear: clear.clone(),
         list,
         expanded: RefCell::default(),
         queued: Cell::new(false),
-    });
-    let v = view.clone();
-    dnd.connect_clicked(move |_| {
-        mako(&["mode", "-t", "do-not-disturb"]);
-        v.reload_later();
     });
     let v = view.clone();
     mute.connect_clicked(move |_| {

@@ -341,21 +341,30 @@ pub fn fetch_mail(access: &str, email: &str, send: Send) -> Result<Value, Failur
 
 // ---- Photos --------------------------------------------------------------------------
 
+pub enum PhotoProgress<'a> {
+    Browser(&'a str),
+    Downloading,
+    Saved(&'a str),
+    Skipped(&'a str, &'a str),
+}
+
 /// Open Google's photo picker; download what was picked into the wallpaper folder.
-pub fn pick_photos(access: &str, show: &dyn Fn(&str), send: Send) -> Result<Vec<PathBuf>, Failure> {
+pub fn pick_photos(access: &str, progress: &dyn Fn(PhotoProgress<'_>), send: Send) -> Result<Vec<PathBuf>, Failure> {
     let session = send(&Request { url: &format!("{PICKER}/sessions"), token: access, body: Some(&json!({})), ..Request::default() })?;
     let url = format!("{PICKER}/sessions/{}", quote(s(&session, "id"), ""));
-    let saved = picked(&session, &url, access, show, send);
+    let saved = picked(&session, &url, access, progress, send);
     let _ = send(&Request { url: &url, token: access, method: "DELETE", ..Request::default() });
     saved
 }
 
-fn picked(session: &Value, url: &str, access: &str, show: &dyn Fn(&str), send: Send) -> Result<Vec<PathBuf>, Failure> {
+fn picked(
+    session: &Value, url: &str, access: &str, progress: &dyn Fn(PhotoProgress<'_>), send: Send,
+) -> Result<Vec<PathBuf>, Failure> {
     let page = s(session, "pickerUri");
     if !page.starts_with("https://") {
         return Err("Google: unexpected answer".into());
     }
-    show(&format!("{page}/autoclose"));
+    progress(PhotoProgress::Browser(&format!("{page}/autoclose")));
     let wait = s(&session["pollingConfig"], "pollInterval").trim_end_matches('s').parse().unwrap_or(5.0);
     let wait = Duration::from_secs_f64(f64::clamp(wait, 2.0, 10.0));
     let deadline = Instant::now() + Duration::from_secs(900);
@@ -368,6 +377,7 @@ fn picked(session: &Value, url: &str, access: &str, show: &dyn Fn(&str), send: S
             return Err("No photos were picked in time".into());
         }
     }
+    progress(PhotoProgress::Downloading);
     let id = s(session, "id");
     let found = pages(&format!("{PICKER}/mediaItems"), &[("sessionId", id), ("pageSize", "100")], "mediaItems", 50, access, send)?;
     let folder = photos_dir();
@@ -383,10 +393,10 @@ fn picked(session: &Value, url: &str, access: &str, show: &dyn Fn(&str), send: S
         let photo = web::download(&format!("{}=w3840-h2160", s(media, "baseUrl")), access, 60, 80 * 1024 * 1024);
         match photo.and_then(|data| std::fs::write(&target, data).map_err(|e| e.to_string())) {
             Ok(()) => {
-                out::line(format!("  saved {name}"));
+                progress(PhotoProgress::Saved(&name));
                 saved.push(target);
             }
-            Err(why) => out::line(format!("  skipped {name}: {why}")),
+            Err(why) => progress(PhotoProgress::Skipped(&name, &why)),
         }
     }
     Ok(saved)

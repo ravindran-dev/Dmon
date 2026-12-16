@@ -89,7 +89,7 @@ fn prefix(o: &Options, has_performance: impl Fn() -> bool, gpus: impl Fn() -> Ve
         if !has_performance() {
             return Err("The performance power profile is unavailable.".into());
         }
-        let hold = ["powerprofilesctl", "launch", "--profile", "performance", "--appid", "org.dmon.Gaming", "--reason", "Dmon Gaming Hub", "--"];
+        let hold = crate::power::performance_hold("org.dmon.Gaming", "Dmon Gaming Hub");
         argv.extend(hold.map(String::from));
     }
     if o.discrete {

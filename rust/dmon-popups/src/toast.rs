@@ -1,4 +1,4 @@
-//! The bottom-right "app is opening" toast.
+//! The "app is opening" toast.
 //!
 //! It slides in with a spinner and a sweeping progress line, turns into a tick
 //! when the app's window appears and fades away. Fed through stdin it shows the
@@ -38,7 +38,7 @@ window, .launch-root { background-color: transparent; }
 "#;
 const USAGE: &str = "usage: dmon-popups launch-toast NAME [--icon ICON] [--match id1,id2] [--pid PID] [--sub TEXT] \
 [--done TEXT] [--delay S] [--hold S] [--timeout S] [--instant] [--progress-stdin] [--tone ok|warn] \
-[--before-ids 1,2] [--before-focus ID] [--single-instance-id ID]";
+[--before-ids 1,2] [--before-focus ID] [--single-instance-id ID] [--upper-right]";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
@@ -54,6 +54,7 @@ struct Args {
     instant: bool,
     progress_stdin: bool,
     warn: bool,
+    upper_right: bool,
     before_ids: Option<HashSet<i64>>,
     before_focus: Option<i64>,
     single_instance: String,
@@ -74,6 +75,7 @@ impl Args {
             instant: false,
             progress_stdin: false,
             warn: false,
+            upper_right: false,
             before_ids: None,
             before_focus: None,
             single_instance: String::new(),
@@ -94,6 +96,7 @@ impl Args {
                 "--" => plain = true,
                 "--instant" => a.instant = true,
                 "--progress-stdin" => a.progress_stdin = true,
+                "--upper-right" => a.upper_right = true,
                 _ => {
                     let value = joined.or_else(|| args.next())?;
                     match flag {
@@ -244,8 +247,8 @@ fn ease_out(t: f64) -> f64 {
 }
 
 /// Each live toast takes the lowest free place in the stack.
-fn claim_slot() -> (i32, Option<PathBuf>) {
-    let dir = util::runtime_dir().join("dmon-launch");
+fn claim_slot(upper_right: bool) -> (i32, Option<PathBuf>) {
+    let dir = util::runtime_dir().join(if upper_right { "dmon-launch-upper" } else { "dmon-launch" });
     let _ = std::fs::create_dir_all(&dir);
     let me = std::process::id() as i32;
     for slot in 0..SLOTS {
@@ -316,12 +319,17 @@ fn pill(cr: &Context, x: f64, w: f64, h: f64) {
 
 impl Toast {
     fn new(args: Args) -> Rc<Self> {
-        let (slot, slot_file) = claim_slot();
+        let (slot, slot_file) = claim_slot(args.upper_right);
         let window = overlay::window("dmon-launch", CSS);
         window.style_context().add_class("launch-root");
-        window.set_anchor(Edge::Bottom, true);
+        if args.upper_right {
+            window.set_exclusive_zone(0);
+            overlay::click_through(&window);
+        }
+        let edge = if args.upper_right { Edge::Top } else { Edge::Bottom };
+        window.set_anchor(edge, true);
         window.set_anchor(Edge::Right, true);
-        window.set_layer_shell_margin(Edge::Bottom, EDGE + slot * (H + GAP));
+        window.set_layer_shell_margin(edge, EDGE + slot * (H + GAP));
         window.set_layer_shell_margin(Edge::Right, EDGE);
 
         let card = boxed(gtk::Orientation::Horizontal, 0, &["launch-card"]);
@@ -759,6 +767,8 @@ mod tests {
         assert_eq!((a.name.as_str(), a.icon.as_str(), a.warn, a.hold), ("Brave", "brave", true, 0.8));
         assert_eq!(a.before_ids, Some(HashSet::from([10, 20])));
         assert_eq!(a.tokens(), ["brave"]);
+        assert!(!a.upper_right);
+        assert!(parse(&["--upper-right", "Hub action"]).unwrap().upper_right);
         assert_eq!(parse(&["--progress-stdin", "--", "--odd name"]).unwrap().name, "--odd name");
         assert_eq!(parse(&["A", "--before-ids", ""]).unwrap().before_ids, Some(HashSet::new()));
         for bad in [&[][..], &["A", "B"], &["A", "--pid"], &["A", "--pid", "x"], &["A", "--nope", "1"], &["A", "--delay", "-1"]] {

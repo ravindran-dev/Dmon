@@ -168,10 +168,16 @@ fn close_current() {
 
 fn show(name: &'static str, args: Vec<String>) {
     // a second trigger for the open popup toggles it closed
-    // (another of the AI usage buttons moves it there instead)
+    // AI Usage buttons can move it, while an explicit Hub destination opens it.
     let same = STATE.with(|s| {
         let s = s.borrow();
-        s.open.as_ref().is_some_and(|o| o.name == name && (name != "ai-usage" || s.args == args))
+        s.open.as_ref().is_some_and(|o| {
+            o.name == name && match name {
+                "hub" => args.is_empty(),
+                "ai-usage" => s.args == args,
+                _ => true,
+            }
+        })
     });
     close_current();
     if same {

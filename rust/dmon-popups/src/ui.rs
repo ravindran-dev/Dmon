@@ -152,6 +152,20 @@ pub fn close_later(handle: Handle) {
     glib::idle_add_local_once(move || handle.close());
 }
 
+pub fn open_popup_from(handle: Handle, args: &'static [&'static str]) {
+    glib::idle_add_local_once(move || {
+        if !handle.is_open() {
+            return;
+        }
+        handle.close();
+        let script = crate::util::config_home().join("sway/waybar/scripts/popup.sh");
+        let script = script.to_string_lossy();
+        let mut command = vec![script.as_ref()];
+        command.extend(args);
+        spawn(&command);
+    });
+}
+
 /// Run a command without waiting for it (it is reaped in the background).
 pub fn spawn(args: &[&str]) {
     let mut command = std::process::Command::new(args[0]);

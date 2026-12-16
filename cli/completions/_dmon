@@ -19,6 +19,7 @@ _dmon() {
     'lock:lock the session now'
     'autolock:get, set or toggle automatic screen lock'
     'gpu:check or change NVIDIA runtime power'
+    'performance:run a command with the Performance power profile'
     'gaming:open Gaming Hub or launch a game'
     'progress:run a command with a progress popup'
     'account:Google account, profile and calendar'

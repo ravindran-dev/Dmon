@@ -20,6 +20,7 @@ mod gamingicon;
 mod google;
 mod ipc;
 mod out;
+mod power;
 mod progress;
 mod sdk;
 mod seed;
@@ -168,6 +169,12 @@ enum Cmd {
     Gpu {
         #[arg(value_parser = ["status", "sleep", "wake"], default_value = "status")]
         action: String,
+    },
+    /// run a workload with Performance held until it exits
+    Performance {
+        /// workload command and arguments after --
+        #[arg(last = true, required = true, num_args = 1..)]
+        command: Vec<std::ffi::OsString>,
     },
     /// Google account: calendar, meetings, tasks, mail, contacts, YouTube, Drive, Photos
     Account {
@@ -335,6 +342,7 @@ fn dispatch(command: Cmd) -> i32 {
         Cmd::Lock => desktop::lock(),
         Cmd::Autolock { action, json } => desktop::autolock(&action, json),
         Cmd::Gpu { action } => desktop::gpu(&action),
+        Cmd::Performance { command } => power::performance(&command),
         Cmd::Account { action, args, quiet, json } => {
             accountcmd::command(accountcmd::Args { action: &action, words: &args, json, quiet })
         }

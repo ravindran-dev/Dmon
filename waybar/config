@@ -86,6 +86,7 @@
     "exec": "\"$HOME/.config/sway/dmon-run.sh\" window-title",
     "return-type": "json",
     "escape": false,
+    "max-length": 28,
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh notifications",
     "on-click-right": "makoctl mode -t do-not-disturb",
@@ -116,7 +117,7 @@
   },
 
   "tray": {
-    "spacing": 10
+    "spacing": 8
   },
 
   "pulseaudio": {
@@ -124,7 +125,7 @@
     "format-muted": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰝟 </span>mute",
     "format-icons": {"default": ["󰕿", "󰖀", "󰕾"]},
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh volume",
-    "on-click-right": "pavucontrol"
+    "on-click-right": "$HOME/.config/sway/waybar/scripts/popup.sh hub --settings sound"
   },
 
   "network": {
@@ -136,7 +137,7 @@
     "tooltip-format-ethernet": "{ifname} · {ipaddr}",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh wifi",
     "on-click-middle": "$HOME/.config/sway/waybar/scripts/popup.sh netspeed --test",
-    "on-click-right": "nm-connection-editor"
+    "on-click-right": "$HOME/.config/sway/waybar/scripts/popup.sh hub --settings wifi"
   },
 
   "bluetooth": {

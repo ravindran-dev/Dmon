@@ -37,7 +37,11 @@ fn tool_command(id: &str) -> Option<Vec<String>> {
     let sway = util::config_home().join("sway");
     let popup = |name: &str| vec![sway.join("waybar/scripts/popup.sh").to_string_lossy().into_owned(), name.into()];
     Some(match id {
-        "@settings" => vec!["systemsettings".into()],
+        "@settings" => {
+            let mut command = popup("hub");
+            command.extend(["--settings".into(), "general".into()]);
+            command
+        }
         "@control" => popup("hub"),
         "@studio" => popup("wallpaper"),
         "@clip" => popup("clipboard"),
@@ -109,6 +113,16 @@ impl View {
             self.apps.borrow_mut().insert(id, app);
         }
         items.extend(self.items.iter().filter(|i| i.id.starts_with('@')).cloned());
+        if items.len() < (2 * COLUMNS - 1) as usize
+            && let Some(calculator) = first(&[
+                "org.localmind.Calculator.desktop", "org.gnome.Calculator.desktop",
+                "org.kde.kcalc.desktop", "qalculate-gtk.desktop", "galculator.desktop",
+            ])
+        {
+            let id = "@home-calculator";
+            items.push(Item::new(id, "Calculator", "", "accessories-calculator-symbolic", "", ""));
+            self.apps.borrow_mut().insert(id.into(), calculator);
+        }
         items.push(Item::new("@more", "More Apps", "", "view-grid-symbolic", "", ""));
         items
     }
@@ -151,8 +165,13 @@ impl View {
 
     fn image_for(&self, item: &Item) -> gtk::Image {
         let fallback = || symbols::image("view-grid-symbolic", 34, &self.colors, "", self.scale);
-        if !item.icon.is_empty() {
+        if symbols::exists(&item.icon) {
             return symbols::image(&item.icon, 34, &self.colors, &item.tone, self.scale);
+        }
+        if !item.icon.is_empty() {
+            let image = gtk::Image::from_icon_name(Some(&item.icon), gtk::IconSize::Dnd);
+            image.set_pixel_size(34);
+            return image;
         }
         let icon = if item.id.starts_with("@file:") {
             let kind = crate::ui::content_type(Path::new(&item.title));
@@ -259,9 +278,10 @@ impl View {
         };
         if let Some(command) = tool_command(&item.id) {
             match item.id.as_str() {
-                "@settings" => launch::announce_command(&item.title, &item.icon, "systemsettings"),
-                "@control" => launch::announce_command(&item.title, &item.icon, "dmon-command-hub"),
-                "@studio" => launch::announce_command(&item.title, &item.icon, "wallpaper"),
+                "@settings" | "@control" => {
+                    launch::announce_command(&item.title, &item.icon, "dmon-command-hub", launch::Origin::Launcher)
+                }
+                "@studio" => launch::announce_command(&item.title, &item.icon, "wallpaper", launch::Origin::Launcher),
                 _ => {}
             }
             if glib::find_program_in_path(&command[0]).is_none() {
@@ -275,11 +295,11 @@ impl View {
             let dmon = dmon();
             match kind {
                 "file" => {
-                    launch::announce_uri(value, &item.title);
+                    launch::announce_uri(value, &item.title, launch::Origin::Launcher);
                     return uri(&gio::File::for_path(value).uri());
                 }
                 "drive" => {
-                    launch::announce_uri(value, &item.title);
+                    launch::announce_uri(value, &item.title, launch::Origin::Launcher);
                     return uri(value);
                 }
                 "gtask" => ui::spawn(&["sh", "-c", REPORT, "dmon", &dmon, "account", "tasks", "add", value]),
@@ -289,7 +309,7 @@ impl View {
             return Ok(());
         }
         let app = self.apps.borrow().get(&item.id).cloned().ok_or("no such application")?;
-        launch::announce(&app);
+        launch::announce(&app, launch::Origin::Launcher);
         let context = gtk::gdk::Display::default().and_then(|d| d.app_launch_context());
         app.launch(&[], context.as_ref()).map_err(|e| e.message().to_string())
     }

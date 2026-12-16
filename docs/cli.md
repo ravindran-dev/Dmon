@@ -20,6 +20,7 @@
 | `dmon lock` | lock now (Dmon Lock) |
 | `dmon autolock [status\|on\|off\|toggle] [--json]` | get, set or toggle automatic screen lock (idle, sleep, lid) |
 | `dmon gpu [status\|sleep\|wake]` | report or change NVIDIA runtime power and verify the resulting state |
+| `dmon performance -- command args…` | hold Performance for a workload such as model training |
 | `dmon gaming` | open Dmon Gaming Hub |
 | `dmon gaming run [--performance] [--discrete] [--boost] [--hud] [--fps N] [--dry-run] -- command args…` | launch a game with the selected power profile hold, GPU offload, GameMode, MangoHud overlay, or FPS limit |
 | `dmon fetch` | fastfetch with the Dmon logo (your own fastfetch config is untouched) |

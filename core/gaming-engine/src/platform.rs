@@ -158,6 +158,32 @@ pub struct Gpu {
     pub driver: String,
     pub boot_vga: bool,
 }
+
+// The PCI ID database gives us the model without reading PCI configuration
+// space, which can resume a device. This runs on every hardware refresh.
+fn gpu_model(vendor: &str, device: &str) -> Option<&'static str> {
+    static PCI_IDS: LazyLock<String> = LazyLock::new(|| {
+        ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids"]
+            .into_iter()
+            .find_map(|path| fs::read_to_string(path).ok())
+            .unwrap_or_default()
+    });
+    pci_model(&PCI_IDS, vendor, device)
+}
+
+fn pci_model<'a>(ids: &'a str, vendor: &str, device: &str) -> Option<&'a str> {
+    let vendor = vendor.strip_prefix("0x")?;
+    let device = device.strip_prefix("0x")?;
+    ids.lines()
+        .skip_while(|line| !line.strip_prefix(vendor).is_some_and(|name| name.starts_with(' ')))
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with(['\t', '#']))
+        .find_map(|line| {
+            let name = line.strip_prefix('\t')?.strip_prefix(device)?;
+            name.starts_with(' ').then(|| name.trim())
+        })
+}
+
 pub fn gpus() -> Vec<Gpu> {
     dirs("/sys/class/drm")
         .into_iter()
@@ -175,14 +201,7 @@ pub fn gpus() -> Vec<Gpu> {
                         .map(|name| name.to_string_lossy().into_owned())
                 })
                 .unwrap_or_default();
-            let pci = device.file_name()?.to_str()?;
-            let title = if pci.contains(':') {
-                shlex::split(&run(&["lspci", "-mm", "-s", pci]))
-                    .and_then(|parts| parts.get(3).cloned())
-            } else {
-                None
-            };
-            let name = title.unwrap_or_else(|| match vendor.as_str() {
+            let name = gpu_model(&vendor, &read(device.join("device"))).map(str::to_owned).unwrap_or_else(|| match vendor.as_str() {
                 "0x10de" => "NVIDIA graphics".into(),
                 "0x1002" => "AMD graphics".into(),
                 "0x8086" => "Intel graphics".into(),
@@ -200,27 +219,29 @@ pub fn gpus() -> Vec<Gpu> {
         .collect()
 }
 pub fn gpu_metrics(gpu: Option<&Gpu>) -> (Option<f64>, String) {
+    gpu_metrics_with(gpu, run)
+}
+
+fn gpu_metrics_with(gpu: Option<&Gpu>, probe: impl FnOnce(&[&str]) -> String) -> (Option<f64>, String) {
     let Some(gpu) = gpu else {
         return (None, "No GPU".into());
     };
-    if read(gpu.device.join("power/runtime_status")) != "active" {
-        return (
-            None,
-            if read(gpu.device.join("power/runtime_status")) == "suspended" {
-                "Asleep"
-            } else {
-                "Detected"
-            }
-            .into(),
-        );
+    match read(gpu.device.join("power/runtime_status")).as_str() {
+        "active" => {}
+        "suspended" => return (None, "Asleep".into()),
+        _ => return (None, "Detected".into()),
     }
     if gpu.driver == "nvidia" {
+        // NVML polling can keep refreshing the idle timer even between jobs.
+        if read(gpu.device.join("power/control")) != "on" {
+            return (None, "Active · Auto sleep".into());
+        }
         let pci = gpu
             .device
             .file_name()
             .and_then(|p| p.to_str())
             .unwrap_or_default();
-        let output = run(&[
+        let output = probe(&[
             "nvidia-smi",
             &format!("--id={pci}"),
             "--query-gpu=utilization.gpu,temperature.gpu",
@@ -365,6 +386,44 @@ pub fn maximize_sway(pid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pci_name_lookup_stays_inside_the_vendor_section() {
+        let ids = "10de  NVIDIA Corporation\n\t28a1  GeForce RTX 4050\n\t\t103c 8bb1  OEM board\n# comment\n8086  Intel Corporation\n\t28a2  Intel graphics\n";
+        assert_eq!(pci_model(ids, "0x10de", "0x28a1"), Some("GeForce RTX 4050"));
+        assert_eq!(pci_model(ids, "0x10de", "0x28a2"), None);
+    }
+
+    #[test]
+    fn nvidia_automatic_sleep_avoids_telemetry_even_when_active() {
+        let root = tempfile::tempdir().unwrap();
+        let device = root.path().join("0000:01:00.0");
+        fs::create_dir_all(device.join("power")).unwrap();
+        let gpu = Gpu {
+            device,
+            driver: "nvidia".into(),
+            vendor: "0x10de".into(),
+            name: "NVIDIA".into(),
+            boot_vga: false,
+        };
+        fs::write(gpu.device.join("power/runtime_status"), "active").unwrap();
+        fs::write(gpu.device.join("power/control"), "auto").unwrap();
+        assert_eq!(
+            gpu_metrics_with(Some(&gpu), |_| panic!("automatic sleep should not poll NVIDIA")),
+            (None, "Active · Auto sleep".into())
+        );
+
+        fs::write(gpu.device.join("power/runtime_status"), "suspended").unwrap();
+        assert_eq!(gpu_metrics_with(Some(&gpu), |_| panic!("sleeping GPU was polled")), (None, "Asleep".into()));
+
+        fs::write(gpu.device.join("power/runtime_status"), "active").unwrap();
+        fs::write(gpu.device.join("power/control"), "on").unwrap();
+        let (load, temperature) = gpu_metrics_with(Some(&gpu), |args| {
+            assert_eq!(args[0], "nvidia-smi");
+            "15, 48".into()
+        });
+        assert_eq!((load, temperature), (Some(0.15), "48 °C".into()));
+    }
 
     #[test]
     fn fan_control_needs_the_hp_driver() {

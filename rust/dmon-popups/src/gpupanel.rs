@@ -15,6 +15,7 @@ use std::time::Duration;
 const BAR_HEIGHT: i32 = 34 + 8 + 6;
 const GAP: i32 = 10;
 const WRAP: Option<i32> = Some(38);
+const MODE_GAP: f64 = 4.0;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 struct Gpu {
@@ -145,7 +146,7 @@ struct View {
     handle: Handle,
     gpu: RefCell<Option<Gpu>>,
     exam: RefCell<Option<Exam>>,
-    busy_gpu: Cell<bool>,
+    requested_gpu: Cell<Option<&'static str>>,
     busy_exam: Cell<bool>,
     syncing: Cell<bool>,
     subtitle: gtk::Label,
@@ -153,8 +154,7 @@ struct View {
     gpu_detail: gtk::Label,
     gpu_pill: gtk::Label,
     gpu_error: gtk::Label,
-    awake: gtk::Button,
-    sleep: gtk::Button,
+    mode: Rc<ModeSelector>,
     exam_card: gtk::Box,
     exam_detail: gtk::Label,
     exam_pill: gtk::Label,
@@ -167,13 +167,13 @@ struct View {
 
 impl View {
     fn refresh(self: &Rc<Self>) {
-        if self.busy_gpu.get() || self.busy_exam.get() {
+        if self.requested_gpu.get().is_some() || self.busy_exam.get() {
             return;
         }
         let view = self.clone();
         glib::spawn_future_local(async move {
             let Ok((gpu, exam)) = gio::spawn_blocking(|| (read_gpu(), read_exam())).await else { return };
-            if !view.handle.is_open() || view.busy_gpu.get() || view.busy_exam.get() {
+            if !view.handle.is_open() || view.requested_gpu.get().is_some() || view.busy_exam.get() {
                 return; // a change started meanwhile: its own result is newer
             }
             let changed = view.gpu.borrow().as_ref().is_some_and(|g| (&g.state, &g.policy) != (&gpu.state, &gpu.policy));
@@ -216,20 +216,19 @@ impl View {
             set_class(&self.gpu_card, "is-active", false);
             self.gpu_pill.set_text("N/A");
             self.gpu_detail.set_text("NVIDIA GPU with a loaded driver was not detected.");
-            self.awake.set_sensitive(false);
-            self.sleep.set_sensitive(false);
+            self.mode.update(None, false, false);
             return;
         }
         let (on, asleep) = (g.policy == "on", g.state == "suspended");
-        let auto = g.policy == "auto";
-        for button in [&self.awake, &self.sleep] {
-            button.set_sensitive(!self.busy_gpu.get() && g.helper);
-        }
-        set_class(&self.awake, "selected", on);
-        set_class(&self.sleep, "selected", auto && asleep);
-        set_class(&self.sleep, "pending", auto && !asleep);
+        let requested = self.requested_gpu.get();
+        let selected = match requested.unwrap_or(&g.policy) {
+            "on" => Some(false),
+            "auto" => Some(true),
+            _ => None,
+        };
+        self.mode.update(selected, selected == Some(true) && (requested.is_some() || !asleep), requested.is_none() && g.helper);
         let active = g.state == "active";
-        let (pill, class) = if self.busy_gpu.get() {
+        let (pill, class) = if requested.is_some() {
             ("Switching…".to_string(), "transition")
         } else {
             set_class(&self.gpu_card, "is-active", on);
@@ -268,15 +267,16 @@ impl View {
 
     fn set_gpu(self: &Rc<Self>, target: &'static str) {
         let wanted = self.gpu.borrow().as_ref().is_some_and(|g| g.present && needs_change(&g.policy, &g.state, target));
-        if !wanted || self.busy_gpu.replace(true) {
+        if !wanted || self.requested_gpu.get().is_some() {
             return;
         }
+        self.requested_gpu.set(Some(target));
         self.gpu_error.hide();
         self.render();
         let view = self.clone();
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || apply_policy(target)).await;
-            view.busy_gpu.set(false);
+            view.requested_gpu.set(None);
             poke_waybar();
             if !view.handle.is_open() {
                 return;
@@ -329,6 +329,159 @@ fn mode_button(title: &str, tip: &str) -> gtk::Button {
     button
 }
 
+struct ModeSelector {
+    indicator: gtk::DrawingArea,
+    awake: gtk::Button,
+    sleep: gtk::Button,
+    drag: gtk::GestureDrag,
+    drag_origin: Cell<Option<f64>>,
+    position: Rc<Cell<Option<f64>>>,
+    target: Cell<Option<f64>>,
+    animation: RefCell<Option<gtk::TickCallbackId>>,
+}
+
+impl ModeSelector {
+    fn new() -> (gtk::Box, Rc<Self>) {
+        use gtk::Orientation::{Horizontal, Vertical};
+        let track = boxed(Vertical, 0, &["gpu-segment"]);
+        let overlay = gtk::Overlay::new();
+        track.pack_start(&overlay, false, false, 0);
+        let indicator = gtk::DrawingArea::new();
+        indicator.set_height_request(32);
+        indicator.style_context().add_class("gpu-mode-indicator");
+        overlay.add(&indicator);
+
+        let buttons = boxed(Horizontal, MODE_GAP as i32, &[]);
+        buttons.set_homogeneous(true);
+        let awake = mode_button("\u{F0425}  Awake", "Keep the NVIDIA GPU awake [A/W]");
+        let sleep = mode_button("\u{F0904}  Sleep", "Allow automatic runtime sleep [S]");
+        buttons.pack_start(&awake, true, true, 0);
+        buttons.pack_start(&sleep, true, true, 0);
+        overlay.add_overlay(&buttons);
+
+        let position = Rc::new(Cell::new(None::<f64>));
+        let drawn = position.clone();
+        indicator.connect_draw(move |area, cr| {
+            if let Some(position) = drawn.get() {
+                let width = f64::from(area.allocated_width());
+                let half = (width - MODE_GAP).max(0.0) / 2.0;
+                let x = position * (width - half);
+                let height = f64::from(area.allocated_height());
+                let style = area.style_context();
+                gtk::render_background(&style, cr, x, 0.0, half, height);
+                gtk::render_frame(&style, cr, x, 0.0, half, height);
+            }
+            glib::Propagation::Stop
+        });
+        let drag = gtk::GestureDrag::new(&overlay);
+        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let selector = Rc::new(Self {
+            indicator, awake, sleep, drag, position, drag_origin: Cell::default(),
+            target: Cell::default(), animation: RefCell::default(),
+        });
+        selector.update(None, false, false);
+        (track, selector)
+    }
+
+    fn update(self: &Rc<Self>, sleep: Option<bool>, pending: bool, enabled: bool) {
+        self.awake.set_sensitive(enabled);
+        self.sleep.set_sensitive(enabled);
+        set_class(&self.awake, "selected", sleep == Some(false));
+        set_class(&self.sleep, "selected", sleep == Some(true));
+        set_class(&self.sleep, "pending", pending);
+        set_class(&self.indicator, "pending", pending);
+        let target = sleep.map(|sleep| if sleep { 1.0 } else { 0.0 });
+        if self.target.replace(target) != target && self.drag_origin.get().is_none() {
+            self.snap();
+        }
+    }
+
+    fn cancel_animation(&self) {
+        if let Some(animation) = self.animation.take() {
+            animation.remove();
+        }
+    }
+
+    fn snap(self: &Rc<Self>) {
+        let target = self.target.get();
+        self.cancel_animation();
+        if target == self.position.get() {
+            return;
+        }
+        if let (Some(from), Some(to)) = (self.position.get(), target)
+            && self.indicator.is_mapped() && motion::motion_enabled()
+        {
+            let view = Rc::downgrade(self);
+            let began = Cell::new(None);
+            let animation = self.indicator.add_tick_callback(move |area, clock| {
+                let Some(view) = view.upgrade() else { return glib::ControlFlow::Break };
+                let time = clock.frame_time();
+                let start = began.get().unwrap_or(time);
+                began.set(Some(start));
+                let t = ((time - start) as f64 / 180_000.0).min(1.0);
+                view.position.set(Some(from + (to - from) * (1.0 - (1.0 - t).powi(3))));
+                area.queue_draw();
+                if t < 1.0 {
+                    glib::ControlFlow::Continue
+                } else {
+                    view.animation.take();
+                    glib::ControlFlow::Break
+                }
+            });
+            self.animation.replace(Some(animation));
+        } else {
+            self.position.set(target);
+            self.indicator.queue_draw();
+        }
+    }
+
+    fn connect(self: &Rc<Self>, view: &Rc<View>) {
+        for (button, target) in [(&self.awake, "on"), (&self.sleep, "auto")] {
+            let view = Rc::downgrade(view);
+            button.connect_clicked(move |_| {
+                if let Some(view) = view.upgrade() {
+                    view.set_gpu(target);
+                }
+            });
+        }
+        let selector = Rc::downgrade(self);
+        self.drag.connect_drag_update(move |drag, x, y| {
+            let Some(selector) = selector.upgrade() else { return };
+            if !selector.awake.is_sensitive() || selector.position.get().is_none() {
+                return;
+            }
+            if selector.drag_origin.get().is_none() {
+                if x.abs() < 8.0 || x.abs() <= y.abs() || !drag.set_state(gtk::EventSequenceState::Claimed) {
+                    return;
+                }
+                selector.cancel_animation();
+                selector.drag_origin.set(selector.position.get());
+            }
+            if let Some(origin) = selector.drag_origin.get() {
+                let distance = (f64::from(selector.indicator.allocated_width()) + MODE_GAP) / 2.0;
+                selector.position.set(Some((origin + x / distance).clamp(0.0, 1.0)));
+                selector.indicator.queue_draw();
+            }
+        });
+        let weak = Rc::downgrade(view);
+        self.drag.connect_drag_end(move |_, _, _| {
+            let Some(view) = weak.upgrade() else { return };
+            if view.mode.drag_origin.take().is_some() {
+                let target = if view.mode.position.get().is_some_and(|p| p >= 0.5) { "auto" } else { "on" };
+                view.set_gpu(target);
+                view.mode.snap();
+            }
+        });
+        let selector = Rc::downgrade(self);
+        self.drag.connect_cancel(move |_, _| {
+            if let Some(selector) = selector.upgrade() {
+                selector.drag_origin.take();
+                selector.snap();
+            }
+        });
+    }
+}
+
 fn error_label() -> gtk::Label {
     let l = text("", &["gpu-error"], 0.0, WRAP);
     l.set_no_show_all(true);
@@ -367,12 +520,7 @@ pub fn build(handle: Handle) -> Popup {
     gpu_pill.set_valign(gtk::Align::Start);
     top.pack_end(&gpu_pill, false, false, 0);
     gpu_card.pack_start(&top, false, false, 0);
-    let segment = boxed(Horizontal, 4, &["gpu-segment"]);
-    segment.set_homogeneous(true);
-    let awake = mode_button("\u{F0425}  Awake", "Keep the NVIDIA GPU awake (policy: on) [A/W]");
-    let sleep = mode_button("\u{F0904}  Sleep", "Allow automatic runtime sleep (policy: auto) [S]");
-    segment.pack_start(&awake, true, true, 0);
-    segment.pack_start(&sleep, true, true, 0);
+    let (segment, mode) = ModeSelector::new();
     gpu_card.pack_start(&segment, false, false, 0);
     let gpu_error = error_label();
     gpu_card.pack_start(&gpu_error, false, false, 0);
@@ -418,7 +566,7 @@ pub fn build(handle: Handle) -> Popup {
         handle,
         gpu: RefCell::default(),
         exam: RefCell::default(),
-        busy_gpu: Cell::new(false),
+        requested_gpu: Cell::default(),
         busy_exam: Cell::new(false),
         syncing: Cell::new(false),
         subtitle,
@@ -426,8 +574,7 @@ pub fn build(handle: Handle) -> Popup {
         gpu_detail,
         gpu_pill,
         gpu_error,
-        awake: awake.clone(),
-        sleep: sleep.clone(),
+        mode: mode.clone(),
         exam_card,
         exam_detail,
         exam_pill,
@@ -437,10 +584,7 @@ pub fn build(handle: Handle) -> Popup {
         log: log.clone(),
         log_text,
     });
-    let v = view.clone();
-    awake.connect_clicked(move |_| v.set_gpu("on"));
-    let v = view.clone();
-    sleep.connect_clicked(move |_| v.set_gpu("auto"));
+    mode.connect(&view);
     let v = view.clone();
     exam_switch.connect_state_set(move |_, on| {
         if v.syncing.get() || v.busy_exam.get() {

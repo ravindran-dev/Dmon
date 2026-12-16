@@ -2,7 +2,7 @@
 use crate::audio_levels::Category;
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, label};
-use crate::{motion, util};
+use crate::{motion, theme, util};
 use gtk::gdk::keys::constants as key;
 use gtk::gio;
 use gtk::glib;
@@ -10,6 +10,7 @@ use gtk::prelude::*;
 use gtk_layer_shell::KeyboardMode;
 use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
+use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,6 +19,27 @@ const GAP: i32 = 10;
 const MIN_WIDTH: i32 = 340;
 const SINK: &str = "@DEFAULT_SINK@";
 const LIMIT: Duration = Duration::from_secs(5);
+
+pub fn open_advanced() -> Result<(), String> {
+    let name = "Dmon-Audio";
+    let dir = util::data_home().join("themes").join(name).join("gtk-4.0");
+    let dark = gtk::Settings::default().is_none_or(|settings| settings.is_gtk_application_prefer_dark_theme());
+    let variant = if dark { "dark" } else { "light" };
+    let mut css = format!("@import url(\"resource:///org/gtk/libgtk/theme/Default/Default-{variant}.css\");\n");
+    for (name, value) in theme::tokens() {
+        css.push_str(&format!("@define-color dmon_{name} {value};\n"));
+    }
+    css.push_str(include_str!("../../../waybar/volume-popup/advanced.css"));
+    util::write_atomic(&dir.join("gtk.css"), css.as_bytes())
+        .map_err(|e| format!("Could not load the Dmon audio theme: {e}"))?;
+    let mut app = Command::new("pavucontrol")
+        .env("GTK_THEME", name)
+        .env("GSK_RENDERER", "cairo")
+        .spawn()
+        .map_err(|e| format!("Could not open advanced audio controls: {e}"))?;
+    std::thread::spawn(move || app.wait());
+    Ok(())
+}
 
 fn icon(percent: i64, muted: bool) -> &'static str {
     match percent {
@@ -234,7 +256,7 @@ fn category_controls(root: &gtk::Box) -> Vec<Rc<CategoryControl>> {
 }
 
 pub fn build(handle: Handle) -> Popup {
-    use gtk::Orientation::{Horizontal, Vertical};
+    use gtk::Orientation::Vertical;
     ui::close_wofi_prompt();
     let window = ui::overlay("wifi-popup", "volume", KeyboardMode::OnDemand);
     window.style_context().add_class("wifi-popup");
@@ -246,7 +268,30 @@ pub fn build(handle: Handle) -> Popup {
     root.set_margin_end(GAP);
     root.set_size_request(MIN_WIDTH, -1);
     window.add(&root);
+    let cleanup = populate(&root);
+    let settings = gtk::Button::with_label("Sound Settings  ›");
+    settings.style_context().add_class("wifi-flat");
+    settings.set_margin_bottom(8);
+    settings.connect_clicked(move |_| ui::open_popup_from(handle, &["hub", "--settings", "sound"]));
+    root.pack_start(&settings, false, false, 0);
+    ui::close_on_outside_click(&window, &root, handle);
+    window.connect_key_press_event(move |_, event| {
+        if event.keyval() == key::Escape {
+            ui::close_later(handle);
+        }
+        glib::Propagation::Proceed
+    });
 
+    let (shown, panel) = (window.clone(), root.clone());
+    Popup {
+        window,
+        show: Box::new(move || motion::show_at_button(&shown, &panel, "volume", BAR_HEIGHT, GAP)),
+        cleanup,
+    }
+}
+
+pub fn populate(root: &gtk::Box) -> Box<dyn FnOnce()> {
+    use gtk::Orientation::Horizontal;
     let header = boxed(Horizontal, 0, &["wifi-header"]);
     let title = label("Output volume", &["title"], 0.0);
     title.set_hexpand(true);
@@ -267,7 +312,7 @@ pub fn build(handle: Handle) -> Popup {
     let scale = scale();
     row.pack_start(&scale, true, true, 0);
     root.pack_start(&row, false, false, 0);
-    let categories = category_controls(&root);
+    let categories = category_controls(root);
 
     let view = Rc::new(View {
         percent,
@@ -287,14 +332,6 @@ pub fn build(handle: Handle) -> Popup {
         toggled.refresh();
     });
 
-    ui::close_on_outside_click(&window, &root, handle);
-    window.connect_key_press_event(move |_, event| {
-        if event.keyval() == key::Escape {
-            ui::close_later(handle);
-        }
-        glib::Propagation::Proceed
-    });
-
     let cancel = gio::Cancellable::new();
     let subscribe = gio::Subprocess::newv(
         &[OsStr::new("pactl"), OsStr::new("subscribe")],
@@ -306,21 +343,16 @@ pub fn build(handle: Handle) -> Popup {
     }
     view.refresh();
 
-    let (shown, panel) = (window.clone(), root.clone());
-    Popup {
-        window,
-        show: Box::new(move || motion::show_at_button(&shown, &panel, "volume", BAR_HEIGHT, GAP)),
-        cleanup: Box::new(move || {
-            view.finish();
-            for control in &categories {
-                control.finish();
-            }
-            cancel.cancel();
-            if let Some(process) = subscribe {
-                process.force_exit();
-            }
-        }),
-    }
+    Box::new(move || {
+        view.finish();
+        for control in &categories {
+            control.finish();
+        }
+        cancel.cancel();
+        if let Some(process) = subscribe {
+            process.force_exit();
+        }
+    })
 }
 
 #[cfg(test)]

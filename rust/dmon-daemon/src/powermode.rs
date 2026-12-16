@@ -4,8 +4,7 @@
 //! * balanced / performance: 144 Hz, effects on, brightness restored
 //! * unplugging switches to power-saver, plugging in to balanced
 //! * call mode: while a camera or screen share runs, effects pause and the
-//!   display drops to 60 Hz; on AC the profile is raised to performance and put
-//!   back afterwards, unless it was changed meanwhile
+//!   display drops to 60 Hz
 use crate::{sway, util};
 use gio::prelude::*;
 use serde_json::Value;
@@ -40,11 +39,6 @@ fn saved_brightness() -> PathBuf {
 fn call_flag() -> PathBuf {
     flag("dmon-call-mode")
 }
-/// The profile to go back to after the call.
-fn call_profile() -> PathBuf {
-    flag("dmon-call-profile")
-}
-
 fn current_profile() -> String {
     Some(run(&["powerprofilesctl", "get"])).filter(|p| !p.is_empty()).unwrap_or_else(|| "balanced".into())
 }
@@ -161,12 +155,7 @@ impl Daemon {
 
     fn enter_call(&self) {
         let _ = fs::write(call_flag(), "");
-        let profile = current_profile();
-        if !self.on_battery.get() && profile == "balanced" {
-            let _ = fs::write(call_profile(), &profile);
-            set_profile("performance");
-        }
-        visuals(profile == "power-saver");
+        visuals(current_profile() == "power-saver");
         run(&[
             "notify-send", "-a", "Dmon", "-t", "3500", "-i", "camera-video-symbolic", "Call mode",
             "Effects paused and display at 60 Hz for a smoother call.",
@@ -175,13 +164,6 @@ impl Daemon {
 
     fn leave_call(&self) {
         let _ = fs::remove_file(call_flag());
-        if let Ok(saved) = fs::read_to_string(call_profile()) {
-            let _ = fs::remove_file(call_profile());
-            // not if it was changed meanwhile
-            if current_profile() == "performance" {
-                set_profile(if saved.trim().is_empty() { "balanced" } else { saved.trim() });
-            }
-        }
         visuals(current_profile() == "power-saver");
     }
 
@@ -265,6 +247,16 @@ pub fn main(args: &[String]) -> i32 {
     daemon.on_battery.set(power.cached_property("OnBattery").and_then(|v| v.get()).unwrap_or(false));
     if daemon.on_battery.get() && current_profile() != "power-saver" {
         set_profile("power-saver");
+    }
+    // Recover a temporary boost left by a previous version during an upgrade.
+    let legacy_boost = flag("dmon-call-profile");
+    let saved = util::read_trim(&legacy_boost);
+    if fs::remove_file(legacy_boost).is_ok()
+        && saved == "balanced"
+        && current_profile() == "performance"
+        && profiles.cached_property("ActiveProfileHolds").is_some_and(|holds| holds.n_children() == 0)
+    {
+        set_profile("balanced");
     }
     let profile = current_profile();
     daemon.apply(&profile);

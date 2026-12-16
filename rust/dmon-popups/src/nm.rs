@@ -294,9 +294,9 @@ impl Drop for Subscription {
     }
 }
 
-/// Store a new passphrase without putting it in a process argument list.
+/// Update Wi-Fi credentials together without putting the password in a process argument list.
 /// Blocking: call from a worker thread.
-pub fn set_psk(profile: &str, psk: &str) -> Result<(), String> {
+pub fn set_wifi_credentials(profile: &str, ssid: Option<&str>, psk: &str) -> Result<(), String> {
     let bus = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE).map_err(|e| e.message().to_string())?;
     let interface = format!("{NM}.Settings.Connection");
     let call = |path: &str, interface: &str, method: &str, args: Option<&Variant>| {
@@ -310,6 +310,10 @@ pub fn set_psk(profile: &str, psk: &str) -> Result<(), String> {
         let Some(mut settings) = reply.child_value(0).get::<Settings>() else { continue };
         if settings.get("connection").and_then(|c| get::<String>(c, "id")).as_deref() != Some(profile) {
             continue;
+        }
+        if let Some(ssid) = ssid {
+            let Some(wireless) = settings.get_mut("802-11-wireless") else { break };
+            wireless.insert("ssid".into(), ssid.as_bytes().to_variant());
         }
         let Some(security) = settings.get_mut("802-11-wireless-security") else { break };
         security.insert("psk".into(), psk.to_variant());

@@ -4,7 +4,7 @@ _dmon() {
   COMPREPLY=()
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
-  cmds="init status doctor reload theme motion config wallpaper boot backup restore logs lock autolock gpu gaming account fetch progress profile update repair uninstall hub sdk ipc completion"
+  cmds="init status doctor reload theme motion config wallpaper boot backup restore logs lock autolock gpu performance gaming account fetch progress profile update repair uninstall hub sdk ipc completion"
   if [[ $COMP_CWORD -eq 1 ]]; then
     COMPREPLY=($(compgen -W "$cmds --help --version" -- "$cur")); return
   fi

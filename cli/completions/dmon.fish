@@ -1,5 +1,5 @@
 # fish completion for dmon (Dmon Desktop)
-set -l cmds init status doctor reload theme motion config wallpaper boot backup restore logs lock autolock gpu gaming account fetch progress profile update repair uninstall hub sdk ipc completion
+set -l cmds init status doctor reload theme motion config wallpaper boot backup restore logs lock autolock gpu performance gaming account fetch progress profile update repair uninstall hub sdk ipc completion
 complete -c dmon -f
 complete -c dmon -n "not __fish_seen_subcommand_from $cmds" -a "$cmds"
 complete -c dmon -n "__fish_seen_subcommand_from theme" -a "list current set apply preview (dmon theme list --json 2>/dev/null | string match -r '\"id\": \"(\\w+)\"' | string match -rv id)"

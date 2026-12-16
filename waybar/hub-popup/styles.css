@@ -431,6 +431,108 @@ window.dmon-hub-window,
 .hub switch slider { border-radius: 999px; background: @fg; min-width: 20px; min-height: 20px; border: none; }
 .hub switch:checked slider { background: @on_accent; }
 
+.hub .settings-panel {
+  background: alpha(@surface, 0.52);
+  border: 1px solid alpha(@border, 0.72);
+  border-radius: 14px;
+  padding: 4px;
+}
+.hub .settings-panel list,
+.hub .settings-panel row,
+.hub .settings-panel viewport,
+.hub .settings-panel scrolledwindow {
+  background: transparent;
+  border: none;
+}
+.hub .settings-panel .wifi-header { padding: 10px 14px; }
+.hub .settings-panel .title { font-weight: 700; }
+.hub .settings-panel .wifi-section-label { padding: 8px 14px 4px; color: @fg2; font-size: 11px; }
+.hub .settings-panel .wifi-separator { min-height: 1px; margin: 3px 8px; background: alpha(@overlay, 0.1); }
+.hub .settings-panel .wifi-row,
+.hub .settings-panel .wifi-settings-row { border-radius: 8px; margin: 1px 6px; padding: 6px 10px; }
+.hub .settings-panel .wifi-row:focus,
+.hub .settings-panel .wifi-row:hover,
+.hub .settings-panel .wifi-settings-row:focus,
+.hub .settings-panel .wifi-settings-row:hover { background: alpha(@overlay, 0.07); }
+.hub .settings-panel .ssid.connected,
+.hub .settings-panel .hs-feedback { color: @accent; }
+.hub .settings-panel .hs-value,
+.hub .settings-panel .hs-chevron { color: @fg2; }
+.hub .settings-panel .hs-small,
+.hub .settings-panel .hs-hint,
+.hub .settings-panel .hs-impact { color: @fg2; font-size: 11px; }
+.hub .settings-panel .hs-impact,
+.hub .settings-panel .hs-empty,
+.hub .settings-panel .hs-error,
+.hub .settings-panel .hs-feedback { margin: 0 14px 8px; }
+.hub .settings-panel .hs-error,
+.hub .settings-panel .hs-invalid { color: @error; }
+.hub .settings-panel .hs-details,
+.hub .settings-panel .hs-editor,
+.hub .settings-panel .hs-radio { background: alpha(@overlay, 0.055); border-radius: 8px; padding: 10px; }
+.hub .settings-panel .hs-details,
+.hub .settings-panel .hs-editor { margin: 3px 14px 7px; }
+.hub .settings-panel .hs-settings { padding: 8px 14px 12px; }
+.hub .settings-panel button.hs-btn,
+.hub .settings-panel button.hs-icon-btn,
+.hub .settings-panel button.wifi-flat { padding: 4px 10px; border-radius: 8px; }
+.hub .settings-panel button.hs-btn-primary { background: @accent; }
+.hub .settings-panel button.hs-btn-primary label { color: @on_accent; }
+.hub .settings-panel button.wifi-hotspot-more { margin: 2px 8px 6px; }
+.hub .settings-panel entry.wifi-password {
+  border: 1px solid alpha(@border, 0.85);
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: alpha(@bg0, 0.56);
+  color: @fg;
+  caret-color: @fg;
+  box-shadow: none;
+}
+.hub .settings-panel entry.wifi-password:focus { border-color: @accent; }
+.hub .settings-panel switch,
+.hub .settings-panel switch * { color: transparent; font-size: 1px; }
+.hub .settings-panel .volume-categories { padding: 10px 14px 12px; border-top: 1px solid alpha(@overlay, 0.1); }
+.hub .settings-panel .volume-scale trough { min-height: 4px; border: none; border-radius: 999px; background: alpha(@overlay, 0.12); }
+.hub .settings-panel .volume-scale highlight { border-radius: 999px; background: @accent; }
+.hub .settings-panel .volume-scale.muted highlight { background: alpha(@fg2, 0.22); }
+.hub .settings-panel .volume-scale slider { min-width: 14px; min-height: 14px; margin: -5px 0; border: none; border-radius: 999px; background: @fg; }
+
+window.dmon-hub-flow {
+  background: transparent;
+}
+
+.hub-flow-panel {
+  min-width: 370px;
+  padding: 16px 18px 18px;
+  border: 1px solid alpha(@overlay, 0.20);
+  border-radius: 18px;
+  color: @fg;
+  background-image: linear-gradient(145deg, @elevated, @bg1);
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+
+.hub-flow-panel label { color: @fg; }
+.hub-flow-panel .hub-flow-title { font-size: 13px; font-weight: 700; }
+.hub-flow-panel .hub-flow-status { font-size: 15px; font-weight: 700; }
+.hub-flow-panel .hub-flow-detail { color: @fg2; }
+.hub-flow-panel .hub-flow-header image { color: @accent; }
+.hub-flow-panel .hub-flow-header button image { color: @fg2; }
+.hub-flow-panel button {
+  min-height: 24px;
+  padding: 3px 10px;
+  color: @fg;
+  background: alpha(@overlay, 0.08);
+  border: 1px solid alpha(@overlay, 0.12);
+  border-radius: 9px;
+  box-shadow: none;
+}
+.hub-flow-panel button:hover { background: alpha(@overlay, 0.16); }
+.hub-flow-panel .hub-flow-header button { padding: 0 6px; }
+.hub-flow-panel button.hub-flow-primary { background: @accent; border-color: @accent; }
+.hub-flow-panel button.hub-flow-primary:hover { background: @accent_hover; }
+.hub-flow-panel button.hub-flow-primary label { color: @on_accent; font-weight: 700; }
+
 .hub button:active:not(:disabled),
 .hub button.hub-item.is-selected:active:not(:disabled) {
   box-shadow: inset 0 2px 5px alpha(@shadow, 0.45), inset 0 0 0 1px alpha(@accent, 0.38);

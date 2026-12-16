@@ -23,8 +23,6 @@ const TABS: [(&str, &str, &str); 5] = [
     ("drive", "Drive", "drive"), ("settings", "Settings", ""),
 ];
 const DRIVE_GROUPS: [&str; 8] = ["All", "Docs", "Sheets", "Slides", "PDFs", "Images", "Videos", "Folders"];
-const CONNECT: &str = r#""$0" account connect; printf "\nPress Enter to close. "; read _"#;
-const PHOTOS: &str = r#""$0" account photos; printf "\nPress Enter to close. "; read _"#;
 
 fn s<'a>(value: &'a Value, name: &str) -> &'a str {
     value[name].as_str().unwrap_or("")
@@ -292,13 +290,11 @@ impl Hub {
     }
 
     fn connect_account(self: &Rc<Self>) {
-        let hint = "Run 'dmon account connect' in a terminal.";
-        self.run_in_terminal("Dmon account", CONNECT, hint, ("Google account", "dmon-clock"));
+        crate::hubflow::open(self.handle, crate::hubflow::Task::Connect);
     }
 
     fn pick_photos(self: &Rc<Self>) {
-        let hint = "Run 'dmon account photos' in a terminal.";
-        self.run_in_terminal("Dmon Photos", PHOTOS, hint, ("Google Photos", "image-x-generic-symbolic"));
+        crate::hubflow::open(self.handle, crate::hubflow::Task::Photos);
     }
 
     fn confirm_disconnect(self: &Rc<Self>) {
@@ -328,7 +324,7 @@ impl Hub {
                 hero.pack_start(&text(line, "secondary"), false, false, 0);
             }
             self.add(&hero);
-            let detail = "Opens a terminal that guides you";
+            let detail = "Continue in your browser";
             let item = Item::new("", "Connect Google account", detail, "dmon-plus", "lime", "");
             self.add(&self.row(&item, true, Self::connect_account));
             return back.grab_focus();

@@ -1,6 +1,6 @@
 //! dmon account
 use crate::account::{self, events, explain_error, granted, settings};
-use crate::google::{self, latest_videos, missing_addons, photos_dir};
+use crate::google::{self, PhotoProgress, latest_videos, missing_addons, photos_dir};
 use crate::out::{self, detach, dmon_run, fail, have, info, line, ok, quoted, run, warn};
 use crate::signin::{self, Keyring};
 use crate::util;
@@ -74,7 +74,12 @@ pub fn command(args: Args) -> i32 {
     match handle(&args) {
         Ok(code) => code,
         Err(why) => {
-            eprintln!("{why}");
+            if args.json && matches!(args.action, "photos" | "connect") {
+                let stage = if args.action == "connect" && why == signin::SETUP { "setup" } else { "error" };
+                line(json!({"stage": stage, "message": why}));
+            } else {
+                eprintln!("{why}");
+            }
             1
         }
     }
@@ -85,9 +90,23 @@ fn handle(args: &Args) -> Result<i32, Failure> {
     match args.action {
         "connect" => {
             let file = words.first().map(|w| expanded(w));
-            signin::connect(file.as_deref(), &show, &Keyring, &web::send)?;
+            let browser = |url: &str| {
+                if args.json {
+                    line(json!({"stage": "browser", "url": url}));
+                } else {
+                    show(url);
+                }
+            };
+            signin::connect(file.as_deref(), &browser, &Keyring, &web::send)?;
+            if args.json {
+                line(json!({"stage": "syncing"}));
+            }
             let data = sync()?;
             let left = account::upcoming(&events(&data), &account::now()).len().min(99);
+            if args.json {
+                line(json!({"stage": "connected", "email": s(&data, "email"), "upcoming": left}));
+                return Ok(0);
+            }
             ok(format!("connected {} - {left} upcoming events", s(&data, "email")));
             let missing = missing_addons(&data);
             if !missing.is_empty() {
@@ -116,6 +135,9 @@ fn handle(args: &Args) -> Result<i32, Failure> {
         _ => {}
     }
     let Some(data) = account::cached() else {
+        if args.action == "photos" && args.json {
+            return Err("No Google account connected.".into());
+        }
         if args.json {
             line("{}");
         } else {
@@ -196,13 +218,7 @@ fn handle(args: &Args) -> Result<i32, Failure> {
         }
         "photos" => {
             need(data, "photos", "Google Photos picker")?;
-            info("pick photos in the browser window, then press Done there");
-            let saved = google::pick_photos(&token()?, &show, &web::send)?;
-            let Some(first) = saved.first() else { fail("no photos were saved", 1) };
-            ok(format!("saved {} photo(s) to {}", saved.len(), photos_dir().display()));
-            if run(&dmon_run(&["wallpaper", "set", &first.to_string_lossy(), "--color"])).ok {
-                ok(format!("wallpaper: {}", name_of(first)));
-            }
+            photos(args.json)?;
         }
         "calendars" => calendars(data, &words)?,
         "settings" => change_settings(&words)?,
@@ -210,6 +226,46 @@ fn handle(args: &Args) -> Result<i32, Failure> {
         _ => status(data),
     }
     Ok(0)
+}
+
+fn photos(as_json: bool) -> Result<(), Failure> {
+    if !as_json {
+        info("pick photos in the browser window, then press Done there");
+    }
+    let progress = |event: PhotoProgress<'_>| {
+        use PhotoProgress::*;
+        if as_json {
+            line(match event {
+                Browser(url) => json!({"stage": "browser", "url": url}),
+                Downloading => json!({"stage": "downloading"}),
+                Saved(_) => json!({"stage": "saved"}),
+                Skipped(name, reason) => json!({"stage": "skipped", "name": name, "message": reason}),
+            });
+        } else {
+            match event {
+                Browser(url) => show(url),
+                Downloading => {}
+                Saved(name) => line(format!("  saved {name}")),
+                Skipped(name, reason) => line(format!("  skipped {name}: {reason}")),
+            }
+        }
+    };
+    let saved = google::pick_photos(&token()?, &progress, &web::send)?;
+    let first = saved.first().ok_or("No photos were saved.")?;
+    if as_json {
+        line(json!({"stage": "applying"}));
+    } else {
+        ok(format!("saved {} photo(s) to {}", saved.len(), photos_dir().display()));
+    }
+    let applied = run(&dmon_run(&["wallpaper", "set", &first.to_string_lossy(), "--color"])).ok;
+    if as_json {
+        line(json!({
+            "stage": "finished", "count": saved.len(), "path": first.to_string_lossy(), "applied": applied,
+        }));
+    } else if applied {
+        ok(format!("wallpaper: {}", name_of(first)));
+    }
+    Ok(())
 }
 
 fn name_of(path: &Path) -> String {

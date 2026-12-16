@@ -15,7 +15,8 @@ if [ "$name" = gpu ] && ! grep -qs '^0x10de$' /sys/bus/pci/devices/*/vendor; the
 fi
 
 pid="$(cat "$R/$name-popup.pid" 2>/dev/null)"
-if [ -n "$pid" ] && grep -qa "${name}_popup" "/proc/$pid/cmdline" 2>/dev/null; then
+if { [ "$name" != hub ] || [ "$#" -eq 0 ]; } &&
+   [ -n "$pid" ] && grep -qa "${name}_popup" "/proc/$pid/cmdline" 2>/dev/null; then
   exec kill -USR1 "$pid"                      # second click closes it
 fi
 

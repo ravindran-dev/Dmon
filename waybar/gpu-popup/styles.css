@@ -96,6 +96,17 @@ box.gpu-segment {
   padding: 3px;
 }
 
+.gpu-mode-indicator {
+  background-color: alpha(@accent, 0.20);
+  border: 1px solid alpha(@accent, 0.72);
+  border-radius: 8px;
+}
+
+.gpu-mode-indicator.pending {
+  background-color: alpha(@warning, 0.12);
+  border-color: alpha(@warning, 0.55);
+}
+
 button.gpu-mode-btn {
   min-height: 30px;
   padding: 0 10px;
@@ -119,18 +130,8 @@ button.gpu-mode-btn:hover:not(:disabled) label {
   color: @fg;
 }
 
-button.gpu-mode-btn.selected {
-  background-color: alpha(@accent, 0.20);
-  border-color: alpha(@accent, 0.72);
-}
-
 button.gpu-mode-btn.selected label {
   color: @accent;
-}
-
-button.gpu-mode-btn.pending {
-  background-color: alpha(@warning, 0.12);
-  border-color: alpha(@warning, 0.55);
 }
 
 button.gpu-mode-btn.pending label {

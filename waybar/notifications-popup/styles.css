@@ -66,6 +66,30 @@ button.jak-quick-btn.danger:hover label {
   padding: 6px 12px 6px 14px;
 }
 
+.notif-panel .notification-mute {
+  margin: 2px 12px 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background-color: alpha(@surface, 0.82);
+}
+.notif-panel .notification-mute-title { font-size: 12px; font-weight: 600; }
+.notif-panel .notification-mute-detail { font-size: 10.5px; color: @fg3; }
+.notif-panel .notification-mute switch {
+  min-width: 36px;
+  border-radius: 999px;
+  border: none;
+  background: alpha(@overlay, 0.14);
+}
+.notif-panel .notification-mute switch:checked { background: @accent; }
+.notif-panel .notification-mute switch slider {
+  min-width: 18px;
+  min-height: 18px;
+  border: none;
+  border-radius: 999px;
+  background: @fg;
+}
+.notif-panel .notification-mute switch:checked slider { background: @on_accent; }
+
 label.notif-count-pill {
   font-size: 10.5px;
   font-weight: 700;
