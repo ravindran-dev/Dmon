@@ -184,7 +184,10 @@ window#waybar {
   border-color: transparent;
 }
 
-/* Right-side groups share a single surface with quiet individual hover. */
+/* Right-side hover stays inside the hovered control's pill. */
+@define-color right_hover mix(@surface, @accent, 0.12);
+@define-color right_hover_border mix(@border, @accent, 0.42);
+
 #tray,
 #connectivity,
 #system,
@@ -200,22 +203,32 @@ window#waybar {
   margin-right: 4px;
 }
 
-#pulseaudio,
-#network,
-#custom-hotspot,
-#bluetooth,
-#cpu,
-#memory,
-#custom-gpu,
-#custom-profile,
-#battery,
-#custom-power {
+.modules-right label.module {
   background-color: transparent;
   color: @fg;
-  border-radius: 7px;
+  border-radius: 999px;
   padding: 0 8px;
   margin: 2px 1px;
-  transition: background-color 120ms ease, box-shadow 120ms ease;
+  transition: background-color 145ms ease-out, box-shadow 145ms ease-out;
+}
+
+/* Waybar wraps each control in an event box. Custom modules put their
+ * label inside a second box alongside the optional image. */
+.modules-right label.module:hover,
+.modules-right widget:hover > label.module,
+.modules-right widget > box:hover > label.module,
+#tray > widget:hover {
+  background-color: @right_hover;
+  box-shadow: inset 0 0 0 1px @right_hover_border, 0 1px 2px alpha(@shadow, 0.20);
+}
+
+.modules-right label.module:active,
+.modules-right widget:active > label.module,
+.modules-right widget > box:active > label.module,
+#tray > widget:active {
+  background-color: mix(@surface, @accent, 0.21);
+  box-shadow: inset 0 0 0 1px @right_hover_border, inset 0 1px 2px alpha(@shadow, 0.24);
+  transition-duration: 0s;
 }
 
 #clock {
@@ -240,40 +253,6 @@ window#waybar {
 #custom-profile,
 #custom-power {
   min-width: 16px;
-}
-
-#pulseaudio:hover,
-#network:hover,
-#custom-hotspot:hover,
-#bluetooth:hover,
-#cpu:hover,
-#memory:hover,
-#battery:hover,
-#custom-gpu:hover,
-#custom-profile:hover,
-#custom-power:hover,
-/* Custom modules can receive pointer state on the box around their label. */
-box:hover > #custom-hotspot,
-box:hover > #custom-gpu,
-box:hover > #custom-profile,
-box:hover > #custom-power {
-  background-color: @elevated;
-  box-shadow: 0 1px 3px alpha(@shadow, 0.45), inset 0 1px alpha(@overlay, 0.10);
-}
-
-#custom-power:active,
-#pulseaudio:active,
-#network:active,
-#bluetooth:active,
-#custom-hotspot:active,
-#custom-gpu:active,
-#custom-profile:active,
-box:active > #custom-hotspot,
-box:active > #custom-gpu,
-box:active > #custom-profile,
-box:active > #custom-power {
-  background-color: alpha(@accent, 0.14);
-  box-shadow: inset 0 2px 4px alpha(@shadow, 0.38);
 }
 
 #pulseaudio.muted,
@@ -415,7 +394,17 @@ box:active > #custom-power {
 }
 
 #tray {
-  padding: 0 8px;
+  padding: 0 6px;
+}
+
+#tray > widget {
+  border-radius: 999px;
+  margin: 2px 0;
+  transition: background-color 145ms ease-out, box-shadow 145ms ease-out;
+}
+
+#tray > widget > image {
+  margin: 0 2px;
 }
 
 #tray > .passive {
@@ -424,7 +413,6 @@ box:active > #custom-power {
 
 #tray > .needs-attention {
   background-color: alpha(@warning, 0.18);
-  border-radius: 7px;
 }
 
 tooltip,
