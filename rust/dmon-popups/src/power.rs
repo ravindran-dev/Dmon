@@ -29,8 +29,7 @@ const ACTIONS: [Action; 5] = [
 fn command(index: usize) -> Vec<String> {
     let lock = util::config_home().join("sway/lock.sh").to_string_lossy().into_owned();
     let words: &[&str] = match index {
-        0 => return vec![lock],
-        1 => &["systemctl", "suspend"],
+        0 | 1 => return vec![lock],
         2 => &["swaymsg", "exit"],
         3 => &["systemctl", "reboot"],
         _ => &["systemctl", "poweroff"],
@@ -225,9 +224,9 @@ mod tests {
 
     /// The session actions cannot be clicked in a test: pin them down here.
     #[test]
-    fn each_tile_runs_the_same_command_as_the_python_menu() {
+    fn each_tile_runs_its_session_action() {
         assert!(command(0)[0].ends_with("/sway/lock.sh"));
-        assert_eq!(command(1), ["systemctl", "suspend"]);
+        assert_eq!(command(1), command(0));
         assert_eq!(command(2), ["swaymsg", "exit"]);
         assert_eq!(command(3), ["systemctl", "reboot"]);
         assert_eq!(command(4), ["systemctl", "poweroff"]);

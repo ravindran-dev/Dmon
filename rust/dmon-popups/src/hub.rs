@@ -44,7 +44,7 @@ const SECTIONS: [(&str, &str, &str); 6] = [
 type Tool = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str);
 const POWER: [Tool; 5] = [
     ("@lock", "Lock", "Secure this session", "system-lock-screen-symbolic", "", "screen"),
-    ("@suspend", "Sleep", "Suspend the computer", "weather-clear-night-symbolic", "", "suspend"),
+    ("@suspend", "Sleep", "Use the session lock and its idle timer", "weather-clear-night-symbolic", "", "lock screen"),
     ("@logout", "Logout", "Log out of Dmon Desktop", "system-log-out-symbolic", "", "sign out exit"),
     ("@restart", "Restart", "Reboot the computer", "system-reboot-symbolic", "", "reboot"),
     ("@shutdown", "Shutdown", "Power off the computer", "system-shutdown-symbolic", "danger", "power off"),
@@ -700,8 +700,7 @@ impl Hub {
     fn power(self: &Rc<Self>, id: &str) {
         let dmon = dmon();
         let command: &[&str] = match id {
-            "@lock" => &[&dmon, "lock"],
-            "@suspend" => &["systemctl", "suspend"],
+            "@lock" | "@suspend" => &[&dmon, "lock"],
             "@logout" => &["swaymsg", "exit"],
             "@restart" => &["systemctl", "reboot"],
             "@shutdown" => &["systemctl", "poweroff"],
