@@ -12,7 +12,7 @@ pkgname=(dmon-core dmon-shell dmon-wallpapers dmon-grub-theme dmon-plymouth dmon
          dmon-branding dmon-keyring dmon-mirrorlist dmon-installer dmon-recovery dmon-sdk
          dmon-base dmon-desktop dmon-minimal dmon-developer dmon-camera dmon-clock)
 pkgver=@PKGVER@
-pkgrel=1
+pkgrel=2
 pkgdesc="Dmon Linux - own your space"
 arch=('x86_64')
 # makepkg's LTO flags break the C and assembly parts of the Rust programs' TLS library (ring)
@@ -97,11 +97,10 @@ package_dmon-shell() {
            'foot' 'wl-clipboard' 'cliphist' 'grim' 'slurp' 'jq' 'playerctl' 'brightnessctl'
            'gtk-layer-shell' 'gtk3' 'libayatana-appindicator' 'libnm' 'libpulse' 'networkmanager' 'iw' 'curl' 'sqlite' 'polkit-kde-agent'
            'xdg-desktop-portal-wlr' 'xdg-desktop-portal-gtk' 'ttf-jetbrains-mono-nerd' 'xorg-xwayland'
-           'bubblewrap' 'ffmpeg' 'poppler' 'ghostscript' 'imagemagick')
+           'bubblewrap' 'ffmpeg' 'poppler' 'ghostscript' 'imagemagick' 'python-gobject' 'thunar' 'gvfs')
   optdepends=('quickshell: animated Dmon Lock'
               'cava: panel media visualizer'
               'btop: themed system monitor'
-              'thunar: file manager (Super+E)'
               'libreoffice-fresh: Word document conversion in Format Wheel'
               'bluez: Bluetooth panel controls'
               'bluez-utils: Bluetooth panel controls'

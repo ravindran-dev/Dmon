@@ -31,7 +31,7 @@ REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wof
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
            gtk3 sqlite gtk-layer-shell libsecret curl libnm libpulse networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
-           bubblewrap ffmpeg poppler ghostscript python
+           bubblewrap ffmpeg poppler ghostscript python python-gobject
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
 OPT_PKGS=(fastfetch plymouth gamemode mangohud)
 
@@ -240,9 +240,13 @@ sed -i 's|^color_theme = .*|color_theme = "dmon"|; s|^theme_background = .*|them
 say "kitty includes dmon.conf; btop color_theme = dmon"
 
 # ---------------------------------------------------------------- file manager
-# Dmon Files uses Thunar for file operations and folder associations.
+# Dmon Files uses the existing folder association and Thunar's transfer dialogs.
 put "$REPO/files/dmon-files" "$HOME/.local/bin/dmon-files" 755
 put "$BUILD/libdmon-files.so" "$HOME/.local/lib/dmon/libdmon-files.so"
+for file in main.py files_model.py style.css; do
+  put "$REPO/files/$file" "$DATA/files/$file"
+done
+put "$REPO/assets/brand/svg/dmon-app-icon.svg" "$DATA/files/brand.svg"
 mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles"
 cp -r "$REPO/files/icons/." "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles/"
 put "$REPO/files/icons/scalable/apps/dmon-files.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/dmon-files.svg"

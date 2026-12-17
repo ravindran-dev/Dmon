@@ -1,26 +1,21 @@
 #!/bin/sh
-# Run the native file manager with the Dmon layout and its private icon theme.
 set -eu
 
-default() {
-  xfconf-query -c thunar -p "$1" >/dev/null 2>&1 ||
-    xfconf-query -c thunar -p "$1" -n -t "$2" -s "$3" >/dev/null
+classic() {
+    for module in "${XDG_DATA_HOME:-$HOME/.local/share}/dmon/files/libdmon-files.so" \
+                  "$HOME/.local/lib/dmon/libdmon-files.so" /usr/lib/dmon/libdmon-files.so; do
+        [ ! -r "$module" ] || exec thunar --gtk-module="$module" "$@"
+    done
+    exec thunar "$@"
 }
 
-seed_layout() {
-  default /last-location-bar string ThunarLocationButtons &&
-  default /last-menubar-visible bool false &&
-  default /last-separator-position int 208 &&
-  default /misc-always-show-tabs bool true &&
-  default /misc-symbolic-icons-in-sidepane bool true &&
-  default /last-toolbar-items string 'back:1,forward:1,open-parent:1,location-bar:1,new-tab:1,search:1,view-switcher:1,toggle-split-view:1,menu:1,open-home:0,new-window:0,undo:0,redo:0,zoom-out:0,zoom-in:0,zoom-reset:0,view-as-icons:0,view-as-detailed-list:0,view-as-compact-list:0,reload:0'
-}
+case "${1:-}" in
+    --classic) shift; classic "$@" ;;
+    --help) printf 'Usage: dmon-files [FOLDER or URI ...]\n       dmon-files --classic [THUNAR OPTIONS]\n'; exit ;;
+    -*) classic "$@" ;;
+esac
 
-if command -v xfconf-query >/dev/null && ! xfconf-query -c thunar -p /last-toolbar-items >/dev/null 2>&1; then
-  seed_layout || printf '%s\n' 'Dmon Files could not apply the initial toolbar settings.' >&2
-fi
-
-for module in "$HOME/.local/lib/dmon/libdmon-files.so" /usr/lib/dmon/libdmon-files.so; do
-  [ ! -r "$module" ] || exec thunar --gtk-module="$module" "$@"
+for dir in "$(dirname "$0")" "${XDG_DATA_HOME:-$HOME/.local/share}/dmon/files" /usr/share/dmon/files; do
+    [ ! -f "$dir/main.py" ] || exec /usr/bin/python3 "$dir/main.py" "$@"
 done
-exec thunar "$@"
+classic "$@"

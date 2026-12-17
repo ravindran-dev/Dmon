@@ -1,0 +1,260 @@
+"""File metadata and asynchronous desktop operations for Dmon Files."""
+import json
+import os
+import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
+
+CONFIG = Path(GLib.get_user_config_dir())
+DATA = Path(GLib.get_user_data_dir())
+HERE = Path(__file__).resolve().parent
+HOME = Gio.File.new_for_path(GLib.get_home_dir())
+ATTRIBUTES = "standard::*,access::can-write,time::modified,time::created,thumbnail::path"
+POOL = ThreadPoolExecutor(max_workers=4)
+ICONS = Gtk.IconTheme.new()
+MIME_ICONS = {
+    ".c": "text-x-csrc", ".cpp": "text-x-c++src", ".h": "text-x-source",
+    ".hpp": "text-x-c++src", ".py": "text-x-source", ".rs": "text-x-source",
+    ".js": "text-x-source", ".sh": "text-x-script", ".md": "text-markdown",
+    ".pdf": "application-pdf", ".doc": "x-office-document", ".docx": "x-office-document",
+    ".odt": "x-office-document", ".xlsx": "x-office-spreadsheet", ".xls": "x-office-spreadsheet",
+    ".ods": "x-office-spreadsheet", ".csv": "x-office-spreadsheet",
+    ".pptx": "x-office-presentation", ".ppt": "x-office-presentation",
+    ".odp": "x-office-presentation", ".zip": "package-x-generic", ".gz": "package-x-generic",
+    ".xz": "package-x-generic", ".7z": "package-x-generic", ".rar": "package-x-generic",
+}
+PLACES = (
+    ("Desktop", "user-desktop-symbolic", GLib.UserDirectory.DIRECTORY_DESKTOP),
+    ("Documents", "folder-documents-symbolic", GLib.UserDirectory.DIRECTORY_DOCUMENTS),
+    ("Downloads", "folder-download-symbolic", GLib.UserDirectory.DIRECTORY_DOWNLOAD),
+    ("Music", "folder-music-symbolic", GLib.UserDirectory.DIRECTORY_MUSIC),
+    ("Pictures", "folder-pictures-symbolic", GLib.UserDirectory.DIRECTORY_PICTURES),
+    ("Videos", "folder-videos-symbolic", GLib.UserDirectory.DIRECTORY_VIDEOS),
+)
+FOLDER_ICONS = {
+    "Desktop": "user-desktop", "Downloads": "folder-download", "Documents": "folder-documents",
+    "Music": "folder-music", "Pictures": "folder-pictures", "Videos": "folder-videos",
+    "Public": "folder-publicshare", "Templates": "folder-templates",
+    "Projects": "folder-projects", "Work": "folder-work", "Study": "folder-study",
+    "Personal": "folder-personal", "Archive": "folder-archive", "Archives": "folder-archive",
+}
+LOCATIONS = {"recent:///": "Recent", "starred:///": "Starred", "trash:///": "Trash", "computer:///": "Computer"}
+
+
+def size(amount):
+    return GLib.format_size_full(amount, GLib.FormatSizeFlags.IEC_UNITS)
+
+
+def count(amount):
+    return f"{amount:,} {'item' if amount == 1 else 'items'}"
+
+
+def location_name(file):
+    uri = file.get_uri()
+    if uri in LOCATIONS:
+        return LOCATIONS[uri]
+    if file.equal(HOME):
+        return "Home"
+    path = file.get_path()
+    if path:
+        for title, _, directory in PLACES:
+            if path == GLib.get_user_special_dir(directory):
+                return title
+    return file.get_basename() or file.get_parse_name()
+
+
+def work(task, callback):
+    result = POOL.submit(task)
+
+    def deliver(future):
+        # Deliver data and errors on the GTK main thread.
+        value, error = None, future.exception()
+        if error is None:
+            value = future.result()
+        GLib.idle_add(callback, value, error)
+
+    result.add_done_callback(deliver)
+
+
+class State:
+    def __init__(self):
+        self.path = CONFIG / "dmon/files.json"
+        try:
+            data = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            data = {}
+        self.stars = set(data.get("stars", []))
+        self.tags = data.get("tags", {})
+        self.bookmarks = data.get("bookmarks", {})
+        self.mode = data.get("mode", "grid")
+        self.details = data.get("details", True)
+        self.hidden = data.get("hidden", False)
+        self.sort = data.get("sort", "name")
+        self.follow_theme = data.get("follow_theme", False)
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        data = {"stars": sorted(self.stars), "tags": self.tags, "bookmarks": self.bookmarks,
+                "mode": self.mode, "details": self.details, "hidden": self.hidden,
+                "sort": self.sort, "follow_theme": self.follow_theme}
+        GLib.file_set_contents(str(self.path), (json.dumps(data, indent=2) + "\n").encode())
+
+    def relabel(self, old, new):
+        if old in self.stars:
+            self.stars.remove(old)
+            self.stars.add(new)
+        if old in self.tags:
+            self.tags[new] = self.tags.pop(old)
+
+
+class Entry:
+    def __init__(self, file, info):
+        self.file = file
+        self.info = info
+        self.uri = file.get_uri()
+        self.name = info.get_display_name()
+        self.folder = info.get_file_type() == Gio.FileType.DIRECTORY
+        self.content = info.get_content_type() or "application/octet-stream"
+        self.hidden = info.get_is_hidden()
+        self.bytes = 0 if self.folder else info.get_size()
+        self.amount = None
+
+    @property
+    def caption(self):
+        if self.folder:
+            return "Folder" if self.amount is None else count(self.amount)
+        return size(self.bytes)
+
+    def picture(self, pixels):
+        name = MIME_ICONS.get(Path(self.name).suffix.lower())
+        if self.folder:
+            name = FOLDER_ICONS.get(location_name(self.file), "folder")
+        if name:
+            try:
+                return Gtk.Image.new_from_pixbuf(ICONS.load_icon(name, pixels, Gtk.IconLookupFlags.FORCE_SIZE))
+            except GLib.Error:
+                pass
+        icon = self.info.get_icon() or Gio.ThemedIcon.new("text-x-generic")
+        match = ICONS.lookup_by_gicon(icon, pixels, Gtk.IconLookupFlags.FORCE_SIZE)
+        if match:
+            try:
+                return Gtk.Image.new_from_pixbuf(match.load_icon())
+            except GLib.Error:
+                pass
+        return Gtk.Image.new_from_icon_name("text-x-generic", Gtk.IconSize.DIALOG)
+
+    def thumbnail(self, pixels):
+        thumbnail = self.info.get_attribute_byte_string("thumbnail::path")
+        path = self.file.get_path()
+        if not thumbnail and path and self.content.startswith("image/") and self.bytes < 30 * 1024**2:
+            thumbnail = path
+        if thumbnail:
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(thumbnail, pixels, pixels, True)
+        if path and self.content.startswith("video/") and shutil.which("ffmpeg"):
+            frame = subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", path,
+                 "-map", "0:v:0", "-frames:v", "1", "-vf",
+                 f"scale={pixels}:{pixels}:force_original_aspect_ratio=decrease", "-threads", "1",
+                 "-f", "image2pipe", "-c:v", "png", "pipe:1"],
+                capture_output=True, timeout=3,
+            )
+            if frame.returncode == 0 and frame.stdout:
+                loader = GdkPixbuf.PixbufLoader.new_with_type("png")
+                loader.write(frame.stdout)
+                loader.close()
+                return loader.get_pixbuf()
+        return None
+
+    def children(self):
+        if not self.file.is_native():
+            return None, None
+        children = self.file.enumerate_children("standard::is-hidden,standard::type,standard::size",
+                                               Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None)
+        amount, total = 0, 0
+        try:
+            for child in children:
+                if not child.get_is_hidden():
+                    amount += 1
+                    if child.get_file_type() == Gio.FileType.REGULAR:
+                        total += child.get_size()
+        finally:
+            children.close(None)
+        return amount, total
+
+
+def load_directory(file):
+    entries = []
+    iterator = file.enumerate_children(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, None)
+    try:
+        for info in iterator:
+            target = info.get_attribute_string("standard::target-uri")
+            child = iterator.get_child(info)
+            if file.get_uri_scheme() == "recent" and target:
+                actual = Gio.File.new_for_uri(target)
+                try:
+                    info = actual.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, None)
+                except GLib.Error:
+                    continue
+                child = actual
+            entries.append(Entry(child, info))
+    finally:
+        iterator.close(None)
+    return entries
+
+
+def load_stars(uris):
+    entries = []
+    for uri in uris:
+        file = Gio.File.new_for_uri(uri)
+        try:
+            entries.append(Entry(file, file.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, None)))
+        except GLib.Error:
+            continue
+    return entries
+
+
+def thunar(method, signature, values, on_error, interface="FileManager"):
+    def started(bus, pending):
+        try:
+            bus.call_finish(pending)
+        except GLib.Error as error:
+            on_error(str(error))
+
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call("org.xfce.Thunar", "/org/xfce/FileManager", "org.xfce." + interface, method,
+                 GLib.Variant(signature, values), None, Gio.DBusCallFlags.NONE, -1, None, started)
+    except GLib.Error as error:
+        on_error(str(error))
+
+
+def transfer(files, destination, move, on_error):
+    if not files:
+        return
+    method = "MoveInto" if move else "CopyInto"
+    thunar(method, "(sassss)", ("", files, destination.get_uri(), "", ""), on_error)
+
+
+def remember(entry):
+    Gtk.RecentManager.get_default().add_item(entry.uri)
+
+
+def display_date(value):
+    return value.to_local().format("%b %d, %Y, %I:%M %p") if value else "—"
+
+
+def local_usage(root):
+    path = root.get_path()
+    if not path:
+        return None
+    stats = os.statvfs(path)
+    return stats.f_bavail * stats.f_frsize, stats.f_blocks * stats.f_frsize
+
+
+def drag_source(widget, files):
+    widget.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+    widget.drag_source_add_uri_targets()
+    widget.connect("drag-data-get", lambda _w, _c, data, _i, _t: data.set_uris(files()))

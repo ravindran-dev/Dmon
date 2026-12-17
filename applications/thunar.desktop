@@ -251,6 +251,7 @@ Exec=dmon-files %U
 Icon=dmon-files
 Terminal=false
 StartupNotify=true
+StartupWMClass=org.dmon.Files
 Type=Application
 Categories=System;Core;GTK;FileTools;FileManager;
 MimeType=inode/directory;

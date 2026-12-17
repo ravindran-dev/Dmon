@@ -173,7 +173,7 @@ bindsym Ctrl+Print exec /home/ravi/.config/sway/screenshot.sh clip
 bindsym $mod+Shift+s exec /home/ravi/.config/sway/screenshot.sh area-copy
 ### CUSTOM APP BINDINGS
 bindsym $mod+b exec /home/ravi/.config/sway/launch.sh Firefox firefox firefox firefox
-bindsym $mod+e exec /home/ravi/.config/sway/launch.sh Files system-file-manager thunar dmon-files
+bindsym $mod+e exec /home/ravi/.config/sway/launch.sh Files dmon-files org.dmon.Files dmon-files
 bindsym $mod+Shift+m exec /home/ravi/.config/sway/launch.sh Thunderbird thunderbird thunderbird thunderbird  # email client
 bindsym $mod+Shift+v exec /home/ravi/.config/sway/launch.sh 'VS Code' vscode 'code,visual studio code' code         # VS Code
 bindsym $mod+Shift+d exec /home/ravi/.config/sway/launch.sh Discord discord discord discord      # or any app

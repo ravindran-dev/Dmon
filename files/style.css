@@ -1,0 +1,260 @@
+@define-color df_bg0 #0b0e11;
+@define-color df_bg1 #0e1216;
+@define-color df_surface #13191e;
+@define-color df_elevated #1d252b;
+@define-color df_border #2a343c;
+@define-color df_fg #f4f6f8;
+@define-color df_fg2 #b5bfc9;
+@define-color df_accent #bcf34d;
+@define-color df_on_accent #18230a;
+
+window.dmon-files,
+headerbar.files-titlebar {
+    background: @df_bg0;
+    color: @df_fg;
+    font-family: "Inter", "Noto Sans", sans-serif;
+    font-size: 14px;
+    text-shadow: none;
+}
+headerbar.files-titlebar {
+    border: 0;
+    border-bottom: 1px solid @df_border;
+    padding: 6px 12px;
+    box-shadow: none;
+}
+.files-titlebar .brand {
+    color: @df_fg;
+    font-size: 19px;
+    font-weight: 700;
+}
+.files-titlebar button.titlebutton {
+    background: transparent;
+    color: @df_fg2;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    box-shadow: none;
+}
+.files-titlebar button.titlebutton:hover {
+    background: @df_elevated;
+    color: @df_fg;
+}
+
+.dmon-files .files-body { padding: 10px; }
+.dmon-files scrolledwindow,
+.dmon-files viewport,
+.dmon-files flowbox,
+.dmon-files flowboxchild,
+.dmon-files undershoot,
+.dmon-files overshoot {
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    border: 0;
+}
+.dmon-files label { color: @df_fg; }
+.dmon-files label.muted, .dmon-files label.small { color: @df_fg2; }
+.dmon-files label.small { font-size: 11px; }
+.dmon-files .section-label {
+    margin-left: 12px;
+    color: @df_fg2;
+    font-size: 12px;
+    font-weight: 600;
+}
+.dmon-files separator {
+    min-height: 1px;
+    min-width: 1px;
+    background: @df_border;
+}
+.dmon-files .sidebar-scroll,
+.dmon-files .details-scroll,
+.dmon-files .browser,
+.dmon-files .toolbar {
+    background: @df_bg1;
+    border: 1px solid @df_border;
+    border-radius: 17px;
+}
+.dmon-files .files-sidebar,
+.dmon-files .details { padding: 14px; }
+.dmon-files .browser { padding: 19px; }
+.dmon-files .toolbar { padding: 8px; }
+
+.dmon-files button,
+.dmon-files entry {
+    background: @df_surface;
+    color: @df_fg;
+    border: 1px solid @df_border;
+    border-radius: 9px;
+    box-shadow: none;
+    text-shadow: none;
+    outline: 0;
+}
+.dmon-files button { padding: 6px 8px; }
+.dmon-files button.tool { min-width: 22px; min-height: 23px; }
+.dmon-files button image { color: @df_fg; }
+.dmon-files button:hover,
+.dmon-files button:focus {
+    background: @df_elevated;
+    border-color: mix(@df_border, @df_accent, 0.55);
+}
+.dmon-files button:disabled { opacity: 0.5; }
+.dmon-files button.place {
+    background: transparent;
+    color: @df_fg;
+    border-color: transparent;
+    border-radius: 10px;
+    padding: 8px 11px;
+    min-height: 21px;
+}
+.dmon-files button.place image { margin-right: 3px; }
+.dmon-files button.place:hover,
+.dmon-files button.place:focus { background: @df_elevated; }
+.dmon-files button.place.current,
+.dmon-files flowboxchild:selected {
+    background: linear-gradient(145deg, mix(@df_bg1, @df_accent, 0.18), mix(@df_bg1, @df_accent, 0.035));
+    border-color: @df_accent;
+}
+.dmon-files button.add-location {
+    min-height: 25px;
+    border-radius: 12px;
+}
+.dmon-files .capacity { margin: 0 7px 3px 42px; }
+.dmon-files progressbar trough,
+.dmon-files progressbar progress { min-height: 6px; border: 0; border-radius: 4px; }
+.dmon-files progressbar trough { background: @df_border; }
+.dmon-files progressbar progress { background: @df_accent; }
+
+.dmon-files .breadcrumbs,
+.dmon-files .search-field,
+.dmon-files .view-switcher {
+    color: @df_fg2;
+    background: @df_surface;
+    border: 1px solid @df_border;
+    border-radius: 10px;
+    padding: 2px;
+}
+.dmon-files button.crumb,
+.dmon-files .view-switcher button {
+    background: transparent;
+    border-color: transparent;
+    border-radius: 7px;
+    padding: 4px 7px;
+}
+.dmon-files button.crumb:hover { background: @df_elevated; }
+.dmon-files button.crumb:focus { border-color: @df_accent; }
+.dmon-files .view-switcher button:checked,
+.dmon-files button.primary,
+.dmon-files button.tool:checked {
+    background: mix(@df_bg1, @df_accent, 0.23);
+    border-color: mix(@df_border, @df_accent, 0.77);
+}
+.dmon-files button.primary {
+    font-weight: 600;
+    padding: 6px 13px;
+    min-height: 23px;
+}
+.dmon-files button.primary:hover { background: mix(@df_bg1, @df_accent, 0.32); }
+.dmon-files entry { padding: 4px 9px; min-height: 27px; caret-color: @df_fg; }
+.dmon-files entry:focus { border-color: @df_accent; }
+.dmon-files .search-field entry { border-color: transparent; background: transparent; }
+.dmon-files .search-field entry:focus { border-color: @df_accent; }
+.dmon-files .search-field .shortcut {
+    background: @df_elevated;
+    color: @df_fg2;
+    border: 1px solid @df_border;
+    border-radius: 7px;
+    padding: 3px 6px;
+    font-size: 11px;
+}
+.dmon-files entry image,
+.dmon-files entry placeholder { color: @df_fg2; }
+.dmon-files entry placeholder { opacity: 1; }
+.dmon-files entry selection { color: @df_on_accent; background: @df_accent; }
+
+.dmon-files .directory-header { margin: 1px 0 3px; }
+.dmon-files .folder-title { font-size: 25px; font-weight: 700; }
+.dmon-files .empty { padding: 48px 18px; color: @df_fg2; }
+.dmon-files flowboxchild {
+    border: 1px solid @df_border;
+    border-radius: 13px;
+    color: @df_fg;
+    background: linear-gradient(145deg, @df_surface, @df_bg1);
+    padding: 0;
+    outline: 0;
+}
+.dmon-files flowboxchild:hover {
+    background: @df_elevated;
+    border-color: mix(@df_border, @df_accent, 0.4);
+}
+.dmon-files .drag-highlight { outline: 2px solid @df_accent; }
+.dmon-files flowboxchild:focus { border-color: @df_accent; }
+.dmon-files flowboxchild:selected:hover {
+    background: mix(@df_bg1, @df_accent, 0.19);
+    border-color: @df_accent;
+}
+.dmon-files flowboxchild rubberband,
+.dmon-files flowbox rubberband {
+    background: alpha(@df_accent, 0.13);
+    border: 1px solid @df_accent;
+}
+.dmon-files .tiles .card { padding: 8px 9px; }
+.dmon-files .rows .card { padding: 0 9px; }
+.dmon-files .file-name { font-size: 14px; font-weight: 600; }
+.dmon-files .card .muted { font-size: 12px; }
+.dmon-files .details-title { font-size: 23px; font-weight: 700; }
+.dmon-files .preview-hero {
+    padding: 2px 3px 8px;
+    border-radius: 13px;
+    background: radial-gradient(ellipse at 88% 88%, alpha(@df_accent, 0.13), transparent 68%);
+}
+.dmon-files .preview-hero image { color: @df_accent; }
+.dmon-files .preview-hero label.summary { margin-top: 3px; }
+.dmon-files button.tag {
+    background: mix(@df_bg1, @df_accent, 0.18);
+    border-color: mix(@df_border, @df_accent, 0.65);
+    border-radius: 999px;
+    padding: 3px 8px;
+}
+.dmon-files switch {
+    color: @df_fg;
+    background: @df_elevated;
+    border: 1px solid @df_border;
+    border-radius: 20px;
+    box-shadow: none;
+}
+.dmon-files switch:checked { background: @df_accent; border-color: @df_accent; }
+.dmon-files switch slider { background: @df_fg2; border: 0; box-shadow: none; }
+.dmon-files switch:checked slider { background: @df_on_accent; }
+.dmon-files scrollbar slider {
+    background: mix(@df_border, @df_fg2, 0.4);
+    border: 2px solid @df_bg1;
+    border-radius: 10px;
+    min-width: 6px;
+    min-height: 30px;
+}
+
+menu.dmon-files-menu,
+dialog.dmon-files-dialog,
+.dmon-files-dialog headerbar {
+    background: @df_surface;
+    color: @df_fg;
+    text-shadow: none;
+    border-color: @df_border;
+}
+.dmon-files-menu menuitem,
+.dmon-files-menu menuitem label,
+.dmon-files-dialog label,
+.dmon-files-dialog button label { color: @df_fg; }
+.dmon-files-menu menuitem:hover,
+.dmon-files-dialog button {
+    background: @df_elevated;
+    color: @df_fg;
+    box-shadow: none;
+    text-shadow: none;
+    border-color: @df_border;
+}
+.dmon-files-dialog entry {
+    color: @df_fg;
+    background: @df_bg0;
+    caret-color: @df_fg;
+    border-color: @df_border;
+}
