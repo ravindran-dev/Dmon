@@ -51,7 +51,7 @@
   --card-border-color: var(--dmon-border) !important;
   --border-color: var(--dmon-border) !important;
   --border-color-card: var(--dmon-border) !important;
-  --border-color-interactive: var(--dmon-faint) !important;
+  --border-color-interactive: var(--dmon-fg3) !important;
   --border-color-interactive-hover: var(--dmon-accent) !important;
   --border-color-selected: var(--dmon-accent) !important;
   --text-color: var(--dmon-fg) !important;

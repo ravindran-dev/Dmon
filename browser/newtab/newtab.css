@@ -93,7 +93,10 @@ main { position:relative; z-index:1; flex:1 0 auto; display:flex; align-items:ce
 .pill { position:relative; display:flex; align-items:center; gap:9px; height:40px; padding:0 16px 0 8px; border-radius:20px; text-decoration:none;
   background:var(--surface); border:1px solid var(--border); color:var(--fg); font-size:12.5px;
   transition:transform .18s,border-color .18s,background .18s; animation:rise .6s cubic-bezier(.16,1,.3,1) both; animation-delay:calc(var(--i,0)*40ms + 160ms); }
-.pill:hover,.pill:focus-visible { transform:translateY(-3px); border-color:var(--accent); outline:0; }
+.pill:hover,.pill:focus-visible { transform:translateY(-3px); border-color:var(--accent); }
+:is(.pill,.wcity,.wedit button,.eng,.go,.adder button):focus-visible {
+  outline:2px solid var(--fg); outline-offset:3px;
+}
 .pill .mark { width:26px; height:26px; border-radius:50%; background:var(--accent); color:var(--on-accent); display:grid; place-items:center; font-size:12px; font-weight:700; overflow:hidden; }
 .pill .mark.has-icon { background:#fff; } .pill .mark img { width:16px; height:16px; object-fit:contain; }
 .pill .x { position:absolute; top:-6px; right:-4px; width:18px; height:18px; border-radius:50%; border:0; display:none; background:var(--elevated); color:var(--fg2); font:inherit; font-size:11px; line-height:18px; cursor:pointer; }
