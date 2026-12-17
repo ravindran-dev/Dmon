@@ -1,0 +1,34 @@
+@import url("../dmon/theme/colors.css");
+
+/* GTK3 file properties and other dialogs with a framed notebook. */
+dialog > box.dialog-vbox > notebook.frame,
+dialog > box.dialog-vbox > notebook.frame > stack {
+  background: @bg1;
+  color: @fg;
+  border-color: @border;
+}
+
+dialog > box.dialog-vbox > notebook.frame > header {
+  background: @surface;
+  color: @fg;
+  border-color: @border;
+  box-shadow: none;
+}
+
+dialog > box.dialog-vbox > notebook.frame > header tab {
+  background: transparent;
+  color: @fg2;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+dialog > box.dialog-vbox > notebook.frame > header tab:hover {
+  background: @elevated;
+  color: @fg;
+}
+
+dialog > box.dialog-vbox > notebook.frame > header tab:checked {
+  background: @elevated;
+  color: @fg;
+  box-shadow: inset 0 -2px @accent;
+}

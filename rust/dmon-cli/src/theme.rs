@@ -166,6 +166,7 @@ fn targets() -> Vec<(&'static str, PathBuf, &'static str)> {
     let out = theme_out();
     vec![
         ("gtk-colors.css", out.join("colors.css"), ""),
+        ("gtk-dialogs.css", cfg.join("gtk-3.0/dmon-dialogs.css"), ""),
         ("sway-theme.conf", sway.join("dmon-theme.conf"), "sway"),
         ("swayfx-theme.conf", sway.join("dmon-theme-fx.conf"), "sway"),
         ("polkit-quick.conf", out.join("polkit-quick.conf"), ""),
@@ -279,8 +280,29 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     }
     apptheme::render(&util::config_home(), t).map_err(|e| e.to_string())?;
     put(&out.join("tokens.json"), &format!("{}\n", out::pretty(&tokens)))?;
+    install_gtk_dialog_styles()?;
     link_gtk_colors().map_err(|e| format!("GTK colours: {e}"))?;
     Ok(written)
+}
+
+fn install_gtk_dialog_styles() -> Result<(), String> {
+    const IMPORT: &str = "@import url(\"dmon-dialogs.css\");";
+    let path = util::config_home().join("gtk-3.0/gtk.css");
+    let path = if path.is_symlink() {
+        path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?
+    } else {
+        path
+    };
+    let css = match std::fs::read_to_string(&path) {
+        Ok(css) => css,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    if !css.lines().any(|line| line.trim() == IMPORT) {
+        // Keep the import above the existing rules and retain their precedence.
+        put(&path, &format!("{IMPORT}\n{css}"))?;
+    }
+    Ok(())
 }
 
 /// The Codex logo is one flat colour: draw it in the theme's text colour.
