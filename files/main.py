@@ -115,29 +115,37 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.entries = []
         self.generation = 0
         self.monitor = None
+        self.location_request = None
         self.refresh_timer = 0
+        self.preview_jobs = set()
         self.rendering = False
         self.closed = False
         self.details_open = self.state.details
         self.sidebar_open = True
-        self.volume_monitor = Gio.VolumeMonitor.get()
-        self.volume_handlers = [self.volume_monitor.connect(signal, lambda *_: self.update_sidebar())
-                                for signal in ("mount-added", "mount-removed", "volume-added", "volume-removed")]
+        self.volume_monitor = None
+        self.volume_handlers = []
         self.connect("destroy", self.shutdown)
         self.connect("key-press-event", self.keypress)
         self.build()
         self.show_all()
         self.navigate(start)
         self.connect("size-allocate", self.resize_panels)
+        GLib.idle_add(self.discover_volumes, priority=GLib.PRIORITY_LOW)
 
     def shutdown(self, *_):
         self.closed = True
-        if self.monitor:
-            self.monitor.cancel()
-        if self.refresh_timer:
-            GLib.source_remove(self.refresh_timer)
+        self.stop_directory_watch()
+        self.cancel_previews()
         for handler in self.volume_handlers:
             self.volume_monitor.disconnect(handler)
+
+    def discover_volumes(self):
+        if not self.closed:
+            self.volume_monitor = Gio.VolumeMonitor.get()
+            self.volume_handlers = [self.volume_monitor.connect(signal, lambda *_: self.update_sidebar())
+                                    for signal in ("mount-added", "mount-removed", "volume-added", "volume-removed")]
+            self.update_sidebar()
+        return GLib.SOURCE_REMOVE
 
     def build(self):
         header = classes(Gtk.HeaderBar(show_close_button=True), "files-titlebar")
@@ -284,23 +292,39 @@ class FilesWindow(Gtk.ApplicationWindow):
             del self.history[self.history_index + 1:]
             self.history.append(location)
             self.history_index = len(self.history) - 1
-        if self.monitor:
-            self.monitor.cancel()
-            self.monitor = None
+        self.stop_directory_watch()
+        request = Gio.Cancellable()
+        self.location_request = request
         self.location = location
         self.entries = []
-        self.search.set_text("")
+        if self.search.get_text():
+            self.search.set_text("")
         self.location_view.set_visible_child_name("crumbs")
         self.update_breadcrumbs()
         self.update_sidebar()
         self.file_scroll.get_vadjustment().set_value(0)
         self.begin_load()
         if not location.equal(STARRED):
-            try:
-                self.monitor = location.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
-                self.monitor.connect("changed", self.directory_changed)
-            except GLib.Error:
-                pass
+            def watched(monitor, _error):
+                if monitor is None:
+                    return
+                if request.is_cancelled():
+                    monitor.cancel()
+                else:
+                    self.monitor = monitor
+                    self.monitor.connect("changed", self.directory_changed)
+
+            model.work(lambda: location.monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, request), watched)
+
+    def stop_directory_watch(self):
+        if self.location_request is not None:
+            self.location_request.cancel()
+        if self.monitor:
+            self.monitor.cancel()
+            self.monitor = None
+        if self.refresh_timer:
+            GLib.source_remove(self.refresh_timer)
+            self.refresh_timer = 0
 
     def directory_changed(self, *_):
         if self.refresh_timer:
@@ -316,6 +340,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.generation += 1
         generation = self.generation
         location = self.location
+        request = self.location_request
         if not quiet:
             self.render(message="Loading…")
 
@@ -327,9 +352,9 @@ class FilesWindow(Gtk.ApplicationWindow):
 
         if location.equal(STARRED):
             stars = tuple(self.state.stars)
-            model.work(lambda: model.load_stars(stars), loaded)
+            model.work(lambda: model.load_stars(stars, request), loaded, priority=GLib.PRIORITY_HIGH_IDLE)
         else:
-            model.work(lambda: model.load_directory(location), loaded)
+            model.work(lambda: model.load_directory(location, request), loaded, priority=GLib.PRIORITY_HIGH_IDLE)
 
     def step(self, distance):
         cursor = self.history_index + distance
@@ -448,16 +473,17 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.sidebar.pack_start(Gtk.Separator(), False, False, 5)
         device = Gio.File.new_for_path("/")
         self.device_row("File System", device)
-        for mount in self.volume_monitor.get_mounts():
-            root = mount.get_root()
-            if not mount.is_shadowed() and not root.equal(device):
-                self.device_row(mount.get_name(), root, mount)
-        for volume in self.volume_monitor.get_volumes():
-            if volume.get_mount() is None and volume.can_mount():
-                name = volume.get_name()
-                control = button(name, "drive-removable-media-symbolic",
-                                 lambda volume=volume: self.mount(volume), name, "place")
-                self.sidebar.pack_start(control, False, False, 0)
+        if self.volume_monitor is not None:
+            for mount in self.volume_monitor.get_mounts():
+                root = mount.get_root()
+                if not mount.is_shadowed() and not root.equal(device):
+                    self.device_row(mount.get_name(), root, mount)
+            for volume in self.volume_monitor.get_volumes():
+                if volume.get_mount() is None and volume.can_mount():
+                    name = volume.get_name()
+                    control = button(name, "drive-removable-media-symbolic",
+                                     lambda volume=volume: self.mount(volume), name, "place")
+                    self.sidebar.pack_start(control, False, False, 0)
         self.sidebar.show_all()
 
     def device_row(self, title, destination, mount=None):
@@ -580,6 +606,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.view_button.set_tooltip_text(view_name)
         self.view_button.get_accessible().set_name(view_name)
         button_state(self.info_button, self.details_open)
+        self.cancel_previews()
         clear(self.flow)
         for index, entry in enumerate(visible[:self.limit]):
             item = Gtk.FlowBoxChild()
@@ -639,16 +666,29 @@ class FilesWindow(Gtk.ApplicationWindow):
             content.pack_end(changed, False, False, 8)
         return content
 
-    @staticmethod
-    def load_preview(picture, entry, pixels):
+    def cancel_previews(self):
+        for job in self.preview_jobs:
+            job.cancel()
+        self.preview_jobs.clear()
+
+    def load_preview(self, picture, entry, pixels):
         if not entry.content.startswith(("image/", "video/")) and not entry.info.get_attribute_byte_string("thumbnail::path"):
             return
 
-        def ready(preview, error):
-            if not error and preview is not None and picture.get_parent():
-                picture.set_from_pixbuf(preview)
+        def start():
+            if self.closed or picture.get_parent() is None:
+                return GLib.SOURCE_REMOVE
 
-        model.work(lambda: entry.thumbnail(pixels), ready)
+            def ready(preview, error):
+                self.preview_jobs.discard(job)
+                if not self.closed and not error and preview is not None and picture.get_parent():
+                    picture.set_from_pixbuf(preview)
+
+            job = model.work(lambda: entry.thumbnail(pixels), ready, preview=True)
+            self.preview_jobs.add(job)
+            return GLib.SOURCE_REMOVE
+
+        GLib.idle_add(start, priority=GLib.PRIORITY_LOW)
 
     def selected(self):
         return [item.entry for item in self.flow.get_selected_children()]
@@ -1012,6 +1052,12 @@ class FilesApp(Gtk.Application):
         icons = model.ICONS
         icons.prepend_search_path(str(model.DATA / "icons"))
         icons.set_custom_theme("DmonFiles")
+
+        def clear_icon_cache(_theme):
+            model.file_pixbuf.cache_clear()
+            model.folder_pixbuf.cache_clear()
+
+        icons.connect("changed", clear_icon_cache)
         settings = Gtk.Settings.get_default()
         settings.set_property("gtk-icon-theme-name", "DmonFiles")
         self.provider = Gtk.CssProvider()
@@ -1059,7 +1105,7 @@ class FilesApp(Gtk.Application):
             window.render(reset=False)
 
     def do_activate(self):
-        self.show_location(HOME)
+        FilesWindow(self, HOME).present()
 
     def do_open(self, files, _amount, _hint):
         for target in files:

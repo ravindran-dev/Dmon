@@ -12,8 +12,11 @@ CONFIG = Path(GLib.get_user_config_dir())
 DATA = Path(GLib.get_user_data_dir())
 HERE = Path(__file__).resolve().parent
 HOME = Gio.File.new_for_path(GLib.get_home_dir())
-ATTRIBUTES = "standard::*,access::can-write,time::modified,time::created,thumbnail::path"
+ATTRIBUTES = ("standard::name,standard::display-name,standard::type,standard::is-hidden,"
+              "standard::size,standard::icon,standard::content-type,standard::target-uri,"
+              "access::can-write,time::modified,time::created,thumbnail::path")
 POOL = ThreadPoolExecutor(max_workers=4)
+PREVIEWS = ThreadPoolExecutor(max_workers=2)
 ICONS = Gtk.IconTheme.new()
 MIME_ICONS = {
     ".c": "text-x-csrc", ".cpp": "text-x-c++src", ".h": "text-x-source",
@@ -95,6 +98,13 @@ def folder_image(title, pixels):
         return Gtk.Image.new_from_icon_name(name, Gtk.IconSize.DIALOG)
 
 
+@lru_cache(maxsize=192)
+def file_pixbuf(icon_name, pixels):
+    icon = Gio.Icon.new_for_string(icon_name)
+    match = ICONS.lookup_by_gicon(icon, pixels, Gtk.IconLookupFlags.FORCE_SIZE)
+    return match.load_icon() if match else None
+
+
 def size(amount):
     return GLib.format_size_full(amount, GLib.FormatSizeFlags.IEC_UNITS)
 
@@ -117,17 +127,21 @@ def location_name(file):
     return file.get_basename() or file.get_parse_name()
 
 
-def work(task, callback):
-    result = POOL.submit(task)
+def work(task, callback, *, preview=False, priority=GLib.PRIORITY_DEFAULT_IDLE):
+    executor = PREVIEWS if preview else POOL
+    result = executor.submit(task)
 
     def deliver(future):
         # Deliver data and errors on the GTK main thread.
+        if future.cancelled():
+            return
         value, error = None, future.exception()
         if error is None:
             value = future.result()
-        GLib.idle_add(callback, value, error)
+        GLib.idle_add(callback, value, error, priority=priority)
 
     result.add_done_callback(deliver)
+    return result
 
 
 class State:
@@ -179,20 +193,20 @@ class Entry:
     def picture(self, pixels):
         if self.folder:
             return folder_image(location_name(self.file), pixels)
-        name = MIME_ICONS.get(Path(self.name).suffix.lower())
-        if name:
-            try:
-                return Gtk.Image.new_from_pixbuf(ICONS.load_icon(name, pixels, Gtk.IconLookupFlags.FORCE_SIZE))
-            except GLib.Error:
-                pass
         icon = self.info.get_icon() or Gio.ThemedIcon.new("text-x-generic")
-        match = ICONS.lookup_by_gicon(icon, pixels, Gtk.IconLookupFlags.FORCE_SIZE)
-        if match:
+        preferred = MIME_ICONS.get(Path(self.name).suffix.lower())
+        for name in (preferred, icon.to_string()):
+            if not name:
+                continue
             try:
-                return Gtk.Image.new_from_pixbuf(match.load_icon())
+                pixbuf = file_pixbuf(name, pixels)
             except GLib.Error:
-                pass
-        return Gtk.Image.new_from_icon_name("text-x-generic", Gtk.IconSize.DIALOG)
+                continue
+            if pixbuf is not None:
+                return Gtk.Image.new_from_pixbuf(pixbuf)
+        image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG)
+        image.set_pixel_size(pixels)
+        return image
 
     def thumbnail(self, pixels):
         thumbnail = self.info.get_attribute_byte_string("thumbnail::path")
@@ -233,17 +247,17 @@ class Entry:
         return amount, total
 
 
-def load_directory(file):
+def load_directory(file, request=None):
     entries = []
-    iterator = file.enumerate_children(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, None)
+    iterator = file.enumerate_children(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
     try:
-        for info in iterator:
+        while (info := iterator.next_file(request)) is not None:
             target = info.get_attribute_string("standard::target-uri")
             child = iterator.get_child(info)
             if file.get_uri_scheme() == "recent" and target:
                 actual = Gio.File.new_for_uri(target)
                 try:
-                    info = actual.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, None)
+                    info = actual.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
                 except GLib.Error:
                     continue
                 child = actual
@@ -253,12 +267,14 @@ def load_directory(file):
     return entries
 
 
-def load_stars(uris):
+def load_stars(uris, request=None):
     entries = []
     for uri in uris:
+        if request is not None and request.is_cancelled():
+            break
         file = Gio.File.new_for_uri(uri)
         try:
-            entries.append(Entry(file, file.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, None)))
+            entries.append(Entry(file, file.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)))
         except GLib.Error:
             continue
     return entries
