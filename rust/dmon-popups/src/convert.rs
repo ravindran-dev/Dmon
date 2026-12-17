@@ -13,7 +13,10 @@ pub struct Format(pub &'static str, pub &'static str);
 const IMAGE: &[Format] = &[
     Format("png", "PNG"),
     Format("jpg", "JPEG"),
-    Format("webp", "WebP"),
+    Format("bmp", "BMP"),
+    Format("tiff", "TIFF"),
+    Format("gif", "GIF"),
+    Format("ico", "ICO"),
     Format("pdf", "PDF"),
 ];
 const PDF: &[Format] = &[Format("png", "PNG pages"), Format("small", "Smaller PDF")];
@@ -67,7 +70,7 @@ fn extension(file: &Path) -> String {
         .as_str()
     {
         "jpeg" => "jpg".into(),
-        "tiff" => "tif".into(),
+        "tif" => "tiff".into(),
         "oga" => "ogg".into(),
         other => other.into(),
     }
@@ -75,7 +78,7 @@ fn extension(file: &Path) -> String {
 
 fn available(file: &Path) -> &'static [Format] {
     match extension(file).as_str() {
-        "png" | "jpg" | "webp" | "gif" | "bmp" | "tif" => IMAGE,
+        "png" | "jpg" | "webp" | "gif" | "bmp" | "tiff" | "ico" => IMAGE,
         "pdf" => PDF,
         "mp3" | "wav" | "flac" | "ogg" | "opus" | "m4a" | "aac" => AUDIO,
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "ogv" => VIDEO,
@@ -269,6 +272,18 @@ fn command(file: &Path, target: &str, output: &str) -> Vec<String> {
         if matches!(target, "jpg" | "pdf") {
             args.extend(["-background", "white", "-alpha", "remove"]);
         }
+        if target == "ico" {
+            args.extend([
+                "-resize",
+                "256x256>",
+                "-background",
+                "none",
+                "-gravity",
+                "center",
+                "-extent",
+                "256x256",
+            ]);
+        }
         args.push(output);
         args
     } else if target == "small" {
@@ -353,6 +368,32 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_choices_exclude_webp_and_the_source_format() {
+        let formats = |name: &str| {
+            choices(&[PathBuf::from(name)])
+                .into_iter()
+                .map(|format| format.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            formats("photo.png"),
+            ["jpg", "bmp", "tiff", "gif", "ico", "pdf"]
+        );
+        assert_eq!(
+            formats("photo.JPEG"),
+            ["png", "bmp", "tiff", "gif", "ico", "pdf"]
+        );
+        assert_eq!(
+            formats("photo.TIF"),
+            ["png", "jpg", "bmp", "gif", "ico", "pdf"]
+        );
+        assert_eq!(
+            formats("photo.webp"),
+            ["png", "jpg", "bmp", "tiff", "gif", "ico", "pdf"]
+        );
+    }
 
     #[test]
     fn a_conversion_preserves_a_copy_with_the_same_name() {

@@ -15,7 +15,7 @@ text = path.read_text() if path.exists() else '<?xml version="1.0" encoding="UTF
 root = ET.fromstring(text)
 if root.tag != "actions":
     sys.exit(f"Unexpected Thunar actions file: {path}")
-extensions = "png jpg jpeg webp gif bmp tif tiff pdf doc docx odt rtf mp3 wav flac ogg oga opus m4a aac mp4 mkv webm mov avi m4v ogv".split()
+extensions = "png jpg jpeg webp gif bmp tif tiff ico pdf doc docx odt rtf mp3 wav flac ogg oga opus m4a aac mp4 mkv webm mov avi m4v ogv".split()
 action = ET.Element("action")
 for key, value in {
     "icon": "document-export",
