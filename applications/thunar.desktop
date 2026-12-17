@@ -247,7 +247,7 @@ Keywords[vi]=file manager;explorer;finder;browser;folders;directory;directories;
 Keywords[zh_CN]=file manager;explorer;finder;browser;folders;directory;directories;partitions;drives;network;devices;rename;move;copy;delete;permissions;home;trash;文件管理器;资源管理器;查找;浏览;文件夹;目录;分区;驱动;网络;设备;重命名;移动;复制;删除;权限;主文件夹;回收站;
 Keywords[zh_TW]=file manager;explorer;finder;browser;folders;directory;directories;partitions;drives;network;devices;rename;move;copy;delete;permissions;home;trash;
 Keywords=file manager;explorer;finder;browser;folders;directory;directories;partitions;drives;network;devices;rename;move;copy;delete;permissions;home;trash;
-Exec=env GTK_THEME=Adwaita:dark thunar %U
+Exec=thunar %U
 Icon=org.xfce.thunar
 Terminal=false
 StartupNotify=true
@@ -322,7 +322,7 @@ Name[zh_CN]=主文件夹
 Name[zh_HK]=家目錄
 Name[zh_TW]=家目錄
 Name=Home
-Exec=env GTK_THEME=Adwaita:dark thunar %U
+Exec=thunar %U
 
 [Desktop Action open-computer]
 Name[am]=ኮምፒዩተር
@@ -382,7 +382,7 @@ Name[zh_CN]=计算机
 Name[zh_HK]=電腦
 Name[zh_TW]=電腦
 Name=Computer
-Exec=env GTK_THEME=Adwaita:dark thunar computer:///
+Exec=thunar computer:///
 
 [Desktop Action open-trash]
 Name[am]=ቆሻሻ
@@ -452,4 +452,4 @@ Name[zh_CN]=回收站
 Name[zh_HK]=垃圾桶
 Name[zh_TW]=垃圾
 Name=Trash
-Exec=env GTK_THEME=Adwaita:dark thunar trash:///
+Exec=thunar trash:///

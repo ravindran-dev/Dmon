@@ -3,7 +3,7 @@ use crate::host::{self, Handle, Popup};
 use crate::search::{self, Item, normalized};
 use crate::theme::{self, rgb};
 use crate::ui::{self, Card, boxed, empty, set_class};
-use crate::{anchor, launch, motion, symbols, util};
+use crate::{anchor, hub_workspaces, launch, motion, symbols, util};
 use cairo::{Filter, Format, ImageSurface};
 use gtk::gdk::{self, keys::constants as key, prelude::*};
 use gtk::gdk_pixbuf::{InterpType, Pixbuf};
@@ -24,6 +24,7 @@ const PANEL: (i32, i32) = (968, 724);
 const PIN_COLUMNS: usize = 6;
 const PINNABLE_TOOLS: [&str; 3] = ["@settings", "@themes", "@monitor"];
 const SLEEP_TOOL: &str = "@suspend";
+const HUB_SEARCH: &str = "Search apps, files, settings, commands…";
 
 /// Shorter names for the tiles of the home page.
 const PIN_NAMES: [(&str, &str); 9] = [
@@ -417,6 +418,7 @@ pub struct Hub {
     pub page: Cell<&'static str>,
     settings_cleanup: RefCell<Option<Box<dyn FnOnce()>>>,
     grid: RefCell<Vec<(gtk::Button, Item)>>,
+    workspaces: RefCell<Option<Vec<hub_workspaces::Group>>>,
     selected: Cell<usize>,
     sleep_key: Cell<Option<gdk::keys::Key>>,
     columns: Cell<usize>,
@@ -648,6 +650,9 @@ impl Hub {
         if let Some(name) = item.id.strip_prefix("@ws:") {
             return self.run_checked(&["swaymsg", "workspace", &Value::from(name).to_string()], None, None);
         }
+        if let Some(id) = item.id.strip_prefix("@win:").and_then(|id| id.parse::<u64>().ok()) {
+            return self.run_checked(&["swaymsg", &format!("[con_id={id}] focus")], None, None);
+        }
         if let Some(app) = self.apps.get(&item.id) {
             launch::announce(app.upcast_ref(), launch::Origin::Hub);
             let context = gdk::Display::default().and_then(|d| d.app_launch_context());
@@ -740,6 +745,11 @@ impl Hub {
     pub fn reset(&self, page: &'static str) {
         self.cleanup_settings();
         self.page.set(page);
+        self.entry.set_placeholder_text(Some(if page == "workspaces" {
+            "Find a window or workspace…"
+        } else {
+            HUB_SEARCH
+        }));
         self.theme_rows.borrow_mut().clear();
         self.file_cards.borrow_mut().clear();
         self.grid.borrow_mut().clear();
@@ -963,9 +973,9 @@ impl Hub {
         for (i, (button, _)) in grid.iter().enumerate() {
             set_class(button, "is-selected", i == index);
         }
-        let (a, view) = (grid[index].0.allocation(), self.scroller.vadjustment());
-        if scroll && a.height() > 0 {
-            let (top, bottom) = (a.y() as f64, (a.y() + a.height()) as f64);
+        let (button, view) = (&grid[index].0, self.scroller.vadjustment());
+        if let Some((_, y)) = button.translate_coordinates(&self.content, 0, 0).filter(|_| scroll) {
+            let (top, bottom) = (y as f64, (y + button.allocated_height()) as f64);
             if top < view.value() {
                 view.set_value(top);
             } else if bottom > view.value() + view.page_size() {
@@ -1015,23 +1025,60 @@ impl Hub {
     }
 
     fn show_workspaces(self: &Rc<Self>) {
+        self.workspaces.replace(None);
+        self.entry.set_text("");
         let hub = self.clone();
         glib::spawn_future_local(async move {
             let listed = Self::output(&["swaymsg", "-rt", "get_workspaces"]).await.unwrap_or_default();
+            let tree = Self::output(&["swaymsg", "-rt", "get_tree"]).await.unwrap_or_default();
             if !hub.handle.is_open() || hub.page.get() != "workspaces" {
                 return;
             }
-            let Ok(spaces) = serde_json::from_str::<Vec<Value>>(&listed) else {
-                return hub.error("Could not read the workspaces.");
+            let (Ok(spaces), Ok(tree)) = (serde_json::from_str::<Vec<Value>>(&listed), serde_json::from_str(&tree)) else {
+                return hub.error("Could not read the open windows.");
             };
-            let item = |space: &Value| {
-                let (name, focused) = (space["name"].as_str().unwrap_or(""), space["focused"] == true);
-                let place = format!("{}{}", space["output"].as_str().unwrap_or(""), if focused { " · current" } else { "" });
-                let tone = if focused { "lime" } else { "" };
-                Item::new(&format!("@ws:{name}"), &format!("Workspace {name}"), &place, "dmon-screen", tone, "")
-            };
-            hub.populate_grid(spaces.iter().map(item).collect());
+            hub.workspaces.replace(Some(hub_workspaces::from_sway(&spaces, &tree)));
+            hub.render_workspaces();
         });
+    }
+
+    fn render_workspaces(self: &Rc<Self>) {
+        let groups = self.workspaces.borrow();
+        let Some(groups) = groups.as_ref() else { return };
+        self.reset("workspaces");
+        self.columns.set(1);
+        let query = self.entry.text();
+        for group in groups {
+            let section = column(5, "");
+            let include_workspace = search::contains(&group.workspace, &query);
+            if include_workspace {
+                self.workspace_row(&section, &group.workspace, false);
+            } else {
+                section.pack_start(&text(&group.workspace.title, "secondary"), false, false, 0);
+            }
+            let before = self.grid.borrow().len();
+            for item in group.windows.iter().filter(|item| search::contains(item, &query)) {
+                self.workspace_row(&section, item, true);
+            }
+            if include_workspace || self.grid.borrow().len() > before {
+                self.add(&section);
+            }
+        }
+        if self.grid.borrow().is_empty() {
+            self.add(&text("No windows or workspaces match.", "secondary"));
+        }
+        self.select(0, false);
+    }
+
+    fn workspace_row(self: &Rc<Self>, section: &gtk::Box, item: &Item, window: bool) {
+        let index = self.grid.borrow().len();
+        let row = self.grid_button(item, index);
+        set_class(&row, "workspace-row", true);
+        if window {
+            row.set_margin_start(14);
+        }
+        section.pack_start(&row, false, false, 0);
+        self.grid.borrow_mut().push((row, item.clone()));
     }
 
     fn show_preferences(self: &Rc<Self>) {
@@ -1419,6 +1466,9 @@ impl Hub {
         let side = gtk::EntryIconPosition::Secondary;
         self.entry.set_icon_from_icon_name(side, (!query.is_empty()).then_some("edit-clear-symbolic"));
         self.entry.set_icon_sensitive(side, !query.is_empty());
+        if self.page.get() == "workspaces" {
+            return self.render_workspaces();
+        }
         if query.is_empty() {
             return self.build_home();
         }
@@ -1447,7 +1497,13 @@ impl Hub {
         let chosen = self.grid.borrow().get(index).map(|e| e.1.clone());
         match pressed {
             key::Escape => {
-                if !["home", "search"].contains(&self.page.get()) {
+                if self.page.get() == "workspaces" {
+                    if self.entry.text().is_empty() {
+                        ui::close_later(self.handle);
+                    } else {
+                        self.entry.set_text("");
+                    }
+                } else if !["home", "search"].contains(&self.page.get()) {
                     self.later(Self::back);
                 } else if self.entry.text().is_empty() {
                     ui::close_later(self.handle);
@@ -1488,7 +1544,7 @@ impl Hub {
                 match pressed {
                     key::Right => self.select(index + 1, true),
                     key::Left => self.select(index.saturating_sub(1), true),
-                    key::Down if on_entry && index == 0 => {
+                    key::Down if on_entry && index == 0 && self.page.get() != "workspaces" => {
                         let first = self.grid.borrow()[0].0.clone();
                         first.grab_focus();
                     }
@@ -1809,7 +1865,7 @@ fn build_sidebar(hub: &Rc<Hub>) -> gtk::Box {
 
 fn build_search(hub: &Rc<Hub>) -> gtk::Overlay {
     let entry = &hub.entry;
-    entry.set_placeholder_text(Some("Search apps, files, settings, commands…"));
+    entry.set_placeholder_text(Some(HUB_SEARCH));
     set_class(entry, "hub-search", true);
     entry.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some("system-search-symbolic"));
     entry.set_icon_sensitive(gtk::EntryIconPosition::Secondary, false);
@@ -1877,6 +1933,7 @@ pub fn build(handle: Handle) -> Popup {
         page: Cell::new("home"),
         settings_cleanup: RefCell::default(),
         grid: RefCell::default(),
+        workspaces: RefCell::default(),
         selected: Cell::new(0),
         sleep_key: Cell::new(None),
         columns: Cell::new(2),
@@ -1951,6 +2008,7 @@ pub fn build(handle: Handle) -> Popup {
 
     let (opened, shown) = (hub.clone(), window.clone());
     let settings = host::arg_value("--settings");
+    let workspaces = host::arg_value("--section").as_deref() == Some("workspaces");
     Popup {
         window,
         show: Box::new(move || {
@@ -1973,6 +2031,7 @@ pub fn build(handle: Handle) -> Popup {
                 Some("sound") => opened.show_sound_settings(),
                 Some("notifications") => opened.show_notification_settings(),
                 Some(_) => opened.show_preferences(),
+                None if workspaces => opened.show_section("workspaces"),
                 None => {
                     opened.build_home();
                     opened.entry.grab_focus();

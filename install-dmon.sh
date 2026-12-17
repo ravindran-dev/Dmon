@@ -239,7 +239,7 @@ sed -i 's|^color_theme = .*|color_theme = "dmon"|; s|^theme_background = .*|them
 say "kitty includes dmon.conf; btop color_theme = dmon"
 
 # ---------------------------------------------------------------- file manager
-# Thunar in neutral dark GTK wherever it is launched from (xdg "open folder")
+# Keep Thunar on the active desktop theme, including xdg "open folder".
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
 put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
 put "$REPO/applications/org.dmon.FormatWheel.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.FormatWheel.desktop"

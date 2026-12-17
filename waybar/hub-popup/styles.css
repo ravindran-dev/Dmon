@@ -154,6 +154,17 @@ window.dmon-hub-window,
   color: @fg2;
 }
 
+.hub button.workspace-row {
+  border-radius: 13px;
+  padding: 5px 9px;
+}
+
+.hub button.workspace-row .glyph {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 9px;
+}
+
 /* Dashboard frame */
 .hub .hub-body { padding: 24px 24px 22px; }
 .hub .brand { font-size: 25px; font-weight: 700; }

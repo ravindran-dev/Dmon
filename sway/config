@@ -111,6 +111,7 @@ bindsym $mod+Return exec /home/ravi/.config/sway/launch.sh Terminal utilities-te
 ### APP LAUNCHER (Dmon Launch)
 bindsym --release --no-repeat Super_L exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
 bindsym $mod+space exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
+bindsym $mod+Tab exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub --section workspaces
 bindsym $mod+d exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" launcher
 
 ### CLOSE WINDOW
@@ -156,6 +157,8 @@ bindsym $mod+Shift+2 move container to workspace $ws2
 bindsym $mod+Shift+3 move container to workspace $ws3
 bindsym $mod+Shift+4 move container to workspace $ws4
 bindsym $mod+Shift+5 move container to workspace $ws5
+bindsym $mod+Ctrl+Left workspace prev_on_output
+bindsym $mod+Ctrl+Right workspace next_on_output
 bindgesture swipe:3:left workspace next
 bindgesture swipe:3:right workspace prev
 ### LAYOUTS

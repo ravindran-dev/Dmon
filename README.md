@@ -106,6 +106,8 @@ dmon fetch                    # fastfetch with the Dmon logo
 | `Super + f` | Fullscreen · `Super + Shift + Space` floating |
 | `Super + t` / `Super + s` | Tabbed / stacking layout · `Super + Shift + f` toggle split |
 | `Super + 1..5` / `Super + Shift + 1..5` | Workspace / move window there |
+| `Super + Tab` | Search open windows across workspaces |
+| `Super + Ctrl + Left/Right` | Switch to the previous or next workspace on this display |
 | `Super + Shift + h` | Hotspot popup |
 | ``Super + ` `` / `Ctrl + Shift + Space` | OpenWhispr dictation / agent |
 | `Super + Shift + n` | Dismiss notifications |

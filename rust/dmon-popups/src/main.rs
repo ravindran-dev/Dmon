@@ -26,6 +26,7 @@ mod host;
 mod hotspotctl;
 mod hotspotpanel;
 mod hub;
+mod hub_workspaces;
 mod hubaccount;
 mod hubflow;
 mod launch;
