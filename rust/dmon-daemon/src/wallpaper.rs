@@ -16,7 +16,7 @@ const TRANSITION: [&str; 8] = [
     "--transition-duration", "2", "--transition-bezier", ".43,1.19,1,.4",
 ];
 const USAGE: &str = "usage: wallpaper list | set <path> [--mono|--color] | random [--mono|--color] \
-| restore | retheme | thumbs";
+| restore | redraw | retheme | thumbs";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wallpaper {
@@ -30,7 +30,7 @@ fn cache(kind: &str) -> PathBuf {
 }
 
 fn sway_dir() -> PathBuf {
-    util::home().join(".config/sway/graphite")
+    util::config_home().join("sway/graphite")
 }
 
 fn files_under(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -193,9 +193,13 @@ pub struct State {
 }
 
 pub fn state() -> State {
-    let text = std::fs::read_to_string(sway_dir().join("wallpaper.json")).unwrap_or_default();
-    let data: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let data = saved_choice();
     State { path: data["path"].as_str().map(String::from), mono: data["mono"] == true }
+}
+
+fn saved_choice() -> Value {
+    let text = std::fs::read_to_string(sway_dir().join("wallpaper.json")).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or(Value::Null)
 }
 
 fn ensure_daemon() {
@@ -270,6 +274,15 @@ fn restore(state: State) -> Result<(), String> {
     if Path::new(&shipped).exists() { apply(&shipped, false, false) } else { Ok(()) }
 }
 
+fn redraw(state: State) -> Result<(), String> {
+    let choice = saved_choice();
+    if let Some(image) = choice["image"].as_str().filter(|p| Path::new(p).is_file()) {
+        ensure_daemon();
+        return run(&["awww", "img", image, "--transition-type", "none"]);
+    }
+    restore(state)
+}
+
 pub fn main(args: &[String]) -> i32 {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let state = state();
@@ -287,6 +300,7 @@ pub fn main(args: &[String]) -> i32 {
             None => Err("no wallpapers in ~/Pictures/wallpapers".into()),
         },
         ("restore", _) => restore(state),
+        ("redraw", _) => redraw(state),
         ("retheme", _) => match state.path.filter(|p| state.mono && Path::new(p).exists()) {
             Some(path) => apply(&path, true, true),
             None => Ok(()),

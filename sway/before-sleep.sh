@@ -5,4 +5,5 @@ if "$S/autolock-enabled.sh"; then
   "$S/lock.sh" --lock-only || exit 1
 fi
 "$S/brightness.sh" save 2>/dev/null || true
-sync
+# Transition to off before suspend so wake only needs one power-on request.
+timeout 1s swaymsg 'output * power off' >/dev/null 2>&1 || true

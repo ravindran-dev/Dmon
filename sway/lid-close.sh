@@ -8,4 +8,3 @@ if "$S/autolock-enabled.sh"; then
 fi
 "$S/brightness.sh" save 2>/dev/null || true
 swaymsg 'output * power off'
-sync
