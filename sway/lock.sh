@@ -23,6 +23,7 @@ lock_ready() {
 }
 
 case "${1:-}" in
+  --sleep) exec "$config/sway/dmon-run.sh" display-sleep ;;
   --ready)
     lock_ready && { [ "$#" -eq 1 ] || [ "$pid" = "$2" ]; }
     exit $? ;;

@@ -57,6 +57,17 @@ pub fn command(cmd: &str) {
     let _ = request(RUN_COMMAND, cmd);
 }
 
+pub fn command_checked(cmd: &str) -> io::Result<()> {
+    let reply = request(RUN_COMMAND, cmd)?;
+    if reply.as_array().is_some_and(|responses| {
+        !responses.is_empty() && responses.iter().all(|response| response["success"] == true)
+    }) {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("Sway could not run {cmd}: {reply}")))
+    }
+}
+
 /// For callers that need to know why there is no answer.
 #[allow(dead_code)] // used by dmon-cli, which shares this file
 pub fn ask(what: &str, payload: &str) -> io::Result<Value> {

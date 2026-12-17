@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 const BAR_HEIGHT: i32 = 34 + 8 + 6;
 const GAP: i32 = 10;
+const SLEEP_ACTION: usize = 1;
 
 struct Action {
     icon: &'static str,
@@ -29,7 +30,8 @@ const ACTIONS: [Action; 5] = [
 fn command(index: usize) -> Vec<String> {
     let lock = util::config_home().join("sway/lock.sh").to_string_lossy().into_owned();
     let words: &[&str] = match index {
-        0 | 1 => return vec![lock],
+        0 => return vec![lock],
+        SLEEP_ACTION => return vec![lock, "--sleep".into()],
         2 => &["swaymsg", "exit"],
         3 => &["systemctl", "reboot"],
         _ => &["systemctl", "poweroff"],
@@ -184,8 +186,27 @@ pub fn build(handle: Handle) -> Popup {
 
     ui::close_on_outside_click(&window, &root, handle);
     let selected: Cell<Option<usize>> = Cell::new(None);
+    // The key that selects Sleep must be released before we arm wake-on-input.
+    let sleep_key = Rc::new(Cell::new(None));
+    let released = sleep_key.clone();
+    window.connect_key_release_event(move |_, event| {
+        if released.get() == Some(event.keyval()) {
+            released.set(None);
+            run_action(SLEEP_ACTION, handle);
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
     window.connect_key_press_event(move |_, event| {
         let pressed = event.keyval();
+        let activate = |index| {
+            if index == SLEEP_ACTION {
+                sleep_key.set(Some(pressed));
+            } else {
+                run_action(index, handle);
+            }
+        };
         if pressed == key::Escape {
             ui::close_later(handle);
         } else if let Some(next) = moved(selected.get(), pressed) {
@@ -195,14 +216,14 @@ pub fn build(handle: Handle) -> Popup {
             buttons[next].style_context().add_class("kb-active");
         } else if matches!(pressed, key::Return | key::KP_Enter | key::space) {
             if let Some(index) = selected.get() {
-                run_action(index, handle);
+                activate(index);
             }
         } else {
             let lower = pressed.to_lower().to_unicode().map(|c| c.to_ascii_uppercase().to_string());
             if lower.as_deref() == Some("A") {
                 switch.set_active(!switch.is_active());
             } else if let Some(index) = ACTIONS.iter().position(|a| Some(a.key) == lower.as_deref()) {
-                run_action(index, handle);
+                activate(index);
             } else {
                 return glib::Propagation::Proceed;
             }
@@ -226,7 +247,7 @@ mod tests {
     #[test]
     fn each_tile_runs_its_session_action() {
         assert!(command(0)[0].ends_with("/sway/lock.sh"));
-        assert_eq!(command(1), command(0));
+        assert_eq!(command(1), [command(0)[0].as_str(), "--sleep"]);
         assert_eq!(command(2), ["swaymsg", "exit"]);
         assert_eq!(command(3), ["systemctl", "reboot"]);
         assert_eq!(command(4), ["systemctl", "poweroff"]);

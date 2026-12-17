@@ -23,6 +23,7 @@ const RADIUS: f64 = 28.0;
 const PANEL: (i32, i32) = (968, 724);
 const PIN_COLUMNS: usize = 6;
 const PINNABLE_TOOLS: [&str; 3] = ["@settings", "@themes", "@monitor"];
+const SLEEP_TOOL: &str = "@suspend";
 
 /// Shorter names for the tiles of the home page.
 const PIN_NAMES: [(&str, &str); 9] = [
@@ -44,7 +45,7 @@ const SECTIONS: [(&str, &str, &str); 6] = [
 type Tool = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str);
 const POWER: [Tool; 5] = [
     ("@lock", "Lock", "Secure this session", "system-lock-screen-symbolic", "", "screen"),
-    ("@suspend", "Sleep", "Use the session lock and its idle timer", "weather-clear-night-symbolic", "", "lock screen"),
+    (SLEEP_TOOL, "Sleep", "Turn off the display and wake to the lock screen", "weather-clear-night-symbolic", "", "lock screen"),
     ("@logout", "Logout", "Log out of Dmon Desktop", "system-log-out-symbolic", "", "sign out exit"),
     ("@restart", "Restart", "Reboot the computer", "system-reboot-symbolic", "", "reboot"),
     ("@shutdown", "Shutdown", "Power off the computer", "system-shutdown-symbolic", "danger", "power off"),
@@ -417,6 +418,7 @@ pub struct Hub {
     settings_cleanup: RefCell<Option<Box<dyn FnOnce()>>>,
     grid: RefCell<Vec<(gtk::Button, Item)>>,
     selected: Cell<usize>,
+    sleep_key: Cell<Option<gdk::keys::Key>>,
     columns: Cell<usize>,
     files: RefCell<Option<Rc<Vec<PathBuf>>>>,
     recent_files: RefCell<Recent>,
@@ -699,8 +701,11 @@ impl Hub {
 
     fn power(self: &Rc<Self>, id: &str) {
         let dmon = dmon();
+        let lock = util::config_home().join("sway/lock.sh");
+        let lock = lock.to_string_lossy();
         let command: &[&str] = match id {
-            "@lock" | "@suspend" => &[&dmon, "lock"],
+            "@lock" => &[&dmon, "lock"],
+            SLEEP_TOOL => &[lock.as_ref(), "--sleep"],
             "@logout" => &["swaymsg", "exit"],
             "@restart" => &["systemctl", "reboot"],
             "@shutdown" => &["systemctl", "poweroff"],
@@ -1471,7 +1476,9 @@ impl Hub {
             key::Return | key::KP_Enter => {
                 let highlighted = || self.grid.borrow().iter().any(|e| e.0.style_context().has_class("is-selected"));
                 let run = on_grid || (on_entry && (self.page.get() != "home" || highlighted()));
-                if run {
+                if run && chosen.id == SLEEP_TOOL {
+                    self.sleep_key.set(Some(pressed));
+                } else if run {
                     self.later(move |hub| hub.run_item(&chosen));
                 }
                 run
@@ -1871,6 +1878,7 @@ pub fn build(handle: Handle) -> Popup {
         settings_cleanup: RefCell::default(),
         grid: RefCell::default(),
         selected: Cell::new(0),
+        sleep_key: Cell::new(None),
         columns: Cell::new(2),
         files: RefCell::default(),
         recent_files: RefCell::default(),
@@ -1929,6 +1937,16 @@ pub fn build(handle: Handle) -> Popup {
     let keyed = hub.clone();
     window.connect_key_press_event(move |_, event| {
         if keyed.key_pressed(event) { glib::Propagation::Stop } else { glib::Propagation::Proceed }
+    });
+    let keyed = hub.clone();
+    window.connect_key_release_event(move |_, event| {
+        if keyed.sleep_key.get() == Some(event.keyval()) {
+            keyed.sleep_key.set(None);
+            keyed.later(|hub| hub.power(SLEEP_TOOL));
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
     });
 
     let (opened, shown) = (hub.clone(), window.clone());
