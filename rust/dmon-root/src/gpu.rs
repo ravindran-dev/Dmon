@@ -2,8 +2,7 @@
 use crate::{COOLER, Machine, driver, is_nvidia, read, write};
 use std::fs;
 use std::io::Write;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 fn is_address(text: &str) -> bool {
@@ -84,11 +83,21 @@ fn set_policy(machine: &Machine, address: &str, action: &str) -> Result<&'static
     if read(&control).map_err(shown)? != target {
         return Err("The driver did not retain the requested power policy.".into());
     }
-    if !sleep && cooler.exists() {
+    let awake = machine.marker("awake", address);
+    if sleep {
+        if awake.exists() {
+            fs::remove_file(&awake).map_err(shown)?;
+        }
+    } else {
+        save(&awake, "kept-awake-by-user\n")?;
+    }
+    let profile_cooler = machine.powerd_cooler_marker();
+    if !sleep && (cooler.exists() || profile_cooler.exists()) {
         if !machine.systemctl(&["start", COOLER], 12) {
             return Err("The GPU is awake, but CoolerControl could not be restarted.".into());
         }
         let _ = fs::remove_file(&cooler);
+        let _ = fs::remove_file(&profile_cooler);
     }
     Ok(target)
 }
@@ -104,15 +113,9 @@ pub fn main(args: &[String]) -> i32 {
         return 1;
     }
     let machine = Machine::real();
-    let dir = machine.control_dir();
-    let lock = fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).and_then(|()| {
-        fs::OpenOptions::new().append(true).create(true).mode(0o600).open(dir.join("control.lock"))
-    });
-    let result = match lock {
-        // SAFETY: flock on a descriptor that stays open until the end.
-        Ok(lock) if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } == 0 => set_policy(&machine, address, action),
-        Ok(_) => Err(std::io::Error::last_os_error().to_string()),
-        Err(e) => Err(format!("{}: {e}", dir.display())),
+    let result = match machine.gpu_control_lock() {
+        Ok(_lock) => set_policy(&machine, address, action),
+        Err(e) => Err(format!("{}: {e}", machine.control_dir().display())),
     };
     match &result {
         Ok(policy) => println!("{policy}"),

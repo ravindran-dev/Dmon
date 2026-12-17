@@ -69,8 +69,9 @@ sound resumes. The installer removes Dmon's earlier global balanced-profile
 audio override if it exists. If CoolerControl is running, Dmon pauses it while
 the GPU sleeps so firmware fan control takes over, then restarts it on wake.
 
-Click the GPU icon to switch between these modes. The separate power-profile
-control still manages the system profile.
+Click the GPU icon to switch between these modes. Automatic sleep is the
+default across Balanced, Performance, and Power Saver. An explicit Always
+awake choice lasts until you select Automatic sleep or restart the computer.
 
 Run `dmon gpu sleep` to enable automatic sleep and wait for the NVIDIA driver to
 report that the card is suspended. If a device or workload still holds the GPU,

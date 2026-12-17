@@ -1,8 +1,7 @@
 //! The power daemon: settings that follow the power-profiles-daemon profile.
 //!
-//! power-saver            -> the NVIDIA GPU may sleep, turbo off, audio codec sleep,
-//!                           NMI watchdog off, lazier disk writeback, CoolerControl stopped
-//! balanced / performance -> NVIDIA GPU awake, turbo on, CoolerControl back
+//! CPU and writeback settings follow the active profile. NVIDIA runtime sleep
+//! is independent of the profile unless the user explicitly keeps the GPU awake.
 //!
 //! The profile is the only input, so the plug state never fights a manual
 //! choice. It takes no input from user processes.
@@ -36,7 +35,7 @@ fn set(path: &Path, value: &str) {
 /// it is stopped the firmware controls the fans. Only what was stopped here
 /// is started again.
 fn cooler(machine: &Machine, saver: bool) {
-    let mark = machine.path("run/graphite-powerd").join(COOLER);
+    let mark = machine.powerd_cooler_marker();
     if saver {
         if machine.systemctl(&["is-active", "--quiet", COOLER], 10) {
             let marked = fs::create_dir_all(mark.parent().unwrap_or(&mark)).and_then(|()| fs::write(&mark, ""));
@@ -59,36 +58,51 @@ fn nvidia(machine: &Machine, class: &str) -> Vec<PathBuf> {
     machine.devices().into_iter().filter(|d| is_nvidia(d, class).unwrap_or(false)).collect()
 }
 
-/// Someone let a GPU sleep with the panel: its HDMI audio has to sleep as well.
-fn sleep_requested(machine: &Machine) -> bool {
-    nvidia(machine, "0x03").iter().any(|gpu| {
-        let address = gpu.file_name().unwrap_or_default().to_string_lossy();
-        read(&gpu.join("power/control")).is_ok_and(|p| p == "auto") && machine.marker("hda", &address).is_file()
-    })
-}
-
 fn apply(machine: &Machine, profile: &str, choices: Choices) {
     let saver = profile == "power-saver";
     for (path, saving, normal) in SETTINGS {
         set(&machine.path(path), if saver { saving } else { normal });
     }
+    let _lock = match machine.gpu_control_lock() {
+        Ok(lock) => lock,
+        Err(error) => {
+            println!("could not lock GPU controls: {error}");
+            return;
+        }
+    };
+    let automatic: Vec<_> = nvidia(machine, "0x03").into_iter().filter(|gpu| {
+        let address = gpu.file_name().unwrap_or_default().to_string_lossy();
+        driver(gpu) == "nvidia" && !machine.marker("awake", &address).is_file()
+    }).collect();
     let audio_sleep = saver
         || choices.audio_always_sleeps
-        || sleep_requested(machine)
+        || !automatic.is_empty()
         || (profile == "balanced" && choices.audio_sleeps_balanced);
-    set(&machine.audio_parameter("power_save"), if audio_sleep { "1" } else { "0" });
-    set(&machine.audio_parameter("power_save_controller"), if audio_sleep { "Y" } else { "N" });
-    cooler(machine, saver);
+    let mut audio_changed = false;
+    for (key, target) in [("power_save", if audio_sleep { "1" } else { "0" }),
+                          ("power_save_controller", if audio_sleep { "Y" } else { "N" })] {
+        let path = machine.audio_parameter(key);
+        if read(&path).is_ok_and(|value| value != target) {
+            set(&path, target);
+            audio_changed = true;
+        }
+    }
+    cooler(machine, saver || !automatic.is_empty());
     for audio in nvidia(machine, "0x0403") {
-        if let Err(error) = machine.wake_and_release(&audio) {
+        let name = audio.file_name().unwrap_or_default().to_string_lossy();
+        let gpu = format!("{}.0", name.split_once('.').map_or(name.as_ref(), |(slot, _)| slot));
+        if machine.marker("awake", &gpu).is_file() {
+            continue;
+        }
+        let is_auto = read(&audio.join("power/control")).is_ok_and(|value| value == "auto");
+        if (audio_changed || !is_auto) && let Err(error) = machine.wake_and_release(&audio) {
             println!("{}: {error}", audio.display());
         }
     }
-    let policy = if saver { "auto" } else { "on" };
-    for gpu in nvidia(machine, "0x03").iter().filter(|g| driver(g) == "nvidia") {
+    for gpu in automatic {
         let control = gpu.join("power/control");
-        if read(&control).is_ok_and(|p| p != policy) {
-            set(&control, policy);
+        if read(&control).is_ok_and(|p| p != "auto") {
+            set(&control, "auto");
         }
     }
     println!("applied {profile} settings (HDA idle sleep: {})", if audio_sleep { "on" } else { "off" });
@@ -158,10 +172,17 @@ mod tests {
         assert_eq!(value(&m, SETTINGS[2].0), "1500");
         assert!(mark.exists());
         apply(&m, "balanced", Choices::default());
-        assert_eq!((value(&m, TURBO), value(&m, GPU), value(&m, AUDIO)), ("0".into(), "on".into(), "0".into()));
+        assert_eq!((value(&m, TURBO), value(&m, GPU), value(&m, AUDIO)), ("0".into(), "auto".into(), "1".into()));
         assert_eq!(value(&m, SETTINGS[1].0), "1");
-        assert!(!mark.exists());
+        assert!(mark.exists());
+        apply(&m, "performance", Choices::default());
+        assert_eq!((value(&m, GPU), value(&m, AUDIO)), ("auto".into(), "1".into()));
+
+        fs::write(m.marker("awake", "0000:01:00.0"), "").unwrap();
+        write(&m.path(GPU), "on").unwrap();
         apply(&m, "balanced", Choices { audio_sleeps_balanced: true, ..Choices::default() });
+        assert_eq!(value(&m, GPU), "on");
+        assert!(!mark.exists());
         assert_eq!(value(&m, AUDIO), "1");
         apply(&m, "performance", Choices { audio_sleeps_balanced: true, ..Choices::default() });
         assert_eq!(value(&m, AUDIO), "0");

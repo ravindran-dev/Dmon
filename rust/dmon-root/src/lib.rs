@@ -5,6 +5,8 @@
 pub mod gpu;
 pub mod powerd;
 use std::path::{Path, PathBuf};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{fs, io, thread};
@@ -48,6 +50,21 @@ impl Machine {
     /// Where the GPU helper keeps its lock and what it has to restore.
     fn control_dir(&self) -> PathBuf {
         self.path("run/dmon-gpu-control")
+    }
+
+    fn gpu_control_lock(&self) -> io::Result<fs::File> {
+        let dir = self.control_dir();
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        let lock = fs::OpenOptions::new().append(true).create(true).mode(0o600).open(dir.join("control.lock"))?;
+        // SAFETY: the descriptor belongs to this file and stays open while locked.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(lock)
+    }
+
+    fn powerd_cooler_marker(&self) -> PathBuf {
+        self.path("run/graphite-powerd").join(COOLER)
     }
 
     /// The marker left while the GPU at this address sleeps on request.
