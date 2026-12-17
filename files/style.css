@@ -142,8 +142,15 @@ headerbar.files-titlebar {
     padding: 0;
     outline: 0;
 }
-.dmon-files flowboxchild:hover { background: alpha(@df_fg, 0.055); }
-.dmon-files flowboxchild:selected:hover { background: mix(@df_sidebar, @df_accent, 0.17); }
+.dmon-files .file-tile { border-radius: 6px; }
+.dmon-files .file-tile:hover {
+    background: alpha(@df_fg, 0.11);
+    border-color: mix(@df_border, @df_fg, 0.28);
+}
+.dmon-files .file-tile:selected:hover {
+    background: mix(@df_sidebar, @df_accent, 0.19);
+    border-color: alpha(@df_accent, 0.55);
+}
 .dmon-files flowboxchild:focus { border-color: alpha(@df_accent, 0.75); }
 .dmon-files .drag-highlight { outline: 2px solid @df_accent; }
 .dmon-files flowbox rubberband {

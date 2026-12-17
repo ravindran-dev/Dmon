@@ -232,6 +232,14 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.flow.set_valign(Gtk.Align.START)
         self.flow.connect("child-activated", lambda _flow, child: self.open_entry(child.entry))
         self.flow.connect("selected-children-changed", lambda *_: self.update_selection())
+        self.hovered_item = None
+        self.flow.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
+                             Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.item_pointer = Gtk.EventControllerMotion.new(self.flow)
+        self.item_pointer.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.item_pointer.connect("enter", self.hover_at)
+        self.item_pointer.connect("motion", self.hover_at)
+        self.item_pointer.connect("leave", lambda *_: self.set_item_hover(None))
         listing.pack_start(self.flow, False, False, 0)
         self.empty = label("", "empty", center=True)
         listing.pack_start(self.empty, False, False, 0)
@@ -239,9 +247,36 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.more_items.set_halign(CENTER)
         listing.pack_start(self.more_items, False, False, 0)
         self.file_scroll = scroll(listing)
-        self.flow.set_vadjustment(self.file_scroll.get_vadjustment())
+        adjustment = self.file_scroll.get_vadjustment()
+        self.flow.set_vadjustment(adjustment)
+        adjustment.connect("value-changed", self.refresh_item_hover)
+        self.flow.connect_after("size-allocate", self.refresh_item_hover)
         content.pack_start(self.file_scroll, True, True, 0)
         self.drop_target(self.file_scroll, lambda: self.location)
+
+    def hover_at(self, _controller, x, y):
+        self.set_item_hover(self.flow.get_child_at_pos(int(x), int(y)))
+
+    def set_item_hover(self, item):
+        if self.hovered_item is item:
+            return
+        if self.hovered_item is not None:
+            self.hovered_item.unset_state_flags(Gtk.StateFlags.PRELIGHT)
+        self.hovered_item = item
+        if item is not None:
+            item.set_state_flags(Gtk.StateFlags.PRELIGHT, False)
+
+    def refresh_item_hover(self, *_):
+        # Scrolling or reflow can move an item without generating pointer motion.
+        window = self.flow.get_window()
+        seat = self.get_display().get_default_seat()
+        pointer = seat.get_pointer() if seat is not None else None
+        if window is not None and pointer is not None:
+            under, x, y = pointer.get_window_at_position()
+            if under == window:
+                self.hover_at(None, x, y)
+                return
+        self.set_item_hover(None)
 
     def resize_panels(self, _window, allocation):
         sidebar_visible = self.sidebar_open and (allocation.width >= SIDEBAR_BREAKPOINT or not self.details_open)
@@ -615,9 +650,10 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.view_button.get_accessible().set_name(view_name)
         button_state(self.info_button, self.details_open)
         self.cancel_previews()
+        self.set_item_hover(None)
         clear(self.flow)
         for index, entry in enumerate(visible[:self.limit]):
-            item = Gtk.FlowBoxChild()
+            item = classes(Gtk.FlowBoxChild(), "file-tile")
             item.entry = entry
             item.set_tooltip_text(entry.name)
             item.add(self.file_card(entry, grid, index))
