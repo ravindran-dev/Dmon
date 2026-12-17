@@ -289,7 +289,7 @@ button.notif-badge-btn.unread {
   border-color: alpha(@accent, 0.45);
 }
 button.notif-badge-btn.unread label {
-  color: @accent;
+  color: @fg;
 }
 button.notif-badge-btn:hover {
   background-color: alpha(@accent, 0.25);

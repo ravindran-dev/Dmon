@@ -61,6 +61,11 @@ button.tile:hover {
   background: alpha(@overlay, 0.05);
 }
 
+button.tile:focus {
+  outline: 1px solid @accent;
+  outline-offset: -2px;
+}
+
 button.tile.selected {
   border-color: alpha(@accent, 0.75);
   background: alpha(@accent, 0.08);

@@ -193,7 +193,7 @@ button.ns-action-btn:hover {
 button.ns-action-btn.testing {
   background-color: alpha(@error, 0.14);
   border-color: alpha(@error, 0.35);
-  color: @error;
+  color: @fg;
 }
 
 button.ns-action-btn.testing:hover {
@@ -203,6 +203,6 @@ button.ns-action-btn.testing:hover {
 
 .ns-hint {
   font-size: 10.5px;
-  color: @faint;
+  color: @fg3;
   margin-top: 8px;
 }

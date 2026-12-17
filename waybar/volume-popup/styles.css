@@ -130,7 +130,7 @@ button.wifi-flat:hover {
 }
 
 .volume-mute-btn.muted {
-  color: @faint;
+  color: @fg2;
 }
 
 .volume-categories {
@@ -160,7 +160,7 @@ button.wifi-flat:hover {
 }
 
 .volume-scale.muted highlight {
-  background-color: alpha(@fg2, 0.22);
+  background-color: @fg3;
 }
 
 .volume-scale slider {

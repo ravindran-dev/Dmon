@@ -203,7 +203,7 @@ label.hs-key      { color: @fg2; }
 label.hs-value    { color: @fg3; }
 label.hs-mono     { font-family: "JetBrainsMono Nerd Font", monospace; letter-spacing: 0.02em; }
 label.hs-small    { font-size: 11px; }
-label.hs-chevron  { color: @faint; font-size: 14px; }
+label.hs-chevron  { color: @fg3; font-size: 14px; }
 label.hs-device-icon { color: @fg3; font-size: 15px; }
 label.hs-link     { color: @fg2; }
 label.hs-empty    { padding: 4px 16px 12px 16px; color: @fg3; font-size: 12px; }
@@ -278,4 +278,4 @@ label.hs-impact {
 label.hs-impact.hs-impact-warn { color: @fg; }
 box.hs-confirm { margin-top: 2px; }
 row.hs-recent label.ssid { color: @fg3; }
-row.hs-recent label.hs-device-icon { color: @faint; }
+row.hs-recent label.hs-device-icon { color: @fg3; }

@@ -26,6 +26,7 @@ flowboxchild { padding: 0; border-radius: 12px; outline: none; }
 }
 flowboxchild:hover .share-card { background-color: alpha(@elevated, 0.95); }
 flowboxchild:selected .share-card { border-color: @accent; background-color: alpha(@elevated, 1); }
+flowboxchild:focus .share-card { outline: 1px solid @accent; outline-offset: -4px; }
 flowboxchild:selected { background: transparent; }
 .share-thumb { background-color: @bg0; border-radius: 8px; }
 .share-name { color: @fg; }

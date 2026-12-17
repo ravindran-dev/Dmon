@@ -173,7 +173,7 @@ label.cal-head {
 }
 
 label.cal-week {
-  color: @faint;
+  color: @fg3;
   font-size: 10px;
 }
 
@@ -186,7 +186,7 @@ label.cal-weekend {
 }
 
 label.cal-other {
-  color: @faint;
+  color: @fg3;
 }
 
 label.cal-today {

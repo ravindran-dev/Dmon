@@ -54,7 +54,7 @@ window.dmon-hub-window,
 }
 
 .hub-search:focus {
-  border-color: alpha(@accent, 0.85);
+  border-color: @accent;
   outline: none;
   box-shadow: 0 0 18px alpha(@accent, 0.24);
 }
@@ -101,8 +101,8 @@ window.dmon-hub-window,
 }
 
 .hub button:focus {
-  border-color: alpha(@accent, 0.55);
-  outline: none;
+  outline: 1px solid @accent;
+  outline-offset: -2px;
 }
 
 .hub button:disabled {
