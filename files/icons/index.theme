@@ -1,0 +1,26 @@
+[Icon Theme]
+Name=Dmon Files
+Comment=Folder and file artwork for Dmon Files
+Inherits=breeze,Adwaita,hicolor
+Directories=scalable/places,scalable/mimetypes,scalable/apps
+
+[scalable/places]
+Size=64
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Places
+
+[scalable/mimetypes]
+Size=64
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=MimeTypes
+
+[scalable/apps]
+Size=64
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Applications

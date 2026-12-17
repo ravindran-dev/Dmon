@@ -135,6 +135,7 @@ CARGO_TARGET_DIR="$BUILD/gaming-build" cargo build --release --locked --manifest
   exit 1
 }
 bash "$REPO/waybar/build-file-drop.sh" "$BUILD/waybar-file-drop.so"
+bash "$REPO/files/build.sh" "$BUILD/libdmon-files.so"
 say "built"
 
 head_ "backing up -> $BACKUP"
@@ -239,7 +240,12 @@ sed -i 's|^color_theme = .*|color_theme = "dmon"|; s|^theme_background = .*|them
 say "kitty includes dmon.conf; btop color_theme = dmon"
 
 # ---------------------------------------------------------------- file manager
-# Keep Thunar on the active desktop theme, including xdg "open folder".
+# Dmon Files uses Thunar for file operations and folder associations.
+put "$REPO/files/dmon-files" "$HOME/.local/bin/dmon-files" 755
+put "$BUILD/libdmon-files.so" "$HOME/.local/lib/dmon/libdmon-files.so"
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles"
+cp -r "$REPO/files/icons/." "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles/"
+put "$REPO/files/icons/scalable/apps/dmon-files.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/dmon-files.svg"
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
 put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
 put "$REPO/applications/org.dmon.FormatWheel.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.FormatWheel.desktop"

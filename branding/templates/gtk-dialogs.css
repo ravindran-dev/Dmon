@@ -75,21 +75,53 @@ window.thunar menubar > menuitem:selected {
 }
 
 window.thunar toolbar {
-  padding: 6px 10px 9px;
-  border-bottom: 1px solid @border;
+  margin: 9px 12px 4px;
+  padding: 5px 7px;
+  background: @bg1;
+  border: 1px solid @border;
+  border-radius: 13px;
 }
 
 window.thunar toolbar button,
 window.thunar toolbar .path-bar-button,
 window.thunar headerbar button,
 window.thunar toolbar entry {
-  min-height: 24px;
+  min-height: 26px;
   background: @surface;
   color: @fg;
   border: 1px solid @border;
   border-radius: 9px;
   box-shadow: none;
   transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+window.thunar toolbar toolbutton,
+window.thunar toolbar toolitem {
+  margin: 0 2px;
+}
+
+window.thunar toolbar toolbutton > button {
+  min-width: 28px;
+  padding: 2px 4px;
+  background-color: transparent;
+  border-color: transparent;
+}
+
+window.thunar .path-bar {
+  padding: 1px 3px;
+  background: @bg0;
+  border: 1px solid @border;
+  border-radius: 10px;
+}
+
+window.thunar toolbar .path-bar-button {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+window.thunar toolbar .path-bar-button:checked {
+  background-color: @elevated;
+  border-color: @border;
 }
 
 window.thunar toolbar button:hover,
@@ -122,7 +154,28 @@ window.thunar paned > separator {
 }
 
 window.thunar .sidebar treeview.view {
-  -GtkTreeView-vertical-separator: 6;
+  -GtkTreeView-vertical-separator: 9;
+}
+
+window.thunar .shortcuts-pane,
+window.thunar .tree-pane {
+  margin: 7px 4px 10px 12px;
+  padding: 7px 7px 9px;
+  border: 1px solid @border;
+  border-radius: 12px;
+}
+
+window.thunar .standard-view {
+  margin: 0 12px 10px 5px;
+  padding: 5px 9px;
+  border: 1px solid @border;
+  border-radius: 12px;
+}
+
+window.thunar .shortcuts-pane treeview.view:selected,
+window.thunar .tree-pane treeview.view:selected {
+  background-color: @elevated;
+  color: @fg;
 }
 
 window.thunar .view:selected,
@@ -154,6 +207,13 @@ window.thunar statusbar {
   background: @bg1;
   color: @fg2;
   border-color: @border;
+}
+
+window.thunar notebook > header {
+  margin: 4px 12px 3px 5px;
+  padding: 1px 3px;
+  border: 1px solid @border;
+  border-radius: 10px;
 }
 
 window.thunar notebook > header tab {
