@@ -60,7 +60,7 @@ def button(title, symbol, callback=None, text=None, style=None, toggle=False):
     widget.get_accessible().set_name(title)
     content = box(HORIZONTAL, 9)
     if symbol:
-        widget.glyph = icon(symbol)
+        widget.glyph = symbol if isinstance(symbol, Gtk.Image) else icon(symbol)
         content.pack_start(widget.glyph, False, False, 0)
     if text is not None:
         content.pack_start(label(text), True, True, 0)
@@ -433,19 +433,18 @@ class FilesWindow(Gtk.ApplicationWindow):
         clear(self.sidebar)
 
         def place(title, glyph, destination):
-            row = button(title, glyph, lambda: self.navigate(destination), title, "place")
-            if destination.equal(self.location):
-                classes(row, "current")
+            row = self.sidebar_button(title, glyph, lambda: self.navigate(destination),
+                                      selected=destination.equal(self.location))
             self.sidebar.pack_start(row, False, False, 0)
             if destination.is_native():
                 self.drop_target(row, lambda: destination)
             return row
 
-        place("Home", "user-home-symbolic", HOME)
-        place("Recent", "document-open-recent-symbolic", RECENT)
-        place("Starred", "starred-symbolic", STARRED)
-        place("Network", "network-workgroup-symbolic", NETWORK)
-        place("Trash", "user-trash-symbolic", TRASH)
+        place("Home", "home", HOME)
+        place("Recent", "clock", RECENT)
+        place("Starred", "star", STARRED)
+        place("Network", "network", NETWORK)
+        place("Trash", "trash", TRASH)
         self.sidebar.pack_start(Gtk.Separator(), False, False, 5)
         destinations = {HOME.get_uri()}
         for title, glyph, directory in model.PLACES:
@@ -468,7 +467,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         for uri, title in saved.items():
             if uri not in destinations:
                 destination = Gio.File.new_for_uri(uri)
-                place(title or model.location_name(destination), "folder-symbolic", destination)
+                place(title or model.location_name(destination), "folder", destination)
 
         self.sidebar.pack_start(Gtk.Separator(), False, False, 5)
         device = Gio.File.new_for_path("/")
@@ -481,20 +480,29 @@ class FilesWindow(Gtk.ApplicationWindow):
             for volume in self.volume_monitor.get_volumes():
                 if volume.get_mount() is None and volume.can_mount():
                     name = volume.get_name()
-                    control = button(name, "drive-removable-media-symbolic",
-                                     lambda volume=volume: self.mount(volume), name, "place")
+                    control = self.sidebar_button(name, "drive", lambda volume=volume: self.mount(volume))
                     self.sidebar.pack_start(control, False, False, 0)
         self.sidebar.show_all()
 
+    def sidebar_button(self, title, glyph, callback, *, selected=False, image_only=False):
+        _, colors = self.get_application().appearance or (False, {})
+        foreground = colors.get("fg", "#F4F6F8")
+        accent = colors.get("accent", "#B8F53D")
+        color = accent if selected else model.mix_color(foreground, accent, 0.18)
+        picture = Gtk.Image.new_from_gicon(model.sidebar_glyph(glyph, color), Gtk.IconSize.BUTTON)
+        picture.set_pixel_size(18)
+        row = button(title, picture, callback, None if image_only else title, "crumb" if image_only else "place")
+        return classes(row, "current") if selected else row
+
     def device_row(self, title, destination, mount=None):
         row = box(HORIZONTAL, 0)
-        control = button(title, "drive-harddisk-symbolic", lambda: self.navigate(destination), title, "place")
-        if destination.equal(self.location):
-            classes(control, "current")
+        glyph = "drive" if mount else "storage"
+        control = self.sidebar_button(title, glyph, lambda: self.navigate(destination),
+                                      selected=destination.equal(self.location))
         row.pack_start(control, True, True, 0)
         self.drop_target(control, lambda: destination)
         if mount and mount.can_unmount():
-            eject = button("Unmount " + title, "media-eject-symbolic", lambda: self.unmount(mount), style="crumb")
+            eject = self.sidebar_button("Unmount " + title, "eject", lambda: self.unmount(mount), image_only=True)
             row.pack_end(eject, False, False, 0)
         self.sidebar.pack_start(row, False, False, 0)
 
@@ -1056,6 +1064,7 @@ class FilesApp(Gtk.Application):
         def clear_icon_cache(_theme):
             model.file_pixbuf.cache_clear()
             model.folder_pixbuf.cache_clear()
+            model.sidebar_glyph.cache_clear()
 
         icons.connect("changed", clear_icon_cache)
         settings = Gtk.Settings.get_default()
@@ -1102,6 +1111,7 @@ class FilesApp(Gtk.Application):
                          lambda match: f"{match[1]} {color};", css)
         self.provider.load_from_data(css.encode("utf-8"))
         for window in self.get_windows():
+            window.update_sidebar()
             window.render(reset=False)
 
     def do_activate(self):

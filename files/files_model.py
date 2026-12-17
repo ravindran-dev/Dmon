@@ -30,12 +30,12 @@ MIME_ICONS = {
     ".xz": "package-x-generic", ".7z": "package-x-generic", ".rar": "package-x-generic",
 }
 PLACES = (
-    ("Desktop", "user-desktop-symbolic", GLib.UserDirectory.DIRECTORY_DESKTOP),
-    ("Documents", "folder-documents-symbolic", GLib.UserDirectory.DIRECTORY_DOCUMENTS),
-    ("Music", "folder-music-symbolic", GLib.UserDirectory.DIRECTORY_MUSIC),
-    ("Pictures", "folder-pictures-symbolic", GLib.UserDirectory.DIRECTORY_PICTURES),
-    ("Videos", "folder-videos-symbolic", GLib.UserDirectory.DIRECTORY_VIDEOS),
-    ("Downloads", "folder-download-symbolic", GLib.UserDirectory.DIRECTORY_DOWNLOAD),
+    ("Desktop", "folder", GLib.UserDirectory.DIRECTORY_DESKTOP),
+    ("Documents", "document", GLib.UserDirectory.DIRECTORY_DOCUMENTS),
+    ("Music", "music", GLib.UserDirectory.DIRECTORY_MUSIC),
+    ("Pictures", "picture", GLib.UserDirectory.DIRECTORY_PICTURES),
+    ("Videos", "video", GLib.UserDirectory.DIRECTORY_VIDEOS),
+    ("Downloads", "download", GLib.UserDirectory.DIRECTORY_DOWNLOAD),
 )
 FOLDER_ICONS = {
     "Home": "user-home", "Desktop": "user-desktop", "Downloads": "folder-download", "Documents": "folder-documents",
@@ -103,6 +103,19 @@ def file_pixbuf(icon_name, pixels):
     icon = Gio.Icon.new_for_string(icon_name)
     match = ICONS.lookup_by_gicon(icon, pixels, Gtk.IconLookupFlags.FORCE_SIZE)
     return match.load_icon() if match else None
+
+
+@lru_cache(maxsize=64)
+def sidebar_glyph(name, color):
+    match = ICONS.lookup_icon("dmon-sidebar-" + name, 18, Gtk.IconLookupFlags.FORCE_SVG)
+    filename = match.get_filename() if match else None
+    if filename:
+        try:
+            vector = Path(filename).read_bytes().replace(b"currentColor", color.encode("ascii"))
+            return Gio.BytesIcon.new(GLib.Bytes.new(vector))
+        except OSError:
+            pass
+    return Gio.ThemedIcon.new("folder-symbolic")
 
 
 def size(amount):
