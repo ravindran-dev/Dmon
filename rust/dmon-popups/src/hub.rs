@@ -45,7 +45,7 @@ const SECTIONS: [(&str, &str, &str); 6] = [
 type Tool = (&'static str, &'static str, &'static str, &'static str, &'static str, &'static str);
 const POWER: [Tool; 5] = [
     ("@lock", "Lock", "Secure this session", "system-lock-screen-symbolic", "", "screen"),
-    (SLEEP_TOOL, "Sleep", "Turn off the display and wake to the lock screen", "weather-clear-night-symbolic", "", "lock screen"),
+    (SLEEP_TOOL, "Sleep", "Turn off the display, suspend, and wake to the lock screen", "weather-clear-night-symbolic", "", "lock screen suspend"),
     ("@logout", "Logout", "Log out of Dmon Desktop", "system-log-out-symbolic", "", "sign out exit"),
     ("@restart", "Restart", "Reboot the computer", "system-reboot-symbolic", "", "reboot"),
     ("@shutdown", "Shutdown", "Power off the computer", "system-shutdown-symbolic", "danger", "power off"),
