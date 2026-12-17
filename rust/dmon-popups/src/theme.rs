@@ -1,7 +1,9 @@
 //! Design tokens of the active Dmon theme.
 use crate::{host, util};
 use gtk::prelude::*;
+use regex::{Captures, Regex};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 pub fn void() -> BTreeMap<String, String> {
     [
@@ -44,9 +46,18 @@ pub fn rgb(colors: &BTreeMap<String, String>, name: &str) -> (f64, f64, f64) {
 
 /// A stylesheet written against the palette itself instead of popup.css.
 pub fn css(name: &str, extra: &str, colors: &BTreeMap<String, String>) -> String {
-    let definitions: String = colors.iter().map(|(k, v)| format!("@define-color {k} {v};\n")).collect();
     let sheet = std::fs::read_to_string(host::popup_dir(name).join("styles.css")).unwrap_or_default();
-    definitions + extra + &sheet.replace("@import url(\"dmon-colors.css\");\n", "")
+    let sheet = extra.to_owned() + &sheet.replace("@import url(\"dmon-colors.css\");\n", "");
+    resolve_colors(&sheet, colors)
+}
+
+fn resolve_colors(sheet: &str, colors: &BTreeMap<String, String>) -> String {
+    // GTK's user stylesheet can keep an earlier palette loaded in the warm
+    // popup host. Resolve these names here so it cannot override the colors.
+    static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([\w-]+)").unwrap());
+    TOKEN.replace_all(sheet, |matched: &Captures<'_>| {
+        colors.get(&matched[1]).map(String::as_str).unwrap_or(&matched[0]).to_owned()
+    }).into_owned()
 }
 
 pub fn install_sheet(name: &str, extra: &str, colors: &BTreeMap<String, String>) {
@@ -94,6 +105,13 @@ pub fn draw_card(colors: &BTreeMap<String, String>, alpha: f64, widget: &gtk::Bo
 mod tests {
     use super::*;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn active_colors_are_independent_of_gtk_named_colors() {
+        let frost = BTreeMap::from([("fg".into(), "#141414".into()), ("fg2".into(), "#2E2E2E".into())]);
+        assert_eq!(resolve_colors("@define-color local @fg; label { color: mix(@fg2, @local, 0.5); }", &frost),
+                   "@define-color local #141414; label { color: mix(#2E2E2E, @local, 0.5); }");
+    }
 
     fn sheets(dir: &Path, found: &mut Vec<PathBuf>) {
         for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
