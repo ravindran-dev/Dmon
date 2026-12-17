@@ -13,7 +13,7 @@ Every colour on every Dmon surface comes from one theme file in
 | `elevated` | raised surfaces, unfocused borders | `#222831` |
 | `border` | hairlines, rings | `#2A323C` |
 | `faint` | disabled, tracks, inactive meters | `#46505C` |
-| `fg` / `fg2` / `fg3` | primary / secondary / muted text | `#F4F6F8` `#A4ADB8` `#747E8A` |
+| `fg` / `fg2` / `fg3` | primary / secondary / muted text | `#F4F6F8` `#A4ADB8` `#9AA1AA` |
 | `accent` / `accent_hover` / `on_accent` | signature accent, hover, text on accent | `#B8F53D` `#CCFF65` `#0B1003` |
 | `success` `warning` `error` `info` | status | `#48D597` `#F5C451` `#F87171` `#79AAFF` |
 | `magenta` `cyan` | terminal palette only | |
@@ -32,10 +32,13 @@ white) · AMOLED (true black) · Aurora (night blue, aurora green) · Carbon
 (neutral graphite, lime) · Ember (warm, orange) · Mono (monochrome; the former
 GRAPHITE look).
 
-Contrast (WCAG 2.1, checked by `rust/dmon-cli/tests/design.rs`): `fg` and `fg2` ≥ 4.5:1 on
-`bg1` in every theme; `on_accent` on `accent` ≥ 4.5:1; accent as a UI colour
-≥ 3:1. Known exception: the brand-specified Void muted text `#747E8A` is
-4.48:1 on `bg1` (4.5:1 on `bg0`). Use `fg3` for secondary metadata only.
+The bundled themes provide at least 4.5:1 contrast for text and status
+colours on `bg0`, `bg1`, `surface`, and `elevated`. The `on_accent` colour
+meets the same target on `accent` and `accent_hover`. Use `fg3` for muted
+text and reserve `faint` for decoration and disabled controls. The palette
+checks in `rust/dmon-cli/tests/design.rs` cover solid colours. Check tinted
+or translucent controls on their actual backgrounds.
+[WCAG contrast guidance](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
 
 ## Typography
 - UI, panel and popups: JetBrains Mono Nerd Font (the original GRAPHITE face,

@@ -41,17 +41,15 @@ fn official_themes_are_complete() {
 fn text_is_readable_in_every_theme() {
     for id in themes() {
         let c = colors(&id);
-        // muted text: AA on the primary background. The brand-specified Void muted
-        // (#747E8A) is 4.48:1 on bg1 - documented in docs/design-system.md.
-        for (ink, paper, least) in [("fg", "bg1", 4.5), ("fg2", "bg1", 4.5), ("fg3", "bg0", 4.5), ("fg3", "bg1", 4.4),
-                                    ("on_accent", "accent", 4.5), ("accent", "bg1", 3.0)] {
-            assert!(contrast(&c, ink, paper) >= least, "{id}: {ink} on {paper}");
+        for ink in ["fg", "fg2", "fg3", "accent", "success", "warning", "error", "info", "magenta", "cyan"] {
+            for paper in ["bg0", "bg1", "surface", "elevated"] {
+                let ratio = contrast(&c, ink, paper);
+                assert!(ratio >= 4.5, "{id}: {ink} on {paper} is {ratio:.2}:1");
+            }
         }
-    }
-    let frost = colors("frost");
-    for ink in ["fg", "fg2", "fg3", "accent", "success", "warning", "error", "info", "magenta", "cyan"] {
-        for paper in ["bg0", "surface", "elevated"] {
-            assert!(contrast(&frost, ink, paper) >= 4.5, "frost: {ink} on {paper}");
+        for paper in ["accent", "accent_hover"] {
+            let ratio = contrast(&c, "on_accent", paper);
+            assert!(ratio >= 4.5, "{id}: on_accent on {paper} is {ratio:.2}:1");
         }
     }
 }
@@ -61,7 +59,7 @@ fn void_matches_the_brand() {
     let c = colors("void");
     for (key, value) in [("bg0", "#090B0E"), ("bg1", "#101419"), ("surface", "#181D24"), ("elevated", "#222831"),
                          ("accent", "#B8F53D"), ("accent_hover", "#CCFF65"), ("fg", "#F4F6F8"), ("fg2", "#A4ADB8"),
-                         ("fg3", "#747E8A"), ("border", "#2A323C"), ("success", "#48D597"), ("warning", "#F5C451"),
+                         ("fg3", "#9AA1AA"), ("border", "#2A323C"), ("success", "#48D597"), ("warning", "#F5C451"),
                          ("error", "#F87171"), ("info", "#79AAFF")] {
         assert_eq!(c[key].as_str().unwrap().to_uppercase(), value, "{key}");
     }

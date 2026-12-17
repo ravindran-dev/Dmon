@@ -85,7 +85,7 @@ fn void() -> BTreeMap<String, String> {
     [
         ("bg0", "#090B0E"), ("bg1", "#101419"), ("surface", "#181D24"), ("elevated", "#222831"),
         ("border", "#2A323C"), ("faint", "#46505C"), ("fg", "#F4F6F8"), ("fg2", "#A4ADB8"),
-        ("fg3", "#747E8A"), ("accent", "#B8F53D"), ("accent_hover", "#CCFF65"), ("on_accent", "#0B1003"),
+        ("fg3", "#9AA1AA"), ("accent", "#B8F53D"), ("accent_hover", "#CCFF65"), ("on_accent", "#0B1003"),
         ("success", "#48D597"), ("warning", "#F5C451"), ("error", "#F87171"), ("cyan", "#5FD7E6"),
         ("overlay", "#FFFFFF"), ("shadow", "#000000"),
     ]

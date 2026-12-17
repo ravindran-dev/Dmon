@@ -1,7 +1,7 @@
 /* Dmon New Tab - colours are theme tokens set by newtab.js (defaults = Void). */
 :root {
   --bg0:#090B0E; --bg1:#101419; --surface:#181D24; --elevated:#222831; --border:#2A323C;
-  --fg:#F4F6F8; --fg2:#A4ADB8; --fg3:#747E8A; --accent:#B8F53D; --accent-hover:#CCFF65; --on-accent:#0B1003;
+  --fg:#F4F6F8; --fg2:#A4ADB8; --fg3:#9AA1AA; --accent:#B8F53D; --accent-hover:#CCFF65; --on-accent:#0B1003;
   --wave-opacity:.2;
   --font:"JetBrainsMono Nerd Font","JetBrains Mono",ui-monospace,monospace;
 }
