@@ -1482,8 +1482,9 @@ fn draw_clock(
     cr.translate(width / 2.0, height / 2.0);
     let surface = style.lookup_color("dmon_clock_face").unwrap_or(border);
     let marker = style.lookup_color("dmon_clock_markers").unwrap_or(fg);
+    let minute_marker = style.lookup_color("dmon_fg3").unwrap_or(marker);
     let key = format!(
-        "{width}/{height}/{}/{}/{}/{fg}/{accent}/{border}/{surface}/{marker}",
+        "{width}/{height}/{}/{}/{}/{fg}/{accent}/{border}/{surface}/{marker}/{minute_marker}",
         p.face,
         p.numerals,
         dial.scale_factor()
@@ -1560,9 +1561,9 @@ fn draw_clock(
             } else if major {
                 marker
             } else {
-                border
+                minute_marker
             });
-            cr.set_line_width(if major { 2.0 } else { 1.0 });
+            cr.set_line_width(if major { 2.0 } else { 1.25 });
             cr.move_to(angle.sin() * inner, -angle.cos() * inner);
             cr.line_to(angle.sin() * radius, -angle.cos() * radius);
             let _ = cr.stroke();
