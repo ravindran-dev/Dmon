@@ -11,5 +11,6 @@ Use the star beside a search result to pin or unpin it. The grid icon in the pin
 - Restart and shutdown ask for confirmation unless `confirm_power` is set to `false`. Actions use Dmon Lock, Sway IPC or systemd-logind through `systemctl`.
 - Change the shortcut in Sway's `APP LAUNCHER` section. The same launcher accepts `hub --output CONNECTOR` to target a specific output, such as `eDP-1`. Without an output argument, the Hub uses the focused Sway output.
 - The native panel button uses Waybar's multiple-image module. The overlay uses GTK 3 and gtk-layer-shell, and adapts to the selected output's logical dimensions. The Hub follows `dmon motion reduced` and `dmon motion off`.
+- Drop image, document, audio, or video files onto the Dmon logo in Waybar. The Format Wheel opens with the files loaded. Select a format to save converted copies beside the originals.
 
 The normal Dmon installer installs the Hub with the other panel components. The Hub starts on demand and exits when dismissed.

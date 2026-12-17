@@ -169,6 +169,8 @@ impl Stager {
 
     fn shell(&self) -> Result {
         let p = "dmon-shell";
+        let module = self.target(p, "/usr/lib/dmon/waybar-file-drop.so")?;
+        tools::run("bash", &[self.repo.join("waybar/build-file-drop.sh"), module], &[])?;
         // swayfx.conf always: Dmon Linux ships SwayFX
         for file in tools::entries(&self.repo.join("sway"))?.iter().filter(|f| f.is_file()) {
             self.put(p, file, &format!("{CONFIG}/sway/{}", file_name(file)), None)?;

@@ -134,6 +134,7 @@ CARGO_TARGET_DIR="$BUILD/gaming-build" cargo build --release --locked --manifest
   note "the Gaming Hub could not be built (needs gtk3 and sqlite) - nothing was installed"
   exit 1
 }
+bash "$REPO/waybar/build-file-drop.sh" "$BUILD/waybar-file-drop.so"
 say "built"
 
 head_ "backing up -> $BACKUP"
@@ -166,6 +167,7 @@ say "Rust programs -> ~/.local/lib/dmon"
 # ---------------------------------------------------------------- waybar (sway-only copy)
 head_ "waybar -> ~/.config/sway/waybar"
 W="$CFG/sway/waybar"
+put "$BUILD/waybar-file-drop.so" "$HOME/.local/lib/dmon/waybar-file-drop.so"
 put "$REPO/waybar/config"                    "$W/config"
 put "$REPO/waybar/style.css"                 "$W/style.css"
 put "$REPO/waybar/popup.css"                 "$W/popup.css"

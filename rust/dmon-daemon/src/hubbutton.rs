@@ -60,7 +60,7 @@ pub fn main(args: &[String]) -> i32 {
     util::emit(&json!([{
         "path": mark.to_string_lossy(),
         "marker": marker,
-        "tooltip": if active { "Close Dmon Command Hub" } else { "Dmon Command Hub" },
+        "tooltip": if active { "Close Dmon Command Hub" } else { "Dmon Command Hub\nDrop files to convert" },
         "on-click": command.iter().map(|c| quote(c)).collect::<Vec<_>>().join(" "),
     }]));
     0

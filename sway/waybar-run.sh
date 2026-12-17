@@ -57,10 +57,17 @@ for _ in {1..20}; do
 done
 
 quick=0
+modules="${GTK_MODULES:-}"
+for module in "$HOME/.local/lib/dmon/waybar-file-drop.so" /usr/lib/dmon/waybar-file-drop.so; do
+  if [ -r "$module" ]; then
+    modules="${modules:+$modules:}$module"
+    break
+  fi
+done
 while :; do
   [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ] && mv -f "$LOG" "$LOG.1"
   started=$SECONDS
-  waybar -c "$W/config" -s "$W/style.css" >>"$LOG" 2>&1 9>&- &
+  GTK_MODULES="$modules" waybar -c "$W/config" -s "$W/style.css" >>"$LOG" 2>&1 9>&- &
   child=$!
   wait "$child"; code=$?
   child=""

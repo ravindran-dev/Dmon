@@ -60,6 +60,7 @@ window#waybar {
   transition: background-color 100ms ease, box-shadow 100ms ease;
 }
 #image.dmon button:hover { background: alpha(@accent, 0.12); }
+#image.dmon button:drop(active) { background: @accent; border-color: @fg; }
 #image.dmon button:focus { border-color: @accent; outline: none; }
 #image.dmon button image { transition: -gtk-icon-transform 90ms ease; }
 #image.dmon button:active image { -gtk-icon-transform: scale(0.9) translateY(1px); }
