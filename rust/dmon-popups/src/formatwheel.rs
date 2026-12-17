@@ -307,7 +307,11 @@ pub fn run(files: Vec<PathBuf>) -> i32 {
     motion::full_screen(&window);
     let area = gtk::DrawingArea::new();
     area.set_can_focus(true);
-    area.add_events(gdk::EventMask::POINTER_MOTION_MASK | gdk::EventMask::BUTTON_RELEASE_MASK);
+    area.add_events(
+        gdk::EventMask::POINTER_MOTION_MASK
+            | gdk::EventMask::BUTTON_PRESS_MASK
+            | gdk::EventMask::BUTTON_RELEASE_MASK,
+    );
     window.add(&area);
     let state = Rc::new(RefCell::new(Wheel::default()));
     state.borrow_mut().set_files(files);
@@ -328,6 +332,9 @@ pub fn run(files: Vec<PathBuf>) -> i32 {
     let view = state.clone();
     let owner = window.downgrade();
     area.connect_button_release_event(move |area, event| {
+        if event.button() != 1 {
+            return glib::Propagation::Proceed;
+        }
         if view.borrow().cancel.is_some() {
             return glib::Propagation::Stop;
         }
