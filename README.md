@@ -64,12 +64,14 @@ theme: `dmon theme set mono`.
 Uninstall: `./install-dmon.sh --uninstall` (and `dmon boot uninstall --run` if
 you installed the splash). Backups are never deleted.
 
-### Optional click ripple
+### Window dragging and click ripple
 
-The Dmon SwayFX session can show a ripple at each pointer press in the active
-theme's accent colour. It follows theme switches live and fades in about 250 ms.
-Deploy the current Dmon checkout first so it provides the accent. With the SwayFX
-0.6.1 build dependencies installed, run these from the checkout.
+Dmon SwayFX lets you drag a window from its top border and release it on a
+Waybar workspace button. You can also press a numbered workspace shortcut while
+holding the drag and release the window on that workspace. The local SwayFX
+build also adds an accent-coloured ripple on pointer presses. Deploy the
+current Dmon checkout first. With the SwayFX 0.6.1 build dependencies installed,
+run these from the checkout.
 
 ```bash
 scripts/install-swayfx-click-ripple.sh
@@ -96,7 +98,7 @@ dmon fetch                    # fastfetch with the Dmon logo
 | `Super + Return` | Kitty |
 | Tap left `Super` / `Super + Space` | Dmon Command Hub · also opens from the panel monogram |
 | `Super + d` | Application launcher (Wofi) |
-| `Super + e` | Files (Thunar) |
+| `Super + e` | Dmon Files with breadcrumbs, view options and split view |
 | `Super + b` | Firefox |
 | `Super + w` | Wallpaper picker · `Ctrl + Alt + w` random wallpaper |
 | `Super + v` | Clipboard history |

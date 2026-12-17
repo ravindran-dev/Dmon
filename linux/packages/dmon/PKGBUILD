@@ -19,7 +19,7 @@ arch=('x86_64')
 options=('!lto')
 url="https://github.com/ravindran-dev/Dmon"
 license=('MIT')
-makedepends=('librsvg' 'cairo' 'rust' 'pkgconf' 'sqlite' 'gtk3' 'gtk-layer-shell' 'libsecret' 'ffmpeg')
+makedepends=('librsvg' 'cairo' 'rust' 'pkgconf' 'sqlite' 'gtk3' 'gtk-layer-shell' 'wayland' 'json-c' 'libsecret' 'ffmpeg')
 source=("dmon-${pkgver}.tar.gz"
         "dmon.gpg" "dmon-trusted" "dmon-revoked"
         "repo-url")

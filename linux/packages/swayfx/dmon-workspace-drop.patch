@@ -1,0 +1,294 @@
+diff --git a/include/sway/input/seat.h b/include/sway/input/seat.h
+index 0766e71..916b6b1 100644
+--- a/include/sway/input/seat.h
++++ b/include/sway/input/seat.h
+@@ -110,6 +110,8 @@ struct sway_seat {
+ 	// Seat operations (drag and resize)
+ 	const struct sway_seatop_impl *seatop_impl;
+ 	void *seatop_data;
++	bool workspace_dragging;
++	size_t workspace_drag_target;
+
+ 	uint32_t last_button_serial;
+
+diff --git a/include/sway/input/workspace_drop.h b/include/sway/input/workspace_drop.h
+new file mode 100644
+index 0000000..424d0f3
+--- /dev/null
++++ b/include/sway/input/workspace_drop.h
+@@ -0,0 +1,11 @@
++#ifndef _SWAY_INPUT_WORKSPACE_DROP_H
++#define _SWAY_INPUT_WORKSPACE_DROP_H
++
++#include <stdbool.h>
++
++struct sway_container;
++struct sway_seat;
++
++bool workspace_finish_drop(struct sway_seat *seat, struct sway_container *con);
++
++#endif
+diff --git a/include/sway/tree/container.h b/include/sway/tree/container.h
+index 5a36df8..ad4bac5 100644
+--- a/include/sway/tree/container.h
++++ b/include/sway/tree/container.h
+@@ -36,6 +36,9 @@ enum sway_fullscreen_mode {
+ struct sway_root;
+ struct sway_output;
+ struct sway_workspace;
++
++void container_move_to_workspace(struct sway_container *container,
++		struct sway_workspace *workspace);
+ struct sway_view;
+
+ enum wlr_direction;
+diff --git a/sway/commands/move.c b/sway/commands/move.c
+index 8ea7c58..78da11d 100644
+--- a/sway/commands/move.c
++++ b/sway/commands/move.c
+@@ -198,7 +198,7 @@ static void container_move_to_workspace_from_direction(
+ 			move_dir);
+ }
+
+-static void container_move_to_workspace(struct sway_container *container,
++void container_move_to_workspace(struct sway_container *container,
+ 		struct sway_workspace *workspace) {
+ 	if (container->pending.workspace == workspace) {
+ 		return;
+diff --git a/sway/commands/workspace.c b/sway/commands/workspace.c
+index a14ebb2..863b50e 100644
+--- a/sway/commands/workspace.c
++++ b/sway/commands/workspace.c
+@@ -234,6 +234,9 @@ struct cmd_results *cmd_workspace(int argc, char **argv) {
+ 			return cmd_results_new(CMD_FAILURE, "No workspace to switch to");
+ 		}
+ 		workspace_switch(ws);
++		if (seat->workspace_dragging) {
++			seat->workspace_drag_target = ws->node.id;
++		}
+ 		seat_consider_warp_to_focus(seat);
+ 	}
+ 	return cmd_results_new(CMD_SUCCESS, NULL);
+diff --git a/sway/input/seat.c b/sway/input/seat.c
+index 0434d63..3f78115 100644
+--- a/sway/input/seat.c
++++ b/sway/input/seat.c
+@@ -1686,6 +1686,8 @@ void seatop_end(struct sway_seat *seat) {
+ 	free(seat->seatop_data);
+ 	seat->seatop_data = NULL;
+ 	seat->seatop_impl = NULL;
++	seat->workspace_dragging = false;
++	seat->workspace_drag_target = 0;
+ }
+
+ bool seatop_allows_set_cursor(struct sway_seat *seat) {
+diff --git a/sway/input/seatop_default.c b/sway/input/seatop_default.c
+index df8232a..85c28dd 100644
+--- a/sway/input/seatop_default.c
++++ b/sway/input/seatop_default.c
+@@ -361,7 +361,9 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
+ 	uint32_t mod_resize_btn = config->floating_mod_inverse ? BTN_LEFT : BTN_RIGHT;
+ 	bool mod_move_btn_pressed = mod_pressed && button == mod_move_btn;
+ 	bool mod_resize_btn_pressed = mod_pressed && button == mod_resize_btn;
+-	bool titlebar_left_btn_pressed = on_titlebar && button == BTN_LEFT;
++	bool top_border_move = edge == WLR_EDGE_TOP && !mod_pressed &&
++		!is_fullscreen_or_child && (is_floating_or_child || config->tiling_drag);
++	bool titlebar_left_btn_pressed = (on_titlebar || top_border_move) && button == BTN_LEFT;
+
+ 	// Handle mouse bindings
+ 	if (trigger_pointer_button_binding(seat, device, button, state, modifiers,
+@@ -394,7 +396,7 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
+ 	}
+
+ 	// Handle tiling resize via border
+-	if (cont && resize_edge && button == BTN_LEFT &&
++	if (cont && resize_edge && !top_border_move && button == BTN_LEFT &&
+ 			state == WL_POINTER_BUTTON_STATE_PRESSED && !is_floating) {
+ 		// If a resize is triggered on a tabbed or stacked container, change
+ 		// focus to the tab which already had inactive focus -- otherwise, we'd
+diff --git a/sway/input/seatop_move_floating.c b/sway/input/seatop_move_floating.c
+index 37b7aad..9ac0578 100644
+--- a/sway/input/seatop_move_floating.c
++++ b/sway/input/seatop_move_floating.c
+@@ -2,6 +2,7 @@
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/cursor.h"
+ #include "sway/input/seat.h"
++#include "sway/input/workspace_drop.h"
+
+ struct seatop_move_floating_event {
+ 	struct sway_container *con;
+@@ -13,7 +14,9 @@ static void finalize_move(struct sway_seat *seat) {
+
+ 	// We "move" the container to its own location
+ 	// so it discovers its output again.
+-	container_floating_move_to(e->con, e->con->pending.x, e->con->pending.y);
++	if (!workspace_finish_drop(seat, e->con)) {
++		container_floating_move_to(e->con, e->con->pending.x, e->con->pending.y);
++	}
+ 	transaction_commit_dirty();
+
+ 	e->con->animation_state.seat_is_moving_float = false;
+@@ -78,6 +81,7 @@ void seatop_begin_move_floating(struct sway_seat *seat,
+
+ 	seat->seatop_impl = &seatop_impl;
+ 	seat->seatop_data = e;
++	seat->workspace_dragging = true;
+
+ 	container_raise_floating(con);
+ 	transaction_commit_dirty();
+diff --git a/sway/input/seatop_move_tiling.c b/sway/input/seatop_move_tiling.c
+index 69fbe6b..6bb4e32 100644
+--- a/sway/input/seatop_move_tiling.c
++++ b/sway/input/seatop_move_tiling.c
+@@ -4,6 +4,7 @@
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/cursor.h"
+ #include "sway/input/seat.h"
++#include "sway/input/workspace_drop.h"
+ #include "sway/ipc-server.h"
+ #include "sway/output.h"
+ #include "sway/tree/arrange.h"
+@@ -347,6 +348,12 @@ static bool is_parallel(enum sway_container_layout layout,
+ static void finalize_move(struct sway_seat *seat) {
+ 	struct seatop_move_tiling_event *e = seat->seatop_data;
+
++	if ((e->threshold_reached || seat->workspace_drag_target) &&
++			workspace_finish_drop(seat, e->con)) {
++		seatop_begin_default(seat);
++		return;
++	}
++
+ 	if (!e->target_node) {
+ 		seatop_begin_default(seat);
+ 		return;
+@@ -499,6 +506,7 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
+
+ 	seat->seatop_impl = &seatop_impl;
+ 	seat->seatop_data = e;
++	seat->workspace_dragging = true;
+
+ 	container_raise_floating(con);
+ 	transaction_commit_dirty();
+diff --git a/sway/input/workspace_drop.c b/sway/input/workspace_drop.c
+new file mode 100644
+index 0000000..3c29747
+--- /dev/null
++++ b/sway/input/workspace_drop.c
+@@ -0,0 +1,104 @@
++#include <json-c/json.h>
++#include <limits.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <wayland-server-core.h>
++#include <wlr/types/wlr_cursor.h>
++#include <wlr/types/wlr_layer_shell_v1.h>
++#include "sway/desktop/transaction.h"
++#include "sway/input/cursor.h"
++#include "sway/input/seat.h"
++#include "sway/input/workspace_drop.h"
++#include "sway/layers.h"
++#include "sway/tree/arrange.h"
++#include "sway/tree/workspace.h"
++
++static struct sway_workspace *waybar_workspace_at_cursor(struct sway_seat *seat) {
++	struct wlr_cursor *cursor = seat->cursor->cursor;
++	struct wlr_surface *surface = NULL;
++	double x, y;
++	node_at_coords(seat, cursor->x, cursor->y, &surface, &x, &y);
++	struct wlr_layer_surface_v1 *layer = toplevel_layer_surface_from_surface(surface);
++	if (!layer || layer->surface != surface || strcmp(layer->namespace, "waybar")) {
++		return NULL;
++	}
++	const char *runtime = getenv("XDG_RUNTIME_DIR");
++	if (!runtime) {
++		return NULL;
++	}
++	pid_t pid;
++	wl_client_get_credentials(wl_resource_get_client(surface->resource), &pid, NULL, NULL);
++	char path[PATH_MAX];
++	int length = snprintf(path, sizeof(path), "%s/dmon-workspaces-%ld-%u.json",
++			runtime, (long)pid, wl_resource_get_id(surface->resource));
++	if (length < 0 || (size_t)length >= sizeof(path)) {
++		return NULL;
++	}
++	json_object *targets = json_object_from_file(path);
++	if (!json_object_is_type(targets, json_type_array)) {
++		json_object_put(targets);
++		return NULL;
++	}
++	struct sway_workspace *workspace = NULL;
++	for (size_t index = 0; index < json_object_array_length(targets); ++index) {
++		json_object *target = json_object_array_get_idx(targets, index);
++		int left = json_object_get_int(json_object_object_get(target, "x"));
++		int top = json_object_get_int(json_object_object_get(target, "y"));
++		int width = json_object_get_int(json_object_object_get(target, "width"));
++		int height = json_object_get_int(json_object_object_get(target, "height"));
++		const char *name = json_object_get_string(json_object_object_get(target, "workspace"));
++		if (name && x >= left && x - left < width && y >= top && y - top < height) {
++			workspace = workspace_by_name(name);
++			break;
++		}
++	}
++	json_object_put(targets);
++	return workspace;
++}
++
++bool workspace_finish_drop(struct sway_seat *seat, struct sway_container *con) {
++	struct sway_workspace *workspace = waybar_workspace_at_cursor(seat);
++	bool center_on_drop = workspace && container_is_floating(con);
++	struct sway_workspace *focused = seat_get_focused_workspace(seat);
++	if (!workspace && focused && focused->node.id == seat->workspace_drag_target) {
++		workspace = focused;
++	}
++	struct sway_workspace *previous = con->pending.workspace;
++	if (!workspace || !previous ||
++			(container_is_sticky_or_child(con) && workspace->output == previous->output)) {
++		return false;
++	}
++	if (workspace == previous) {
++		if (center_on_drop) {
++			container_floating_move_to_center(con);
++			transaction_commit_dirty();
++		}
++		return center_on_drop;
++	}
++	struct sway_container *parent = con->pending.parent;
++	struct sway_node *selected = seat_get_focus(seat);
++	bool selected_dragged = selected &&
++		(selected == &con->node || node_has_ancestor(selected, &con->node));
++	bool focus_view = con->view != NULL;
++	container_move_to_workspace(con, workspace);
++	if (center_on_drop) {
++		container_floating_move_to_center(con);
++	}
++	if (focused == workspace) {
++		seat_set_focus(seat, focus_view ? &con->node :
++			seat_get_focus_inactive(seat, &workspace->node));
++	} else if (focused && selected_dragged) {
++		seat_set_focus(seat, seat_get_focus_inactive(seat, &focused->node));
++	}
++	if (parent) {
++		container_reap_empty(parent);
++	}
++	if (!previous->node.destroying) {
++		arrange_workspace(previous);
++		workspace_consider_destroy(previous);
++	}
++	arrange_workspace(workspace);
++	transaction_commit_dirty();
++	return true;
++}
+diff --git a/sway/meson.build b/sway/meson.build
+index 3eeba5c..bff5f98 100644
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -33,6 +33,7 @@ sway_sources = files(
+ 	'input/seatop_default.c',
+ 	'input/seatop_down.c',
+ 	'input/seatop_move_floating.c',
++	'input/workspace_drop.c',
+ 	'input/seatop_move_tiling.c',
+ 	'input/seatop_resize_floating.c',
+ 	'input/seatop_resize_tiling.c',

@@ -8,7 +8,7 @@
 # rebuild and retest whenever either changes (docs/building.md).
 pkgname="swayfx"
 pkgver=0.6.1
-pkgrel=2
+pkgrel=3
 license=("MIT")
 pkgdesc="SwayFX: Sway, but with eye candy!"
 makedepends=(
@@ -60,14 +60,21 @@ arch=("x86_64")
 url="https://github.com/WillPower3309/swayfx"
 source=("swayfx-${pkgver}.tar.gz::${url}/archive/refs/tags/$pkgver.tar.gz"
         50-systemd-user.conf
-        sway-portals.conf)
+        sway-portals.conf
+        dmon-workspace-drop.patch)
 sha512sums=(
         "637f1544b43ce10b8d2e376ecf86871999c387377ac1ef8fc3fdfc15144c9397e59301703282e157f95ed3cd8859682c319fd14630dc41bda2feb02e4b69ce30"
         "d5f9aadbb4bbef067c31d4c8c14dad220eb6f3e559e9157e20e1e3d47faf2f77b9a15e52519c3ffc53dc8a5202cb28757b81a4b3b0cc5dd50a4ddc49e03fe06e"
-        "790741df028822bf4d83170dea57e1c63f7d7938cf31969e4cd347b0fc07330322b603c9ec0091b7a3f425132bed9dee6f261074cc273555120858beaaaf5da1")
+        "790741df028822bf4d83170dea57e1c63f7d7938cf31969e4cd347b0fc07330322b603c9ec0091b7a3f425132bed9dee6f261074cc273555120858beaaaf5da1"
+        "c658ecb825b9022668ce4f64f4ba6fa1a3f5af3d1829da7967c6bd40a1e4fbcf40a93ddc2b452a80e90f8338be63c30a3382449786567ab192768fc7912fc364")
 provides=("sway" "swayfx" "wayland-compositor")
 conflicts=("sway" "swayfx" "swayfx-git")
 install=sway.install
+
+prepare() {
+        cd "swayfx-${pkgver}"
+        git apply --whitespace=error "$srcdir/dmon-workspace-drop.patch"
+}
 
 build() {
         arch-meson \
