@@ -1,5 +1,6 @@
 //! Popup lifecycle: warm FIFO triggers, PID files and "one popup at a time".
 use crate::{aiusage, bluetooth, calendar, clipboard, gpupanel, hotspotpanel, hub, launcher, media, motion, netspeed, notifications, picker, power, profilepanel, util, volume, wifi};
+use gtk::gio;
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -79,8 +80,7 @@ pub fn popup_dir(name: &str) -> PathBuf {
     util::config_home().join("sway/waybar").join(format!("{name}-popup"))
 }
 
-/// Apply a popup's stylesheet for as long as it is open (themes are re-read
-/// on every open, so `dmon theme set` needs no restart).
+/// Apply a popup's stylesheet for as long as it is open.
 pub fn install_css(provider: gtk::CssProvider) {
     let Some(screen) = gtk::gdk::Screen::default() else { return };
     gtk::StyleContext::add_provider_for_screen(&screen, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -94,6 +94,29 @@ pub fn load_stylesheet(name: &str) {
         eprintln!("{} failed to load: {e}", path.display());
     }
     install_css(provider);
+}
+
+fn watch_palette() -> Option<gio::FileMonitor> {
+    let screen = gtk::gdk::Screen::default()?;
+    let path = util::config_home().join("dmon/theme/colors.css");
+    let provider = gtk::CssProvider::new();
+    // GTK keeps the named colors from its user stylesheet for the life of the
+    // process. Give the generated palette priority over those cached colors.
+    gtk::StyleContext::add_provider_for_screen(&screen, &provider, gtk::STYLE_PROVIDER_PRIORITY_USER + 1);
+    let file = gio::File::for_path(&path);
+    let monitor = file.monitor_file(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE);
+    let refresh = move || {
+        if path.is_file() {
+            if let Err(error) = provider.load_from_path(&path.to_string_lossy()) {
+                eprintln!("{} failed to load: {error}", path.display());
+            }
+        }
+    };
+    refresh();
+    let monitor = monitor.ok()?;
+    // The theme renderer replaces colors.css atomically.
+    monitor.connect_changed(move |_, _, _, _| refresh());
+    Some(monitor)
 }
 
 fn pid_path(name: &str) -> PathBuf {
@@ -273,6 +296,7 @@ pub fn serve(args: &[String]) -> i32 {
         });
     }
     motion::watch_session();
+    let _palette = watch_palette();
     gtk::main();
     drop(held);
     0
