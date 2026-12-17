@@ -73,7 +73,7 @@ headerbar.files-titlebar {
 .dmon-files .details { padding: 13px; }
 
 .dmon-files button,
-.files-titlebar button.tool,
+.files-titlebar button.toolbar-icon,
 .files-titlebar button.crumb {
     background: transparent;
     color: @df_fg;
@@ -84,17 +84,23 @@ headerbar.files-titlebar {
     outline: 0;
     padding: 3px 7px;
 }
-.dmon-files button.tool,
-.files-titlebar button.tool { min-width: 16px; min-height: 24px; }
+.dmon-files button.tool { min-width: 16px; min-height: 24px; }
+.files-titlebar button.toolbar-icon {
+    margin: 0;
+    padding: 0;
+    min-width: 30px;
+    min-height: 30px;
+    border-radius: 999px;
+}
 .dmon-files button image,
 .files-titlebar button image { color: @df_fg; }
 .dmon-files button:hover,
-.files-titlebar button.tool:hover,
 .files-titlebar button.crumb:hover {
     background: alpha(@df_fg, 0.08);
 }
+.files-titlebar button.toolbar-icon:hover { background: alpha(@df_fg, 0.13); }
 .dmon-files button:focus,
-.files-titlebar button.tool:focus,
+.files-titlebar button.toolbar-icon:focus,
 .files-titlebar button.crumb:focus {
     outline: 1px solid alpha(@df_accent, 0.8);
     outline-offset: -2px;
@@ -107,9 +113,10 @@ headerbar.files-titlebar {
 }
 .dmon-files button.place.current,
 .dmon-files flowboxchild:selected,
-.files-titlebar button.tool:checked {
+.files-titlebar button.toolbar-icon:checked {
     background: mix(@df_sidebar, @df_accent, 0.11);
 }
+.files-titlebar button.toolbar-icon:checked:hover { background: mix(@df_sidebar, @df_accent, 0.20); }
 
 .files-titlebar .breadcrumbs,
 .files-titlebar entry {
@@ -123,10 +130,7 @@ headerbar.files-titlebar {
 .files-titlebar .breadcrumbs { padding: 0 2px; }
 .files-titlebar .breadcrumbs .current { font-weight: 700; }
 .files-titlebar .view-switcher { padding: 0 2px; }
-.files-titlebar .view-switcher button.crumb {
-    padding: 3px 5px;
-    border-left: 1px solid alpha(@df_border, 0.7);
-}
+.files-titlebar .view-switcher separator { margin: 5px 2px; }
 .files-titlebar entry { padding: 1px 8px; caret-color: @df_fg; }
 .files-titlebar entry:focus { border-color: alpha(@df_accent, 0.6); }
 .files-titlebar entry image,

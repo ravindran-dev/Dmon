@@ -70,6 +70,14 @@ def button(title, symbol, callback=None, text=None, style=None, toggle=False):
     return classes(widget, style or "tool")
 
 
+def toolbar_button(title, symbol, callback=None, *, toggle=False):
+    widget = button(title, symbol, callback, style="toolbar-icon", toggle=toggle)
+    widget.set_valign(CENTER)
+    widget.get_child().set_halign(CENTER)
+    widget.get_child().set_valign(CENTER)
+    return widget
+
+
 def button_state(widget, active):
     with widget.handler_block(widget.action_id):
         widget.set_active(active)
@@ -154,11 +162,11 @@ class FilesWindow(Gtk.ApplicationWindow):
         header.set_custom_title(chrome)
         chrome.set_hexpand(True)
         self.sidebar_header = box(HORIZONTAL, 1, "sidebar-header")
-        self.search_button = button("Search (Ctrl+F)", "system-search-symbolic", self.toggle_search)
+        self.search_button = toolbar_button("Search (Ctrl+F)", "system-search-symbolic", self.toggle_search)
         self.sidebar_header.pack_start(self.search_button, False, False, 0)
         self.brand = label("Files", "brand", center=True)
         self.sidebar_header.pack_start(self.brand, True, True, 0)
-        self.more_button = button("Files menu", "open-menu-symbolic", self.more)
+        self.more_button = toolbar_button("Files menu", "open-menu-symbolic", self.more)
         self.sidebar_header.pack_end(self.more_button, False, False, 0)
         chrome.pack_start(self.sidebar_header, False, False, 0)
         self.build_toolbar(chrome)
@@ -186,8 +194,8 @@ class FilesWindow(Gtk.ApplicationWindow):
     def build_toolbar(self, chrome):
         toolbar = box(HORIZONTAL, 3, "toolbar")
         chrome.pack_start(toolbar, True, True, 0)
-        self.back = button("Back (Alt+Left)", "go-previous-symbolic", lambda: self.step(-1))
-        self.forward = button("Forward (Alt+Right)", "go-next-symbolic", lambda: self.step(1))
+        self.back = toolbar_button("Back (Alt+Left)", "go-previous-symbolic", lambda: self.step(-1))
+        self.forward = toolbar_button("Forward (Alt+Right)", "go-next-symbolic", lambda: self.step(1))
         for control in (self.back, self.forward):
             toolbar.pack_start(control, False, False, 0)
 
@@ -196,7 +204,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         path = box(HORIZONTAL, 2, "breadcrumbs")
         self.breadcrumbs = box(HORIZONTAL, 2)
         path.pack_start(self.breadcrumbs, True, True, 0)
-        self.location_menu = button("Folder actions", "view-more-symbolic", self.folder_menu, style="crumb")
+        self.location_menu = toolbar_button("Folder actions", "view-more-symbolic", self.folder_menu)
         path.pack_end(self.location_menu, False, False, 0)
         self.location_entry = classes(Gtk.Entry(), "location-entry")
         self.location_entry.set_width_chars(9)
@@ -213,13 +221,14 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.search.connect("search-changed", lambda *_: self.render())
         self.location_view.add_named(self.search, "search")
 
-        self.info_button = button("Show or hide details (Ctrl+I)", "dmon-files-info-symbolic",
-                                  self.toggle_details, toggle=True)
+        self.info_button = toolbar_button("Show or hide details (Ctrl+I)", "dmon-files-info-symbolic",
+                                          self.toggle_details, toggle=True)
         toolbar.pack_start(self.info_button, False, False, 0)
         views = box(HORIZONTAL, 0, "view-switcher")
-        self.view_button = button("List view", "view-list-symbolic", self.switch_view)
+        self.view_button = toolbar_button("List view", "view-list-symbolic", self.switch_view)
         views.pack_start(self.view_button, False, False, 0)
-        self.view_menu = button("View options", "go-down-symbolic", self.view_options, style="crumb")
+        views.pack_start(Gtk.Separator(orientation=VERTICAL), False, False, 0)
+        self.view_menu = toolbar_button("View options", "go-down-symbolic", self.view_options)
         views.pack_start(self.view_menu, False, False, 0)
         toolbar.pack_start(views, False, False, 0)
 
@@ -446,7 +455,7 @@ class FilesWindow(Gtk.ApplicationWindow):
             entry = entry.get_parent()
         if len(trail) > 3:
             omitted = trail[:-2]
-            overflow = button("Earlier folders", "view-more-symbolic", style="crumb")
+            overflow = toolbar_button("Earlier folders", "view-more-symbolic")
             overflow.connect("clicked", lambda *_: menu([
                 (model.location_name(f), lambda f=f: self.navigate(f)) for f in omitted
             ], overflow))
