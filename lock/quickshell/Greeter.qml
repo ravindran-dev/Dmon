@@ -32,16 +32,18 @@ Item {
         anchors.fill: parent
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "#8C07060A" }
-            GradientStop { position: 0.45; color: "#1A07060A" }
+            GradientStop { position: 0.0; color: "#CC07060A" }
+            GradientStop { position: 0.34; color: "#B307060A" }
+            GradientStop { position: 0.56; color: "#1A07060A" }
             GradientStop { position: 1.0; color: "#0007060A" }
         }
     }
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.6; color: "#0007060A" }
-            GradientStop { position: 1.0; color: "#8C07060A" }
+            GradientStop { position: 0.63; color: "#0007060A" }
+            GradientStop { position: 0.86; color: "#B307060A" }
+            GradientStop { position: 1.0; color: "#CB07060A" }
         }
     }
 
@@ -69,7 +71,7 @@ Item {
             }
             font.pixelSize: 17 * root.s
             font.letterSpacing: 7 * root.s
-            color: "#C0FFFFFF"
+            color: "#EDFFFFFF"
         }
     }
 
@@ -108,7 +110,7 @@ Item {
             font.pixelSize: 12 * root.s
             font.weight: Font.Bold
             font.letterSpacing: 4 * root.s
-            color: "#80FFFFFF"
+            color: "#D9FFFFFF"
         }
         Label {
             x: 40 * root.s
@@ -134,6 +136,7 @@ Item {
             readOnly: ctl.checking
             color: "white"
             selectionColor: root.accent
+            selectedTextColor: "#200F16"
             font.pixelSize: 18 * root.s
             font.letterSpacing: 4 * root.s
             focus: true
@@ -142,9 +145,9 @@ Item {
                 Rectangle {
                     anchors.bottom: parent.bottom
                     width: parent.width
-                    height: 1
+                    height: 2
                     color: root.accent
-                    opacity: password.activeFocus ? 0.55 : 0
+                    opacity: password.activeFocus ? 1 : 0
                 }
             }
             onAccepted: ctl.submit(text)
@@ -157,7 +160,7 @@ Item {
                 text: ctl.checking ? "VERIFYING" : "PASSCODE"
                 font.pixelSize: 13 * root.s
                 font.letterSpacing: 4 * root.s
-                color: "#55FFFFFF"
+                color: "#D9FFFFFF"
             }
         }
 
@@ -178,7 +181,7 @@ Item {
         font.pixelSize: 14 * root.s
         font.weight: Font.Bold
         font.letterSpacing: 1.5 * root.s
-        color: "#A8FFFFFF"
+        color: "#EDFFFFFF"
     }
 
 

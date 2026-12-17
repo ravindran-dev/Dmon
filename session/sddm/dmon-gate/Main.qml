@@ -15,7 +15,7 @@ Item {
     readonly property bool tall: viewport.height >= 600
     readonly property real cardWidth: Math.min(width - 32, 380)
     readonly property real cardRadius: optionNumber(config.CornerRadius, 16, 12, 26)
-    readonly property real cardOpacity: optionNumber(config.CardOpacity, 0.88, 0.56, 1)
+    readonly property real cardOpacity: optionNumber(config.CardOpacity, 0.90, 0.86, 1)
     readonly property real fontSize: optionNumber(config.FontSize, 15, 12, 21)
     readonly property int motion: reducedMotion ? 0 : optionNumber(config.AnimationDuration, 190, 120, 420)
     property int entrance: 0
@@ -362,7 +362,17 @@ Item {
         }
     }
 
+    Rectangle {
+        anchors.fill: status
+        anchors.margins: -6
+        radius: 12
+        color: gate.popupGlass
+        visible: status.visible && status.width > 0
+        opacity: status.opacity
+    }
+
     RowLayout {
+        id: status
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 18
@@ -418,24 +428,31 @@ Item {
             y: Math.max(8, (viewport.height - implicitHeight) / 2)
             spacing: gate.tall ? 16 : 10
 
-            ColumnLayout {
-                Layout.fillWidth: true
+            GlassPanel {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: clockText.implicitWidth + 28
+                Layout.preferredHeight: clockText.implicitHeight + 12
                 visible: gate.enabledOption(config.ShowStatus)
                 opacity: gate.entrance >= 2 ? 1 : 0
-                spacing: 2
+                color: gate.popupGlass
                 Behavior on opacity { NumberAnimation { duration: gate.motion } }
-                Caption {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: Qt.formatTime(gate.now, config.ClockFormat || "HH:mm")
-                    font.pixelSize: gate.tall ? 54 : 37
-                    font.weight: Font.Medium
-                    font.letterSpacing: -2
-                    color: gate.colors.fg
-                }
-                Caption {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: Qt.formatDate(gate.now, config.DateFormat || "dddd · d MMMM")
-                    font.pixelSize: gate.fontSize - 1
+                ColumnLayout {
+                    id: clockText
+                    anchors.centerIn: parent
+                    spacing: 2
+                    Caption {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: Qt.formatTime(gate.now, config.ClockFormat || "HH:mm")
+                        font.pixelSize: gate.tall ? 54 : 37
+                        font.weight: Font.Medium
+                        font.letterSpacing: -2
+                        color: gate.colors.fg
+                    }
+                    Caption {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: Qt.formatDate(gate.now, config.DateFormat || "dddd · d MMMM")
+                        font.pixelSize: gate.fontSize - 1
+                    }
                 }
             }
 
