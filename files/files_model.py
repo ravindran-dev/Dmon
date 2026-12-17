@@ -238,6 +238,32 @@ def transfer(files, destination, move, on_error):
     thunar(method, "(sassss)", ("", files, destination.get_uri(), "", ""), on_error)
 
 
+def clipboard_files(data, gnome):
+    if not data:
+        return None
+    lines = data.decode("utf-8", errors="replace").strip("\0\r\n").splitlines()
+    move = False
+    if gnome:
+        if not lines or lines[0] not in ("copy", "cut"):
+            return None
+        move = lines.pop(0) == "cut"
+    uris = [line for line in lines if GLib.uri_parse_scheme(line)]
+    return (uris, move) if uris else None
+
+
+def wayland_clipboard():
+    # A failed GTK SelectionData read can expose a negative length to GI.
+    # Read Wayland's native file clipboard types directly on the worker instead.
+    for mime in ("x-special/gnome-copied-files", "text/uri-list"):
+        result = subprocess.run(["wl-paste", "--no-newline", "--type", mime],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3)
+        if result.returncode == 0:
+            payload = clipboard_files(result.stdout, gnome=mime != "text/uri-list")
+            if payload:
+                return payload
+    return None
+
+
 def remember(entry):
     Gtk.RecentManager.get_default().add_item(entry.uri)
 

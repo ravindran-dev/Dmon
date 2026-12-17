@@ -968,6 +968,13 @@ class FilesWindow(Gtk.ApplicationWindow):
         if not self.is_writable_location():
             return
         destination = self.location
+        if self.get_display().get_name().startswith("wayland") and shutil.which("wl-paste"):
+            def received(payload, error):
+                if not error and payload and not self.closed:
+                    uris, move = payload
+                    model.transfer(uris, destination, move, self.alert)
+            model.work(model.wayland_clipboard, received)
+            return
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
 
         def read_uris(board, uris):
@@ -981,11 +988,11 @@ class FilesWindow(Gtk.ApplicationWindow):
                         self.get_application().clipboard = None
 
         def read_files(board, data):
-            raw = data.get_data()
-            if raw:
-                kind, *uris = raw.decode("utf-8", errors="replace").strip().splitlines()
-                if kind in ("copy", "cut") and uris:
-                    model.transfer(uris, destination, kind == "cut", self.alert)
+            if data.get_length() > 0:
+                payload = model.clipboard_files(data.get_data(), gnome=True)
+                if payload:
+                    uris, move = payload
+                    model.transfer(uris, destination, move, self.alert)
                     return
             board.request_uris(read_uris)
 
