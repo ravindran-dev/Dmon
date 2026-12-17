@@ -246,7 +246,6 @@ put "$BUILD/libdmon-files.so" "$HOME/.local/lib/dmon/libdmon-files.so"
 for file in main.py files_model.py style.css; do
   put "$REPO/files/$file" "$DATA/files/$file"
 done
-put "$REPO/assets/brand/svg/dmon-app-icon.svg" "$DATA/files/brand.svg"
 mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles"
 cp -r "$REPO/files/icons/." "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles/"
 put "$REPO/files/icons/scalable/apps/dmon-files.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/dmon-files.svg"

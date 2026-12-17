@@ -98,7 +98,7 @@ dmon fetch                    # fastfetch with the Dmon logo
 | `Super + Return` | Kitty |
 | Tap left `Super` / `Super + Space` | Dmon Command Hub · also opens from the panel monogram |
 | `Super + d` | Application launcher (Wofi) |
-| `Super + e` | Dmon Files with card and list views, folder search, and a details pane |
+| `Super + e` | Dmon Files with a places sidebar, grid and list views, and folder search |
 | `Super + b` | Firefox |
 | `Super + w` | Wallpaper picker · `Ctrl + Alt + w` random wallpaper |
 | `Super + v` | Clipboard history |

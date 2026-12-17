@@ -1,9 +1,9 @@
 """File metadata and asynchronous desktop operations for Dmon Files."""
 import json
-import os
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
@@ -29,19 +29,70 @@ MIME_ICONS = {
 PLACES = (
     ("Desktop", "user-desktop-symbolic", GLib.UserDirectory.DIRECTORY_DESKTOP),
     ("Documents", "folder-documents-symbolic", GLib.UserDirectory.DIRECTORY_DOCUMENTS),
-    ("Downloads", "folder-download-symbolic", GLib.UserDirectory.DIRECTORY_DOWNLOAD),
     ("Music", "folder-music-symbolic", GLib.UserDirectory.DIRECTORY_MUSIC),
     ("Pictures", "folder-pictures-symbolic", GLib.UserDirectory.DIRECTORY_PICTURES),
     ("Videos", "folder-videos-symbolic", GLib.UserDirectory.DIRECTORY_VIDEOS),
+    ("Downloads", "folder-download-symbolic", GLib.UserDirectory.DIRECTORY_DOWNLOAD),
 )
 FOLDER_ICONS = {
-    "Desktop": "user-desktop", "Downloads": "folder-download", "Documents": "folder-documents",
+    "Home": "user-home", "Desktop": "user-desktop", "Downloads": "folder-download", "Documents": "folder-documents",
     "Music": "folder-music", "Pictures": "folder-pictures", "Videos": "folder-videos",
     "Public": "folder-publicshare", "Templates": "folder-templates",
     "Projects": "folder-projects", "Work": "folder-work", "Study": "folder-study",
     "Personal": "folder-personal", "Archive": "folder-archive", "Archives": "folder-archive",
 }
-LOCATIONS = {"recent:///": "Recent", "starred:///": "Starred", "trash:///": "Trash", "computer:///": "Computer"}
+LOCATIONS = {"recent:///": "Recent", "starred:///": "Starred", "trash:///": "Trash",
+             "computer:///": "Computer", "network:///": "Network"}
+FOLDER_ACCENT = ("#B8F53D", "#0B1003")
+
+
+def mix_color(first, second, weight):
+    channels = []
+    for index in (1, 3, 5):
+        start = int(first[index:index + 2], 16)
+        end = int(second[index:index + 2], 16)
+        channels.append(f"{round(start + (end - start) * weight):02x}")
+    return "#" + "".join(channels)
+
+
+def set_folder_accent(accent, glyph):
+    global FOLDER_ACCENT
+    if (accent, glyph) != FOLDER_ACCENT:
+        FOLDER_ACCENT = accent, glyph
+        folder_pixbuf.cache_clear()
+
+
+@lru_cache(maxsize=64)
+def folder_pixbuf(name, pixels):
+    match = ICONS.lookup_icon(name, pixels, Gtk.IconLookupFlags.FORCE_SVG)
+    filename = match.get_filename() if match else None
+    if filename and filename.endswith(".svg"):
+        source = Path(filename).read_text()
+        accent, glyph = FOLDER_ACCENT
+        for previous, color in (
+            ("#8fba43", mix_color(accent, "#000000", 0.20)),
+            ("#c9f36d", mix_color(accent, "#ffffff", 0.18)),
+            ("#518722", accent),
+            ("#c6f173", mix_color(accent, "#ffffff", 0.12)),
+            ("#e4ffad", mix_color(accent, "#ffffff", 0.49)),
+            ("#366719", mix_color(accent, "#000000", 0.36)),
+            ("#f2ffe3", glyph),
+        ):
+            source = source.replace(previous, color)
+        loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+        loader.set_size(pixels, pixels)
+        loader.write(source.encode("utf-8"))
+        loader.close()
+        return loader.get_pixbuf()
+    return ICONS.load_icon(name, pixels, Gtk.IconLookupFlags.FORCE_SIZE)
+
+
+def folder_image(title, pixels):
+    name = FOLDER_ICONS.get(title, "folder")
+    try:
+        return Gtk.Image.new_from_pixbuf(folder_pixbuf(name, pixels))
+    except (GLib.Error, OSError):
+        return Gtk.Image.new_from_icon_name(name, Gtk.IconSize.DIALOG)
 
 
 def size(amount):
@@ -90,16 +141,14 @@ class State:
         self.tags = data.get("tags", {})
         self.bookmarks = data.get("bookmarks", {})
         self.mode = data.get("mode", "grid")
-        self.details = data.get("details", True)
+        self.details = data.get("show_details", False)
         self.hidden = data.get("hidden", False)
         self.sort = data.get("sort", "name")
-        self.follow_theme = data.get("follow_theme", False)
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = {"stars": sorted(self.stars), "tags": self.tags, "bookmarks": self.bookmarks,
-                "mode": self.mode, "details": self.details, "hidden": self.hidden,
-                "sort": self.sort, "follow_theme": self.follow_theme}
+                "mode": self.mode, "show_details": self.details, "hidden": self.hidden, "sort": self.sort}
         GLib.file_set_contents(str(self.path), (json.dumps(data, indent=2) + "\n").encode())
 
     def relabel(self, old, new):
@@ -120,18 +169,17 @@ class Entry:
         self.content = info.get_content_type() or "application/octet-stream"
         self.hidden = info.get_is_hidden()
         self.bytes = 0 if self.folder else info.get_size()
-        self.amount = None
 
     @property
     def caption(self):
         if self.folder:
-            return "Folder" if self.amount is None else count(self.amount)
+            return "Folder"
         return size(self.bytes)
 
     def picture(self, pixels):
-        name = MIME_ICONS.get(Path(self.name).suffix.lower())
         if self.folder:
-            name = FOLDER_ICONS.get(location_name(self.file), "folder")
+            return folder_image(location_name(self.file), pixels)
+        name = MIME_ICONS.get(Path(self.name).suffix.lower())
         if name:
             try:
                 return Gtk.Image.new_from_pixbuf(ICONS.load_icon(name, pixels, Gtk.IconLookupFlags.FORCE_SIZE))
@@ -270,14 +318,6 @@ def remember(entry):
 
 def display_date(value):
     return value.to_local().format("%b %d, %Y, %I:%M %p") if value else "—"
-
-
-def local_usage(root):
-    path = root.get_path()
-    if not path:
-        return None
-    stats = os.statvfs(path)
-    return stats.f_bavail * stats.f_frsize, stats.f_blocks * stats.f_frsize
 
 
 def drag_source(widget, files):

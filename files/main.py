@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Gdk, GdkPixbuf, Gio, Gtk, Pango
+from gi.repository import Gdk, Gio, Gtk, Pango
 
 import files_model as model
 
@@ -22,9 +22,12 @@ CONFIG, HERE, HOME = model.CONFIG, model.HERE, model.HOME
 STARRED = Gio.File.new_for_uri("starred:///")
 TRASH = Gio.File.new_for_uri("trash:///")
 RECENT = Gio.File.new_for_uri("recent:///")
+NETWORK = Gio.File.new_for_uri("network:///")
 HORIZONTAL, VERTICAL = Gtk.Orientation.HORIZONTAL, Gtk.Orientation.VERTICAL
-FILL, CENTER = Gtk.Align.FILL, Gtk.Align.CENTER
+CENTER = Gtk.Align.CENTER
 PAGE_SIZE = 180
+SIDEBAR_WIDTH = 180
+SIDEBAR_BREAKPOINT = 620
 
 
 def classes(widget, *names):
@@ -44,7 +47,7 @@ def label(text, style=None, center=False):
     return classes(widget, style) if style else widget
 
 
-def icon(name, pixels=19):
+def icon(name, pixels=16):
     widget = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.BUTTON)
     widget.set_pixel_size(pixels)
     return widget
@@ -56,7 +59,8 @@ def button(title, symbol, callback=None, text=None, style=None, toggle=False):
     widget.get_accessible().set_name(title)
     content = box(HORIZONTAL, 9)
     if symbol:
-        content.pack_start(icon(symbol), False, False, 0)
+        widget.glyph = icon(symbol)
+        content.pack_start(widget.glyph, False, False, 0)
     if text is not None:
         content.pack_start(label(text), True, True, 0)
     widget.add(content)
@@ -101,8 +105,8 @@ class FilesWindow(Gtk.ApplicationWindow):
     def __init__(self, app, start):
         super().__init__(application=app, title="Dmon Files", icon_name="dmon-files")
         classes(self, "dmon-files")
-        self.set_default_size(1460, 900)
-        self.set_size_request(690, 480)
+        self.set_default_size(900, 640)
+        self.set_size_request(480, 350)
         self.state = app.state
         self.location = None
         self.history = []
@@ -137,105 +141,85 @@ class FilesWindow(Gtk.ApplicationWindow):
     def build(self):
         header = classes(Gtk.HeaderBar(show_close_button=True), "files-titlebar")
         header.set_decoration_layout(":minimize,maximize,close")
-        brand = box(HORIZONTAL, 10)
-        logo = HERE / "brand.svg"
-        if not logo.is_file():
-            logo = HERE.parent / "assets/brand/svg/dmon-app-icon.svg"
-        brand.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(logo), 30, 30, True)),
-                         False, False, 0)
-        brand.pack_start(label("Dmon Files", "brand"), False, False, 0)
-        header.pack_start(brand)
+        chrome = box(HORIZONTAL)
+        header.set_custom_title(chrome)
+        chrome.set_hexpand(True)
+        self.sidebar_header = box(HORIZONTAL, 1, "sidebar-header")
+        self.search_button = button("Search (Ctrl+F)", "system-search-symbolic", self.toggle_search)
+        self.sidebar_header.pack_start(self.search_button, False, False, 0)
+        self.brand = label("Files", "brand", center=True)
+        self.sidebar_header.pack_start(self.brand, True, True, 0)
+        self.more_button = button("Files menu", "open-menu-symbolic", self.more)
+        self.sidebar_header.pack_end(self.more_button, False, False, 0)
+        chrome.pack_start(self.sidebar_header, False, False, 0)
+        self.build_toolbar(chrome)
         self.set_titlebar(header)
 
-        body = box(HORIZONTAL, 10, "files-body")
+        body = box(HORIZONTAL)
         self.add(body)
-        self.sidebar = box(VERTICAL, 6, "files-sidebar")
-        self.sidebar.set_size_request(220, -1)
+        self.sidebar = box(VERTICAL, 2, "files-sidebar")
         sidebar_scroll = scroll(self.sidebar)
+        sidebar_scroll.set_size_request(SIDEBAR_WIDTH, -1)
         classes(sidebar_scroll, "sidebar-scroll")
         self.sidebar_view = sidebar_scroll
         body.pack_start(sidebar_scroll, False, False, 0)
 
-        workspace = box(VERTICAL, 10)
-        body.pack_start(workspace, True, True, 0)
-        self.build_toolbar(workspace)
-
-        panes = box(HORIZONTAL, 10)
-        workspace.pack_start(panes, True, True, 0)
-        content = box(VERTICAL, 12, "browser")
-        panes.pack_start(content, True, True, 0)
+        content = box(VERTICAL, 3, "browser")
+        body.pack_start(content, True, True, 0)
         self.build_browser(content)
 
-        self.details = box(VERTICAL, 13, "details")
+        self.details = box(VERTICAL, 10, "details")
         self.details_view = scroll(self.details)
-        self.details_view.set_size_request(306, -1)
+        self.details_view.set_size_request(236, -1)
         classes(self.details_view, "details-scroll")
-        panes.pack_start(self.details_view, False, False, 0)
+        body.pack_start(self.details_view, False, False, 0)
 
-    def build_toolbar(self, workspace):
-        toolbar = box(HORIZONTAL, 7, "toolbar")
-        workspace.pack_start(toolbar, False, False, 0)
+    def build_toolbar(self, chrome):
+        toolbar = box(HORIZONTAL, 3, "toolbar")
+        chrome.pack_start(toolbar, True, True, 0)
         self.back = button("Back (Alt+Left)", "go-previous-symbolic", lambda: self.step(-1))
         self.forward = button("Forward (Alt+Right)", "go-next-symbolic", lambda: self.step(1))
-        self.up = button("Parent folder (Alt+Up)", "go-up-symbolic", self.up_folder)
-        for control in (self.back, self.forward, self.up):
+        for control in (self.back, self.forward):
             toolbar.pack_start(control, False, False, 0)
 
         self.location_view = Gtk.Stack()
         self.location_view.set_hhomogeneous(False)
-        self.breadcrumbs = box(HORIZONTAL, 2, "breadcrumbs")
+        path = box(HORIZONTAL, 2, "breadcrumbs")
+        self.breadcrumbs = box(HORIZONTAL, 2)
+        path.pack_start(self.breadcrumbs, True, True, 0)
+        self.location_menu = button("Folder actions", "view-more-symbolic", self.folder_menu, style="crumb")
+        path.pack_end(self.location_menu, False, False, 0)
         self.location_entry = classes(Gtk.Entry(), "location-entry")
         self.location_entry.set_width_chars(9)
         self.location_entry.connect("activate", self.enter_location)
-        self.location_view.add_named(self.breadcrumbs, "crumbs")
+        self.location_view.add_named(path, "crumbs")
         self.location_view.add_named(self.location_entry, "entry")
         toolbar.pack_start(self.location_view, True, True, 0)
 
-        search_box = box(HORIZONTAL, 4, "search-field")
         self.search = classes(Gtk.SearchEntry(), "search")
-        self.search.set_placeholder_text("Search files and folders…")
+        self.search.set_placeholder_text("Search this folder…")
         self.search.set_tooltip_text("Filter the current location (Ctrl+F)")
-        self.search.set_width_chars(19)
-        self.search.connect("stop-search", lambda entry: entry.set_text(""))
+        self.search.set_width_chars(10)
+        self.search.connect("stop-search", lambda *_: self.close_search())
         self.search.connect("search-changed", lambda *_: self.render())
-        search_box.pack_start(self.search, True, True, 0)
-        hint = label("Ctrl+F", "shortcut")
-        hint.set_valign(CENTER)
-        search_box.pack_end(hint, False, False, 4)
-        toolbar.pack_start(search_box, True, True, 0)
+        self.location_view.add_named(self.search, "search")
 
-        views = box(HORIZONTAL, 2, "view-switcher")
-        self.grid_button = button("Grid view", "dmon-files-grid-symbolic", lambda: self.view("grid"), toggle=True)
-        self.list_button = button("List view", "view-list-symbolic", lambda: self.view("list"), toggle=True)
-        views.pack_start(self.grid_button, False, False, 0)
-        views.pack_start(self.list_button, False, False, 0)
-        toolbar.pack_start(views, False, False, 0)
-        self.more_button = button("More options", "view-more-symbolic", self.more)
-        toolbar.pack_start(self.more_button, False, False, 0)
-
-    def build_browser(self, content):
-        heading = box(HORIZONTAL, 9, "directory-header")
-        content.pack_start(heading, False, False, 0)
-        title = box(VERTICAL, 4)
-        self.folder_title = label("", "folder-title")
-        self.folder_summary = label("", "muted")
-        title.pack_start(self.folder_title, False, False, 0)
-        title.pack_start(self.folder_summary, False, False, 0)
-        heading.pack_start(title, True, True, 0)
-        self.new_button = button("New", "list-add-symbolic", self.new_menu, "New", "primary")
-        self.cut_button = button("Cut (Ctrl+X)", "edit-cut-symbolic", lambda: self.copy(True))
-        self.copy_button = button("Copy (Ctrl+C)", "edit-copy-symbolic", self.copy)
-        self.trash_button = button("Move to Trash (Delete)", "user-trash-symbolic", self.trash_selection)
         self.info_button = button("Show or hide details (Ctrl+I)", "dmon-files-info-symbolic",
                                   self.toggle_details, toggle=True)
-        for control in (self.new_button, self.cut_button, self.copy_button, self.trash_button, self.info_button):
-            control.set_valign(CENTER)
-            heading.pack_start(control, False, False, 0)
+        toolbar.pack_start(self.info_button, False, False, 0)
+        views = box(HORIZONTAL, 0, "view-switcher")
+        self.view_button = button("List view", "view-list-symbolic", self.switch_view)
+        views.pack_start(self.view_button, False, False, 0)
+        self.view_menu = button("View options", "go-down-symbolic", self.view_options, style="crumb")
+        views.pack_start(self.view_menu, False, False, 0)
+        toolbar.pack_start(views, False, False, 0)
 
-        listing = box(VERTICAL, 10)
+    def build_browser(self, content):
+        self.folder_summary = ""
+        listing = box(VERTICAL, 6)
         self.flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.MULTIPLE,
-                                activate_on_single_click=False, column_spacing=12, row_spacing=12,
-                                homogeneous=True, min_children_per_line=1, max_children_per_line=5)
+                                activate_on_single_click=False, column_spacing=7, row_spacing=5,
+                                homogeneous=True, min_children_per_line=1)
         self.flow.set_valign(Gtk.Align.START)
         self.flow.connect("child-activated", lambda _flow, child: self.open_entry(child.entry))
         self.flow.connect("selected-children-changed", lambda *_: self.update_selection())
@@ -251,8 +235,11 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.drop_target(self.file_scroll, lambda: self.location)
 
     def resize_panels(self, _window, allocation):
-        self.sidebar_view.set_visible(self.sidebar_open and allocation.width >= 920)
-        self.details_view.set_visible(self.details_open and allocation.width >= 1120)
+        sidebar_visible = self.sidebar_open and (allocation.width >= SIDEBAR_BREAKPOINT or not self.details_open)
+        self.sidebar_view.set_visible(sidebar_visible)
+        self.sidebar_header.set_size_request(SIDEBAR_WIDTH if sidebar_visible else -1, -1)
+        self.brand.set_visible(sidebar_visible)
+        self.details_view.set_visible(self.details_open)
 
     def keypress(self, _window, event):
         key, modifiers = event.keyval, event.state
@@ -265,14 +252,13 @@ class FilesWindow(Gtk.ApplicationWindow):
         if key == Gdk.KEY_Escape:
             if self.location_view.get_visible_child_name() == "entry":
                 self.location_view.set_visible_child_name("crumbs")
-            elif self.search.get_text():
-                self.search.set_text("")
-                self.flow.grab_focus()
+            elif self.location_view.get_visible_child_name() == "search":
+                self.close_search()
             else:
                 return False
             return True
         if control:
-            shortcuts = {Gdk.KEY_f: self.search.grab_focus, Gdk.KEY_l: self.edit_location,
+            shortcuts = {Gdk.KEY_f: self.open_search, Gdk.KEY_l: self.edit_location,
                          Gdk.KEY_i: self.toggle_details, Gdk.KEY_h: self.toggle_hidden,
                          Gdk.KEY_n: lambda: self.get_application().show_location(self.location)}
             if not isinstance(self.get_focus(), Gtk.Entry):
@@ -330,8 +316,6 @@ class FilesWindow(Gtk.ApplicationWindow):
         generation = self.generation
         location = self.location
         if not quiet:
-            self.folder_title.set_text(model.location_name(location))
-            self.folder_summary.set_text("Loading…")
             self.render(message="Loading…")
 
         def loaded(entries, error):
@@ -358,10 +342,26 @@ class FilesWindow(Gtk.ApplicationWindow):
             self.navigate(parent)
 
     def edit_location(self):
+        self.search.set_text("")
         self.location_entry.set_text(self.location.get_parse_name())
         self.location_view.set_visible_child_name("entry")
         self.location_entry.grab_focus()
         self.location_entry.select_region(0, -1)
+
+    def open_search(self):
+        self.location_view.set_visible_child_name("search")
+        self.search.grab_focus()
+
+    def close_search(self):
+        self.search.set_text("")
+        self.location_view.set_visible_child_name("crumbs")
+        self.flow.grab_focus()
+
+    def toggle_search(self):
+        if self.location_view.get_visible_child_name() == "search":
+            self.close_search()
+        else:
+            self.open_search()
 
     def enter_location(self, entry):
         value = entry.get_text().strip()
@@ -377,7 +377,6 @@ class FilesWindow(Gtk.ApplicationWindow):
         clear(self.breadcrumbs)
         self.back.set_sensitive(self.history_index > 0)
         self.forward.set_sensitive(self.history_index + 1 < len(self.history))
-        self.up.set_sensitive(self.location.get_parent() is not None)
         trail, entry = [], self.location
         while entry:
             trail.insert(0, entry)
@@ -395,12 +394,13 @@ class FilesWindow(Gtk.ApplicationWindow):
         for index, entry in enumerate(trail):
             if index:
                 self.breadcrumbs.pack_start(icon("go-next-symbolic", 12), False, False, 0)
-            home = "user-home-symbolic" if entry.equal(HOME) else None
-            crumb = button(entry.get_parse_name(), home, lambda entry=entry: self.navigate(entry),
-                           model.location_name(entry), "crumb")
-            self.breadcrumbs.pack_start(crumb, index == len(trail) - 1, index == len(trail) - 1, 0)
-        self.breadcrumbs.pack_end(button("Edit location (Ctrl+L)", "document-edit-symbolic",
-                                       self.edit_location, style="crumb"), False, False, 0)
+            glyph = "user-home-symbolic" if entry.equal(HOME) else None
+            current = index == len(trail) - 1
+            crumb = button(entry.get_parse_name(), glyph, self.edit_location if current else
+                           lambda entry=entry: self.navigate(entry), model.location_name(entry), "crumb")
+            if current:
+                classes(crumb, "current")
+            self.breadcrumbs.pack_start(crumb, current, current, 0)
         self.breadcrumbs.show_all()
 
     def update_sidebar(self):
@@ -415,14 +415,21 @@ class FilesWindow(Gtk.ApplicationWindow):
                 self.drop_target(row, lambda: destination)
             return row
 
-        place("Recent", "document-open-recent-symbolic", RECENT)
-        place("Starred", "non-starred-symbolic", STARRED)
         place("Home", "user-home-symbolic", HOME)
-        for title, glyph, directory in model.PLACES:
-            path = GLib.get_user_special_dir(directory) or HOME.get_child(title).get_path()
-            if path and path != HOME.get_path():
-                place(title, glyph, Gio.File.new_for_path(path))
+        place("Recent", "document-open-recent-symbolic", RECENT)
+        place("Starred", "starred-symbolic", STARRED)
+        place("Network", "network-workgroup-symbolic", NETWORK)
         place("Trash", "user-trash-symbolic", TRASH)
+        self.sidebar.pack_start(Gtk.Separator(), False, False, 5)
+        destinations = {HOME.get_uri()}
+        for title, glyph, directory in model.PLACES:
+            if directory == GLib.UserDirectory.DIRECTORY_DESKTOP:
+                continue
+            path = GLib.get_user_special_dir(directory) or HOME.get_child(title).get_path()
+            destination = Gio.File.new_for_path(path)
+            if destination.get_uri() not in destinations:
+                destinations.add(destination.get_uri())
+                place(title, glyph, destination)
 
         saved = dict(self.state.bookmarks)
         try:
@@ -432,15 +439,12 @@ class FilesWindow(Gtk.ApplicationWindow):
                     saved.setdefault(uri, title)
         except OSError:
             pass
-        if saved:
-            self.sidebar.pack_start(Gtk.Separator(), False, False, 4)
-            self.sidebar.pack_start(label("Locations", "section-label"), False, False, 0)
-            for uri, title in saved.items():
+        for uri, title in saved.items():
+            if uri not in destinations:
                 destination = Gio.File.new_for_uri(uri)
                 place(title or model.location_name(destination), "folder-symbolic", destination)
 
-        self.sidebar.pack_start(Gtk.Separator(), False, False, 4)
-        self.sidebar.pack_start(label("Devices", "section-label"), False, False, 0)
+        self.sidebar.pack_start(Gtk.Separator(), False, False, 5)
         device = Gio.File.new_for_path("/")
         self.device_row("File System", device)
         for mount in self.volume_monitor.get_mounts():
@@ -453,9 +457,6 @@ class FilesWindow(Gtk.ApplicationWindow):
                 control = button(name, "drive-removable-media-symbolic",
                                  lambda volume=volume: self.mount(volume), name, "place")
                 self.sidebar.pack_start(control, False, False, 0)
-        self.sidebar.pack_start(Gtk.Box(vexpand=True), True, True, 0)
-        self.sidebar.pack_start(button("Add a location", "list-add-symbolic", self.add_location,
-                                       "Add location", "add-location"), False, False, 0)
         self.sidebar.show_all()
 
     def device_row(self, title, destination, mount=None):
@@ -469,26 +470,6 @@ class FilesWindow(Gtk.ApplicationWindow):
             eject = button("Unmount " + title, "media-eject-symbolic", lambda: self.unmount(mount), style="crumb")
             row.pack_end(eject, False, False, 0)
         self.sidebar.pack_start(row, False, False, 0)
-        if not destination.is_native():
-            return
-        capacity = box(VERTICAL, 4, "capacity")
-        used = Gtk.ProgressBar()
-        free = label("", "small")
-        capacity.pack_start(used, False, False, 0)
-        capacity.pack_start(free, False, False, 0)
-        self.sidebar.pack_start(capacity, False, False, 0)
-        capacity.set_no_show_all(True)
-
-        def received(usage, error):
-            if usage and not error and capacity.get_parent():
-                unused, total = usage
-                if total:
-                    used.set_fraction(max(0, 1 - unused / total))
-                    free.set_text(f"{model.size(unused)} free of {model.size(total)}")
-                    capacity.set_no_show_all(False)
-                    capacity.show_all()
-
-        model.work(lambda: model.local_usage(destination), received)
 
     def mount(self, volume):
         def ready(source, result):
@@ -522,24 +503,25 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.update_sidebar()
 
     def view(self, mode):
-        if mode != self.state.mode:
-            self.state.mode = mode
-            self.save()
-            self.render()
-        button_state(self.grid_button, mode == "grid")
-        button_state(self.list_button, mode == "list")
+        self.state.mode = mode
+        self.save()
+        self.render()
+
+    def switch_view(self):
+        self.view("list" if self.state.mode == "grid" else "grid")
+
+    def view_options(self):
+        menu([("Grid view", lambda: self.view("grid")), ("List view", lambda: self.view("list")),
+              (None, None), ("Sort by name", lambda: self.sorting("name")),
+              ("Sort by modified date", lambda: self.sorting("date")), ("Sort by size", lambda: self.sorting("size")),
+              ("Hide hidden files" if self.state.hidden else "Show hidden files", self.toggle_hidden)], self.view_menu)
 
     def toggle_details(self):
-        if self.get_allocated_width() < 1120:
-            selected = self.selected()
-            if len(selected) == 1:
-                self.properties(selected[0])
-            button_state(self.info_button, self.details_open)
-            return
         self.details_open = not self.details_open
         self.state.details = self.details_open
         button_state(self.info_button, self.details_open)
         self.resize_panels(self, self.get_allocation())
+        self.update_selection()
         self.save()
 
     def toggle_hidden(self):
@@ -553,24 +535,23 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.render()
 
     def more(self):
-        menu([
-            ("Paste · Ctrl+V", self.paste), ("Show hidden files · Ctrl+H", self.toggle_hidden),
-            ("Sort by name", lambda: self.sorting("name")), ("Sort by modified date", lambda: self.sorting("date")),
-            ("Sort by size", lambda: self.sorting("size")), (None, None),
-            ("New window", lambda: self.get_application().show_location(self.location)),
-            ("Show sidebar" if not self.sidebar_open else "Hide sidebar", self.toggle_sidebar),
-            ("Use lime dark appearance" if self.state.follow_theme else "Follow Dmon appearance", self.toggle_appearance),
-            ("Connect to server…", self.connect_server), ("Open in Thunar", self.classic),
-        ], self.more_button)
+        menu([("New window", lambda: self.get_application().show_location(self.location)),
+              ("Show sidebar" if not self.sidebar_open else "Hide sidebar", self.toggle_sidebar),
+              ("Add location…", self.add_location), ("Connect to server…", self.connect_server),
+              (None, None), ("Open in Thunar", self.classic)], self.more_button)
 
-    def toggle_appearance(self):
-        self.state.follow_theme = not self.state.follow_theme
-        self.save()
-        self.get_application().load_style()
+    def folder_menu(self):
+        actions = [("Edit location · Ctrl+L", self.edit_location)]
+        if self.location.get_parent():
+            actions.append(("Parent folder · Alt+Up", self.up_folder))
+        if self.is_writable_location():
+            actions.extend([(None, None), ("New folder…", lambda: self.create(True)),
+                            ("New text file…", lambda: self.create(False)), ("Paste · Ctrl+V", self.paste)])
+        menu(actions, self.location_menu)
 
     def toggle_sidebar(self):
         self.sidebar_open = not self.sidebar_open
-        self.sidebar_view.set_visible(self.sidebar_open)
+        self.resize_panels(self, self.get_allocation())
 
     def render(self, message=None, reset=True):
         if self.location is None or self.rendering:
@@ -587,11 +568,16 @@ class FilesWindow(Gtk.ApplicationWindow):
                  "date": lambda e: -e.info.get_attribute_uint64("time::modified")}[self.state.sort]
         visible.sort(key=lambda e: (not e.folder, order(e), GLib.utf8_collate_key_for_filename(e.name, -1)))
         grid = self.state.mode == "grid"
-        self.flow.set_max_children_per_line(5 if grid else 1)
+        self.flow.set_max_children_per_line(20 if grid else 1)
         self.flow.get_style_context().remove_class("tiles" if not grid else "rows")
         classes(self.flow, "tiles" if grid else "rows")
-        button_state(self.grid_button, grid)
-        button_state(self.list_button, not grid)
+        self.flow.set_column_spacing(7 if grid else 0)
+        self.flow.set_row_spacing(5 if grid else 1)
+        view_name = "List view" if grid else "Grid view"
+        self.view_button.glyph.set_from_icon_name("view-list-symbolic" if grid else "dmon-files-grid-symbolic",
+                                                Gtk.IconSize.BUTTON)
+        self.view_button.set_tooltip_text(view_name)
+        self.view_button.get_accessible().set_name(view_name)
         button_state(self.info_button, self.details_open)
         clear(self.flow)
         for index, entry in enumerate(visible[:self.limit]):
@@ -609,7 +595,9 @@ class FilesWindow(Gtk.ApplicationWindow):
             if entry.uri in selected:
                 self.flow.select_child(item)
         total = sum(entry.bytes for entry in visible)
-        self.folder_summary.set_text(f"{model.count(len(visible))}  •  {model.size(total)}" if total else model.count(len(visible)))
+        self.folder_summary = model.count(len(visible))
+        if total:
+            self.folder_summary += f"  •  {model.size(total)}"
         self.empty.set_text(message or ("No matches" if terms else "This folder is empty"))
         self.empty.set_visible(not visible)
         self.more_items.set_visible(len(visible) > self.limit)
@@ -622,10 +610,9 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.render(reset=False)
 
     def file_card(self, entry, grid, index):
-        pixels = 78 if grid else 34
-        content = box(VERTICAL if grid else HORIZONTAL, 8 if grid else 12, "card")
-        content.set_size_request(126 if grid else -1, 164 if grid else 49)
-        content.set_valign(CENTER if grid else FILL)
+        pixels = 56 if grid else 26
+        content = box(VERTICAL if grid else HORIZONTAL, 2 if grid else 12, "file-item")
+        content.set_size_request(94 if grid else -1, 83 if grid else 36)
         picture = entry.picture(pixels)
         picture.set_size_request(pixels, pixels)
         name = label(entry.name, "file-name", center=grid)
@@ -633,23 +620,19 @@ class FilesWindow(Gtk.ApplicationWindow):
             name.set_line_wrap(True)
             name.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
             name.set_lines(2)
-        caption = label(entry.caption, "muted", center=grid)
         content.pack_start(picture, False, False, 0)
         content.pack_start(name, not grid, not grid, 0)
-        content.pack_start(caption, False, False, 0)
-        if not grid:
+        if grid:
+            if index < 36 and not entry.folder:
+                self.load_preview(picture, entry, pixels)
+        else:
+            value = label(entry.caption, "muted")
+            value.set_xalign(1)
+            value.set_width_chars(9)
+            content.pack_start(value, False, False, 0)
             changed = label(model.display_date(entry.info.get_modification_date_time()), "muted")
-            changed.set_size_request(155, -1)
-            content.pack_end(changed, False, False, 12)
-        if index < 36:
-            if entry.folder and entry.amount is None:
-                def counted(result, error):
-                    if not error and result[0] is not None and caption.get_parent():
-                        entry.amount = result[0]
-                        caption.set_text(entry.caption)
-                model.work(entry.children, counted)
-            elif grid:
-                self.load_preview(picture, entry, 98)
+            changed.set_size_request(143, -1)
+            content.pack_end(changed, False, False, 8)
         return content
 
     @staticmethod
@@ -667,13 +650,9 @@ class FilesWindow(Gtk.ApplicationWindow):
         return [item.entry for item in self.flow.get_selected_children()]
 
     def update_selection(self):
-        if self.rendering:
+        if self.rendering or not self.details_open:
             return
         selected = self.selected()
-        self.cut_button.set_sensitive(bool(selected) and not self.location.equal(TRASH))
-        self.copy_button.set_sensitive(bool(selected))
-        self.trash_button.set_sensitive(bool(selected) and not self.location.equal(TRASH))
-        self.new_button.set_sensitive(self.is_writable_location())
         clear(self.details)
         if len(selected) == 1:
             self.inspect(selected[0])
@@ -686,19 +665,11 @@ class FilesWindow(Gtk.ApplicationWindow):
 
     def overview(self):
         name = model.location_name(self.location)
-        glyph = "folder"
-        if self.location.equal(STARRED):
-            glyph = "starred-symbolic"
-        elif self.location.equal(TRASH):
-            glyph = "user-trash-symbolic"
-        elif self.location.equal(RECENT):
-            glyph = "document-open-recent-symbolic"
-        elif self.location.equal(HOME):
-            glyph = "user-home"
-        else:
-            glyph = model.FOLDER_ICONS.get(name, "folder")
-        preview = icon(glyph, 114)
-        self.hero(preview, name, self.folder_summary.get_text())
+        glyph = {STARRED.get_uri(): "starred-symbolic", TRASH.get_uri(): "user-trash-symbolic",
+                 RECENT.get_uri(): "document-open-recent-symbolic", NETWORK.get_uri(): "network-workgroup-symbolic"}
+        symbol = glyph.get(self.location.get_uri())
+        preview = icon(symbol, 82) if symbol else model.folder_image(name, 92)
+        self.hero(preview, name, self.folder_summary)
         self.detail_row("Location", self.location.get_parse_name())
         self.details.pack_start(Gtk.Separator(), False, False, 0)
         self.details.pack_start(label("Select an item to see its details.", "muted"), False, False, 0)
@@ -706,7 +677,7 @@ class FilesWindow(Gtk.ApplicationWindow):
     def hero(self, preview, name, caption, summary=None):
         top = box(VERTICAL, 7, "preview-hero")
         preview.set_halign(CENTER)
-        preview.set_size_request(-1, 142)
+        preview.set_size_request(-1, 112)
         top.pack_start(preview, False, False, 0)
         title = label(name, "details-title")
         title.set_tooltip_text(name)
@@ -717,7 +688,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.details.pack_start(top, False, False, 0)
 
     def inspect(self, entry):
-        preview = entry.picture(142)
+        preview = entry.picture(102)
         description = "Folder" if entry.folder else Gio.content_type_get_description(entry.content)
         summary = label(entry.caption, "summary")
         self.hero(preview, entry.name, description, summary)
@@ -728,7 +699,7 @@ class FilesWindow(Gtk.ApplicationWindow):
                     summary.set_text(model.count(amount) + (f"  •  {model.size(direct_size)}" if direct_size else ""))
             model.work(entry.children, counted)
         else:
-            self.load_preview(preview, entry, 224)
+            self.load_preview(preview, entry, 176)
         self.details.pack_start(Gtk.Separator(), False, False, 0)
         parent = entry.file.get_parent()
         self.detail_row("Location", parent.get_parse_name() if parent else entry.file.get_parse_name())
@@ -875,7 +846,7 @@ class FilesWindow(Gtk.ApplicationWindow):
             Gio.MountMountFlags.NONE, Gtk.MountOperation.new(self), None, ready)
 
     def is_writable_location(self):
-        return self.location.get_uri_scheme() not in ("trash", "recent", "starred", "computer")
+        return self.location.get_uri_scheme() not in ("trash", "recent", "starred", "computer", "network")
 
     def drop_target(self, widget, destination):
         widget.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
@@ -884,16 +855,12 @@ class FilesWindow(Gtk.ApplicationWindow):
         def dropped(_widget, context, _x, _y, data, _info, time):
             uris = data.get_uris()
             target = destination()
-            valid = bool(uris and target.get_uri_scheme() not in ("trash", "recent", "starred", "computer"))
+            valid = bool(uris and target.get_uri_scheme() not in ("trash", "recent", "starred", "computer", "network"))
             if valid:
                 model.transfer(uris, target, context.get_selected_action() == Gdk.DragAction.MOVE, self.alert)
             Gtk.drag_finish(context, valid, False, time)
 
         widget.connect("drag-data-received", dropped)
-
-    def new_menu(self):
-        menu([("New folder…", lambda: self.create(True)), ("New text file…", lambda: self.create(False)),
-              ("Paste", self.paste)], self.new_button)
 
     def create(self, folder):
         title = "New folder" if folder else "New text file"
@@ -1054,19 +1021,38 @@ class FilesApp(Gtk.Application):
         try:
             palette = json.loads((CONFIG / "dmon/theme/tokens.json").read_text())
         except (OSError, ValueError):
+            if self.appearance is not None:
+                return GLib.SOURCE_CONTINUE
             palette = {}
-        light = self.state.follow_theme and palette.get("mode") == "light"
-        colors = palette.get("colors", {}) if self.state.follow_theme else {}
+        if not isinstance(palette, dict):
+            return GLib.SOURCE_CONTINUE
+        light = palette.get("mode") == "light"
+        raw_colors = palette.get("colors", {})
+        if not isinstance(raw_colors, dict):
+            return GLib.SOURCE_CONTINUE
+        colors = {name: color for name, color in raw_colors.items()
+                  if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color)}
         if self.appearance != (light, colors):
-            self.appearance = (light, colors)
-            Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", not light)
-            css = (HERE / "style.css").read_text()
-            for name, color in colors.items():
-                if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-                    css = re.sub(r"(@define-color df_" + re.escape(name) + r") #[0-9a-fA-F]{6};",
-                                 lambda match: f"{match[1]} {color};", css)
-            self.provider.load_from_data(css.encode("utf-8"))
+            self.apply_style(light, colors)
         return GLib.SOURCE_CONTINUE
+
+    def apply_style(self, light, colors):
+        self.appearance = (light, colors)
+        accent = colors.get("accent", "#B8F53D")
+        on_accent = colors.get("on_accent", "#0B1003")
+        model.set_folder_accent(accent, on_accent)
+        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", not light)
+        canvas = colors.get("bg1", "#101419")
+        sidebar = colors.get("bg0" if light else "surface", "#181D24")
+        tokens = dict(colors, canvas=model.mix_color(canvas, "#ffffff", 0.76) if light else canvas,
+                      sidebar=sidebar)
+        css = (HERE / "style.css").read_text()
+        for name, color in tokens.items():
+            css = re.sub(r"(@define-color df_" + re.escape(name) + r") #[0-9a-fA-F]{6};",
+                         lambda match: f"{match[1]} {color};", css)
+        self.provider.load_from_data(css.encode("utf-8"))
+        for window in self.get_windows():
+            window.render(reset=False)
 
     def do_activate(self):
         self.show_location(HOME)

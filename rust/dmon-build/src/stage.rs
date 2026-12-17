@@ -177,7 +177,6 @@ impl Stager {
         for file in ["main.py", "files_model.py", "style.css"] {
             self.put(p, format!("files/{file}"), &format!("/usr/share/dmon/files/{file}"), Some(0o644))?;
         }
-        self.put(p, "assets/brand/svg/dmon-app-icon.svg", "/usr/share/dmon/files/brand.svg", Some(0o644))?;
         self.tree(p, "files/icons", "/usr/share/icons/DmonFiles")?;
         self.put(p, "files/icons/scalable/apps/dmon-files.svg", "/usr/share/icons/hicolor/scalable/apps/dmon-files.svg", Some(0o644))?;
         // swayfx.conf always: Dmon Linux ships SwayFX
