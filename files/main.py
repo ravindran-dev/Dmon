@@ -28,6 +28,7 @@ CENTER = Gtk.Align.CENTER
 PAGE_SIZE = 180
 SIDEBAR_WIDTH = 180
 SIDEBAR_BREAKPOINT = 620
+GRID_CELL_WIDTH = 94
 
 
 def classes(widget, *names):
@@ -612,14 +613,17 @@ class FilesWindow(Gtk.ApplicationWindow):
     def file_card(self, entry, grid, index):
         pixels = 56 if grid else 26
         content = box(VERTICAL if grid else HORIZONTAL, 2 if grid else 12, "file-item")
-        content.set_size_request(94 if grid else -1, 83 if grid else 36)
+        content.set_size_request(GRID_CELL_WIDTH if grid else -1, 83 if grid else 36)
         picture = entry.picture(pixels)
         picture.set_size_request(pixels, pixels)
         name = label(entry.name, "file-name", center=grid)
         if grid:
+            # FlowBox uses the widest child's natural width for every column.
+            name.set_max_width_chars(12)
             name.set_line_wrap(True)
             name.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
             name.set_lines(2)
+            name.set_justify(Gtk.Justification.CENTER)
         content.pack_start(picture, False, False, 0)
         content.pack_start(name, not grid, not grid, 0)
         if grid:
