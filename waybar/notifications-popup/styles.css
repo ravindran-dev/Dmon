@@ -69,6 +69,7 @@ button.jak-quick-btn.danger:hover label {
 .notif-panel .notification-mute {
   margin: 2px 12px 8px;
   padding: 8px 10px;
+  border: 1px solid mix(@border, @fg2, 0.22);
   border-radius: 9px;
   background-color: alpha(@surface, 0.82);
 }
