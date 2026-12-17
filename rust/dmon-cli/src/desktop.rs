@@ -483,6 +483,11 @@ pub fn lock() -> ! {
     become_program(&mut Command::new(script))
 }
 
+pub fn format_wheel(files: &[PathBuf]) -> ! {
+    let args = dmon_run(&["format-wheel"]);
+    become_program(Command::new(&args[0]).args(&args[1..]).args(files))
+}
+
 pub fn gpu(action: &str) -> ! {
     let command = dmon_run(&["gpu-status", &format!("--{action}")]);
     if !Path::new(&command[0]).is_file() {

@@ -31,6 +31,7 @@ REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wof
            wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
            gtk3 sqlite gtk-layer-shell libsecret curl libnm libpulse networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
+           bubblewrap ffmpeg poppler ghostscript python
            ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
 OPT_PKGS=(fastfetch plymouth gamemode mangohud)
 
@@ -239,6 +240,8 @@ say "kitty includes dmon.conf; btop color_theme = dmon"
 # Thunar in neutral dark GTK wherever it is launched from (xdg "open folder")
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
 put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
+put "$REPO/applications/org.dmon.FormatWheel.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.FormatWheel.desktop"
+python3 "$REPO/scripts/install-format-wheel-action.py"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
 # ---------------------------------------------------------------- default terminal

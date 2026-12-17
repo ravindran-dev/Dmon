@@ -197,6 +197,7 @@ for_window [class="(?i)open-?whispr" title="Control Panel"] floating enable, res
 ### WALLPAPER
 bindsym $mod+w exec $HOME/.config/sway/waybar/scripts/popup.sh wallpaper
 bindsym Ctrl+Alt+w exec $HOME/.config/sway/dmon-run.sh wallpaper random
+bindsym $mod+Alt+c exec "$HOME/.config/sway/dmon-run.sh" format-wheel
 
 ### KEYBINDINGS POPUP
 # Searchable list of every bindsym in this file, grouped by section (requires wofi).

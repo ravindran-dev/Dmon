@@ -96,15 +96,16 @@ package_dmon-shell() {
   depends=('dmon-core' 'swayfx' 'waybar' 'mako' 'wofi' 'swayidle' 'swaylock' 'hyprlock' 'awww' 'kitty'
            'foot' 'wl-clipboard' 'cliphist' 'grim' 'slurp' 'jq' 'playerctl' 'brightnessctl'
            'gtk-layer-shell' 'gtk3' 'libayatana-appindicator' 'libnm' 'libpulse' 'networkmanager' 'iw' 'curl' 'sqlite' 'polkit-kde-agent'
-           'xdg-desktop-portal-wlr' 'xdg-desktop-portal-gtk' 'ttf-jetbrains-mono-nerd' 'xorg-xwayland')
+           'xdg-desktop-portal-wlr' 'xdg-desktop-portal-gtk' 'ttf-jetbrains-mono-nerd' 'xorg-xwayland'
+           'bubblewrap' 'ffmpeg' 'poppler' 'ghostscript' 'imagemagick')
   optdepends=('quickshell: animated Dmon Lock'
               'cava: panel media visualizer'
               'btop: themed system monitor'
               'thunar: file manager (Super+E)'
+              'libreoffice-fresh: Word document conversion in Format Wheel'
               'bluez: Bluetooth panel controls'
               'bluez-utils: Bluetooth panel controls'
               'pavucontrol: advanced audio settings'
-              'imagemagick: blurred lock-screen wallpaper'
               'power-profiles-daemon: power mode switching'
               'gamemode: per-game optimizations in Gaming Hub'
               'mangohud: in-game FPS and frame timing overlay'

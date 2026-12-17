@@ -15,7 +15,9 @@ mod audio_levels;
 mod bluetooth;
 mod calendar;
 mod clipboard;
+mod convert;
 mod fileprogress;
+mod formatwheel;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/gpu.rs"]
 mod gpu;
@@ -63,6 +65,9 @@ pub const PORTED: [&str; 16] = ["power", "volume", "calendar", "clipboard", "blu
     "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile"];
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("format-wheel")) {
+        std::process::exit(formatwheel::run(std::env::args_os().skip(2).map(std::path::PathBuf::from).collect()));
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("list") => println!("{}", PORTED.join(" ")),
@@ -79,7 +84,7 @@ fn main() {
         _ => {
             eprintln!(
                 "usage: dmon-popups list | serve <name_popup>... | hotspot-toggle | launch-toast NAME ... | \
-                 screenshot-toast FILE | volume-osd | power-osd PROFILE | file-progress | share-picker"
+                 screenshot-toast FILE | volume-osd | power-osd PROFILE | file-progress | share-picker | format-wheel [FILE...]"
             );
             std::process::exit(2);
         }

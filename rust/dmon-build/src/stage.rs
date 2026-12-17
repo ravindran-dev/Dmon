@@ -205,6 +205,7 @@ impl Stager {
         self.put_all(p, &[
             ("applications/thunar.desktop", "/usr/share/dmon/desktop/data/applications/thunar.desktop"),
             ("applications/org.dmon.Gaming.desktop", "/usr/share/applications/org.dmon.Gaming.desktop"),
+            ("applications/org.dmon.FormatWheel.desktop", "/usr/share/applications/org.dmon.FormatWheel.desktop"),
             ("assets/gaming/dmon-gaming.png", "/usr/share/icons/hicolor/256x256/apps/dmon-gaming.png"),
         ], None)?;
         sanitize(&self.out.join(p).join(CONFIG.trim_start_matches('/')))?;

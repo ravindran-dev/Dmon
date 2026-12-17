@@ -112,6 +112,10 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// open the format wheel for files or drag and drop
+    FormatWheel {
+        files: Vec<std::path::PathBuf>,
+    },
     /// Dmon Awakening boot splash: status, install, uninstall, preview
     Boot {
         #[arg(value_parser = ["status", "install", "uninstall", "preview"], default_value = "status", hide_default_value = true)]
@@ -333,6 +337,7 @@ fn dispatch(command: Cmd) -> i32 {
             desktop::config(&action, key.as_deref(), value.as_deref(), yes, json)
         }
         Cmd::Wallpaper { action, path, json } => desktop::wallpaper(&action, path.as_deref(), json),
+        Cmd::FormatWheel { files } => desktop::format_wheel(&files),
         Cmd::Boot { action, mode, still, fast, dry_run, run, json } => {
             desktop::boot(desktop::Boot { action: &action, mode: mode.as_deref(), still, fast, dry: dry_run, run, json })
         }
