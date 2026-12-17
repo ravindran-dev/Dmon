@@ -193,6 +193,9 @@ fn stamps() -> Vec<Option<SystemTime>> {
 pub fn install(changed: impl Fn() + 'static) {
     let provider = gtk::CssProvider::new();
     let apply = |provider: &gtk::CssProvider| {
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_application_prefer_dark_theme(!current(|t| t.light));
+        }
         if let Err(error) = provider.load_from_data(current(|t| t.css()).as_bytes()) {
             eprintln!("camera styles failed to load: {error}");
         }

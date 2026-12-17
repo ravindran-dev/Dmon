@@ -310,7 +310,7 @@ impl Hub {
         gtk::StyleContext::add_provider_for_screen(
             &gtk::prelude::WidgetExt::screen(&win).expect("GTK display"),
             &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
         );
         let shell = col(0);
         win.add(&shell);

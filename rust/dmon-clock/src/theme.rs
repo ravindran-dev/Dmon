@@ -11,7 +11,7 @@ pub fn install() {
     gtk::StyleContext::add_provider_for_screen(
         &screen,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
 
     let path = clock::config_home().join("dmon/theme/tokens.json");
@@ -71,7 +71,7 @@ pub fn install() {
             .unwrap_or(1.)
             .clamp(0., 4.);
         if let Some(g) = gtk::Settings::default() {
-            g.set_gtk_application_prefer_dark_theme(tokens["mode"].as_str() == Some("dark"));
+            g.set_gtk_application_prefer_dark_theme(tokens["mode"].as_str() != Some("light"));
             g.set_gtk_enable_animations(!reduced && speed > 0.);
         }
         css.push_str(include_str!("style.css"));

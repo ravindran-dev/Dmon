@@ -58,7 +58,8 @@
     font-weight: bold;
 }
 .dmon-clock button.primary:hover, .dmon-clock-dialog button.primary:hover {
-    background-color: shade(@dmon_accent, 0.92);
+    background-color: @dmon_accent_hover;
+    color: @dmon_on_accent;
 }
 .dmon-clock .clock-card, .dmon-clock .clock-list row {
     background-color: @dmon_bg1;
@@ -154,7 +155,19 @@
 .dmon-clock .timer-digits {font-size:28px;}
 .dmon-clock .card-title {color:@dmon_fg;font-size:15px;}
 .dmon-clock .world-time {font-size:17px;}
-.dmon-clock entry,.dmon-clock spinbutton,.dmon-clock combobox button {color:@dmon_fg;background-color:@dmon_surface;border-color:@dmon_border;}
+.dmon-clock entry, .dmon-clock spinbutton, .dmon-clock combobox button,
+.dmon-clock-dialog entry, .dmon-clock-dialog spinbutton, .dmon-clock-dialog combobox button {
+    background-image: none;
+    background-color: @dmon_surface;
+    color: @dmon_fg;
+    border-color: @dmon_border;
+}
+.dmon-clock entry:focus, .dmon-clock-dialog entry:focus { border-color: @dmon_accent; }
+.dmon-clock entry placeholder, .dmon-clock-dialog entry placeholder { color: @dmon_fg3; opacity: 1; }
+.dmon-clock entry selection, .dmon-clock-dialog entry selection {
+    background-color: @dmon_accent;
+    color: @dmon_on_accent;
+}
 .dmon-clock switch:checked,.dmon-clock-dialog button:checked {background-color:@dmon_accent;color:@dmon_on_accent;}
 .dmon-clock .clock-list row,.dmon-clock .clock-card {color:@dmon_fg;}
 .dmon-clock .flip-tile { font-family:monospace; font-size:42px; font-weight:bold; padding:8px 10px; background-color:@dmon_elevated; border-radius:8px; border-bottom:3px solid @dmon_border; }

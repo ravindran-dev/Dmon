@@ -173,11 +173,13 @@ pub fn empty(icon: &str, title: &str, detail: &str) -> Row {
 
 pub type Colors = BTreeMap<String, String>;
 pub fn colors() -> Colors {
+    theme_colors(&platform::read_json(platform::config().join("dmon/theme/tokens.json")))
+}
+fn theme_colors(theme: &serde_json::Value) -> Colors {
     let mut result: Colors = icons::VOID
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
-    let theme = platform::read_json(platform::config().join("dmon/theme/tokens.json"));
     if let Some(colors) = theme["colors"].as_object() {
         for (key, value) in colors {
             if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
@@ -206,7 +208,11 @@ pub fn palette(name: &str) -> (f64, f64, f64) {
     colors().get(name).and_then(|s| rgb(s)).unwrap_or_default()
 }
 pub fn css(provider: &gtk::CssProvider) {
-    let mut css = colors()
+    let theme = platform::read_json(platform::config().join("dmon/theme/tokens.json"));
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_application_prefer_dark_theme(theme["mode"].as_str() != Some("light"));
+    }
+    let mut css = theme_colors(&theme)
         .iter()
         .map(|(key, value)| format!("@define-color {key} {value};\n"))
         .collect::<String>();
