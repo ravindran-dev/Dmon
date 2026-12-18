@@ -722,7 +722,7 @@ impl View {
         let recent = device.last_seen.is_some();
         if paused || !recent {
             let (view, device) = (self.clone(), device.clone());
-            let title = if paused { "Resume internet" } else { "Pause" };
+            let title = if paused { "Resume internet" } else { "Pause internet" };
             let button = text_button(title, paused, move || {
                 let mac = device.mac.clone();
                 let done = format!("{}: internet {}", device.name, if paused { "resumed" } else { "paused" });
@@ -731,12 +731,13 @@ impl View {
             actions.pack_start(&button, false, false, 0);
         }
         if !recent {
-            // the device usually rejoins by itself; Pause is what cuts its internet
-            let (view, mac) = (self.clone(), device.mac.clone());
+            let (view, device) = (self.clone(), device.clone());
             let button = text_button("Disconnect", false, move || {
-                let mac = mac.clone();
-                view.then_reload(move || ctl::kick(&mac).map_err(|_| "Disconnect cancelled or failed".into()), None);
+                let mac = device.mac.clone();
+                let done = format!("{} disconnected. Saved devices may rejoin automatically.", device.name);
+                view.then_reload(move || ctl::kick(&mac), Some(done));
             });
+            button.set_tooltip_text(Some("A device may rejoin automatically. Use Pause internet to keep its internet offline."));
             actions.pack_start(&button, false, false, 0);
         }
         details.pack_start(&actions, false, false, 0);
@@ -932,12 +933,24 @@ impl View {
     }
 
     fn then_reload(self: &Rc<Self>, work: impl FnOnce() -> Result<(), String> + Send + 'static, done: Option<String>) {
+        if self.busy.get() {
+            return;
+        }
+        self.begin("Updating device…");
+        self.body.set_sensitive(false);
+        self.error.hide();
+        self.feedback.hide();
         self.work(work, |view, result| {
+            view.busy.set(false);
             match (result, done) {
                 (Err(message), _) => view.show_error(&message),
-                (Ok(()), Some(text)) => view.status.set_text(&text),
+                (Ok(()), Some(text)) => {
+                    view.feedback.set_text(&text);
+                    view.feedback.show();
+                }
                 _ => {}
             }
+            view.body.set_sensitive(true);
             view.reload();
         });
     }

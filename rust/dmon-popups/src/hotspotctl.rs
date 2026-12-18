@@ -139,7 +139,7 @@ const BAD_CHANNELS: &str = "no-concurrent-channels.json";
 const PAUSED: &str = "paused.json";
 
 pub fn paused() -> BTreeSet<String> {
-    read_list(PAUSED)
+    read_list::<String>(PAUSED).into_iter().filter(|mac| mac_ok(mac)).map(|mac| mac.to_ascii_lowercase()).collect()
 }
 
 // ---- the adapter -------------------------------------------------------------
@@ -374,10 +374,18 @@ fn current_connection() -> String {
     nmcli(&["-g", "GENERAL.CONNECTION", "device", "show", &parent()]).unwrap_or_default()
 }
 
-fn block_paused() {
-    for mac in paused() {
-        let _ = helper(&["block", &mac]); // firewall state does not survive a reboot
+fn apply_pauses(paused: &BTreeSet<String>) -> Result<(), String> {
+    let mut args = vec!["apply-pauses"];
+    args.extend(paused.iter().map(String::as_str));
+    helper(&args).map(drop)
+}
+
+fn restore_pauses() -> Result<(), StartError> {
+    let paused = paused();
+    if !paused.is_empty() {
+        apply_pauses(&paused).map_err(|error| StartError::Failed(format!("Hotspot is sharing, but saved pauses could not be restored. {error}")))?;
     }
+    Ok(())
 }
 
 pub enum StartError {
@@ -439,7 +447,7 @@ pub fn start(allow_disconnect: bool, via_alternative: bool) -> Result<bool, Star
             }
             return Err(StartError::Failed(message));
         }
-        block_paused();
+        restore_pauses()?;
         return Ok(true);
     }
     // remember the connection the hotspot is about to displace
@@ -457,7 +465,7 @@ pub fn start(allow_disconnect: bool, via_alternative: bool) -> Result<bool, Star
         "802-11-wireless.band", "bg", "802-11-wireless.channel", "6",
     ])?;
     nmcli(&["connection", "up", PROFILE])?;
-    block_paused();
+    restore_pauses()?;
     Ok(false)
 }
 
@@ -473,6 +481,11 @@ pub fn stop() -> Result<String, String> {
         let _ = nmcli(&["connection", "down", PROFILE]);
         if Path::new("/sys/class/net").join(VIF).exists() && helper_ready() {
             helper(&["vif-del", VIF])?;
+        }
+    }
+    if helper_ready() {
+        if let Err(error) = apply_pauses(&BTreeSet::new()) {
+            eprintln!("hotspot pause cleanup: {error}");
         }
     }
     let resume = util::read_trim(resume_file());
@@ -497,19 +510,15 @@ pub fn save_settings(ssid: Option<&str>, password: Option<&str>) -> Result<(), S
 
 // ---- devices ---------------------------------------------------------------------
 
-fn hotspot_interface() -> String {
-    if Path::new("/sys/class/net").join(VIF).exists() {
-        return VIF.into();
+fn hotspot_interface() -> Option<String> {
+    if concurrent_active() {
+        return Some(VIF.into());
     }
-    let (mut current, text) = (None, query(&["iw", "dev"]));
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix("Interface ") {
-            current = Some(name.to_string());
-        } else if line == "type AP" && current.is_some() {
-            return current.unwrap_or_default();
-        }
-    }
-    parent()
+    query(&["nmcli", "-t", "-e", "no", "-f", "NAME,DEVICE", "connection", "show", "--active"])
+        .lines()
+        .filter_map(|line| line.rsplit_once(':'))
+        .find(|&(name, device)| name == PROFILE && !device.is_empty())
+        .map(|(_, device)| device.to_owned())
 }
 
 fn mac_ok(mac: &str) -> bool {
@@ -518,22 +527,31 @@ fn mac_ok(mac: &str) -> bool {
 
 /// Cut or restore one device's internet, and remember it for the next start.
 pub fn pause(mac: &str, on: bool) -> Result<(), String> {
-    helper(&[if on { "block" } else { "unblock" }, mac])?;
-    let mut all = paused();
+    let _lock = util::single_instance(&data_dir().join("paused.lock")).ok_or("Another hotspot pause change is in progress")?;
+    let before = paused();
+    let mut all = before.clone();
     if on {
-        all.insert(mac.into());
+        all.insert(mac.to_ascii_lowercase());
     } else {
-        all.remove(mac);
+        all.remove(&mac.to_ascii_lowercase());
     }
-    save_list(PAUSED, &all)
+    let sharing = active();
+    if sharing {
+        apply_pauses(&all)?;
+    } else if on {
+        return Err("The hotspot has stopped".into());
+    }
+    if let Err(error) = save_list(PAUSED, &all) {
+        if sharing {
+            apply_pauses(&before).map_err(|restore| format!("{error}. Could not restore the previous pauses. {restore}"))?;
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub fn kick(mac: &str) -> Result<(), String> {
-    let interface = hotspot_interface();
-    if helper_ready() {
-        return helper(&["kick", &interface, mac]).map(drop);
-    }
-    checked(&["pkexec", "iw", "dev", &interface, "station", "del", mac], None, 120).map(drop)
+    helper(&["kick", mac]).map(drop)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -635,7 +653,7 @@ fn interface_address(interface: &str) -> String {
 /// Devices on the hotspot. The lease file needs no privileges here, and
 /// addresses otherwise come from the neighbour table.
 fn connected(db: Option<&mut Connection>) -> Vec<Device> {
-    let interface = hotspot_interface();
+    let Some(interface) = hotspot_interface() else { return Vec::new() };
     let mut devices = stations(&query(&["iw", "dev", &interface, "station", "dump"]));
     for line in query(&["ip", "-4", "neigh", "show", "dev", &interface]).lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
