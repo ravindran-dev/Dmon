@@ -154,15 +154,68 @@ window.dmon-hub-window,
   color: @fg2;
 }
 
-.hub button.workspace-row {
-  border-radius: 13px;
-  padding: 5px 9px;
+.hub .workspace-heading .page-title {
+  font-size: 18px;
+  font-weight: 700;
 }
 
-.hub button.workspace-row .glyph {
-  min-width: 34px;
-  min-height: 34px;
+.hub .workspace-keys,
+.hub .workspace-count,
+.hub .workspace-detail {
+  color: @fg2;
+  font-size: 11px;
+}
+
+.hub .workspace-group {
+  background-color: @surface;
+  border: 1px solid @border;
+  border-radius: 14px;
+  padding: 5px;
+}
+
+.hub .workspace-group.workspace-current {
+  border-color: alpha(@accent, 0.6);
+}
+
+.hub button.workspace-row,
+.hub .workspace-header-label {
   border-radius: 9px;
+  padding: 5px 9px;
+  min-height: 27px;
+}
+
+.hub button.workspace-header,
+.hub .workspace-header-label {
+  background-color: @elevated;
+  font-weight: 700;
+}
+
+.hub button.workspace-window {
+  margin-left: 10px;
+}
+
+.hub .workspace-title {
+  color: @fg;
+  font-size: 13px;
+}
+
+.hub .workspace-badge {
+  background-color: @accent;
+  border-radius: 9px;
+  color: @on_accent;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+}
+
+.hub button.workspace-row:hover {
+  background-color: @elevated;
+  border-color: @faint;
+}
+
+.hub button.workspace-row.is-selected {
+  background-color: mix(@surface, @accent, 0.14);
+  border-color: @accent;
 }
 
 /* Dashboard frame */

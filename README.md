@@ -67,7 +67,8 @@ you installed the splash). Backups are never deleted.
 ### Window dragging and click ripple
 
 Dmon SwayFX lets you drag a window from its top border and release it on a
-Waybar workspace button. You can also press a numbered workspace shortcut while
+Waybar workspace button. An underline marks the drop target as you drag. You
+can also press a numbered workspace shortcut while
 holding the drag and release the window on that workspace. The local SwayFX
 build also adds an accent-coloured ripple on pointer presses. Deploy the
 current Dmon checkout first. With the SwayFX 0.6.1 build dependencies installed,

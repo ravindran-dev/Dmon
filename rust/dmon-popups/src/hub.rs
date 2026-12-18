@@ -951,8 +951,16 @@ impl Hub {
             }
         }
         cell.pack_start(&titles, true, true, 0);
+        let button = self.result_button(item, &cell, index, &["hub-item"]);
+        self.pin_on_right_click(&button, &item.id);
+        button
+    }
+
+    fn result_button(
+        self: &Rc<Self>, item: &Item, content: &gtk::Box, index: usize, classes: &[&str],
+    ) -> gtk::Button {
         let chosen = item.clone();
-        let button = self.button(&item.title, &cell, &["hub-item"], move |hub| hub.run_item(&chosen));
+        let button = self.button(&item.title, content, classes, move |hub| hub.run_item(&chosen));
         button.add_events(gdk::EventMask::ENTER_NOTIFY_MASK);
         let hub = Rc::downgrade(self);
         button.connect_enter_notify_event(move |_, _| {
@@ -961,7 +969,6 @@ impl Hub {
             }
             glib::Propagation::Proceed
         });
-        self.pin_on_right_click(&button, &item.id);
         button
     }
 
@@ -969,11 +976,14 @@ impl Hub {
         let grid = self.grid.borrow();
         let Some(last) = grid.len().checked_sub(1) else { return };
         let index = index.min(last);
-        self.selected.set(index);
-        for (i, (button, _)) in grid.iter().enumerate() {
-            set_class(button, "is-selected", i == index);
+        let previous = self.selected.replace(index);
+        if previous != index {
+            if let Some((button, _)) = grid.get(previous) {
+                set_class(button, "is-selected", false);
+            }
         }
         let (button, view) = (&grid[index].0, self.scroller.vadjustment());
+        set_class(button, "is-selected", true);
         if let Some((_, y)) = button.translate_coordinates(&self.content, 0, 0).filter(|_| scroll) {
             let (top, bottom) = (y as f64, (y + button.allocated_height()) as f64);
             if top < view.value() {
@@ -1027,17 +1037,18 @@ impl Hub {
     fn show_workspaces(self: &Rc<Self>) {
         self.workspaces.replace(None);
         self.entry.set_text("");
+        self.add(&text("Loading workspaces…", "secondary"));
         let hub = self.clone();
         glib::spawn_future_local(async move {
-            let listed = Self::output(&["swaymsg", "-rt", "get_workspaces"]).await.unwrap_or_default();
-            let tree = Self::output(&["swaymsg", "-rt", "get_tree"]).await.unwrap_or_default();
+            let groups = gio::spawn_blocking(hub_workspaces::snapshot).await;
             if !hub.handle.is_open() || hub.page.get() != "workspaces" {
                 return;
             }
-            let (Ok(spaces), Ok(tree)) = (serde_json::from_str::<Vec<Value>>(&listed), serde_json::from_str(&tree)) else {
+            let Ok(Some(groups)) = groups else {
+                empty(&hub.content);
                 return hub.error("Could not read the open windows.");
             };
-            hub.workspaces.replace(Some(hub_workspaces::from_sway(&spaces, &tree)));
+            hub.workspaces.replace(Some(groups));
             hub.render_workspaces();
         });
     }
@@ -1045,24 +1056,42 @@ impl Hub {
     fn render_workspaces(self: &Rc<Self>) {
         let groups = self.workspaces.borrow();
         let Some(groups) = groups.as_ref() else { return };
-        self.reset("workspaces");
+        self.grid.borrow_mut().clear();
+        self.selected.set(0);
         self.columns.set(1);
+        empty(&self.content);
+        self.symbols.borrow_mut().retain(|symbol| symbol.0.upgrade().is_some());
+        self.scroller.vadjustment().set_value(0.0);
+        let heading = row_box(8, "workspace-heading");
+        heading.pack_start(&text("Workspaces", "page-title"), false, false, 0);
+        heading.pack_end(&text("↑ ↓ Select   Enter Open", "workspace-keys"), false, false, 0);
+        self.add(&heading);
         let query = self.entry.text();
         for group in groups {
-            let section = column(5, "");
-            let include_workspace = search::contains(&group.workspace, &query);
-            if include_workspace {
-                self.workspace_row(&section, &group.workspace, false);
+            let windows: Vec<_> = group.windows.iter().filter(|item| search::contains(item, &query)).collect();
+            let matches = search::contains(&group.workspace, &query);
+            if !matches && windows.is_empty() {
+                continue;
+            }
+            let section = column(4, "workspace-group");
+            set_class(&section, "workspace-current", group.focused);
+            let header = self.workspace_content(&group.workspace);
+            let count = group.windows.len();
+            let noun = if count == 1 { "window" } else { "windows" };
+            header.pack_end(&text(&format!("{count} {noun}"), "workspace-count"), false, false, 0);
+            if group.focused {
+                header.pack_end(&text("Current", "workspace-badge"), false, false, 0);
+            }
+            if matches {
+                self.workspace_row(&section, &group.workspace, &header, "workspace-header");
             } else {
-                section.pack_start(&text(&group.workspace.title, "secondary"), false, false, 0);
+                set_class(&header, "workspace-header-label", true);
+                section.pack_start(&header, false, false, 0);
             }
-            let before = self.grid.borrow().len();
-            for item in group.windows.iter().filter(|item| search::contains(item, &query)) {
-                self.workspace_row(&section, item, true);
+            for item in windows {
+                self.workspace_row(&section, item, &self.workspace_content(item), "workspace-window");
             }
-            if include_workspace || self.grid.borrow().len() > before {
-                self.add(&section);
-            }
+            self.add(&section);
         }
         if self.grid.borrow().is_empty() {
             self.add(&text("No windows or workspaces match.", "secondary"));
@@ -1070,13 +1099,25 @@ impl Hub {
         self.select(0, false);
     }
 
-    fn workspace_row(self: &Rc<Self>, section: &gtk::Box, item: &Item, window: bool) {
-        let index = self.grid.borrow().len();
-        let row = self.grid_button(item, index);
-        set_class(&row, "workspace-row", true);
-        if window {
-            row.set_margin_start(14);
+    fn workspace_content(&self, item: &Item) -> gtk::Box {
+        let row = row_box(9, "");
+        row.pack_start(&self.symbol(&item.icon, 17, &item.tone), false, false, 0);
+        let title = flexible(&item.title, "workspace-title");
+        title.set_single_line_mode(true);
+        row.pack_start(&title, true, true, 0);
+        if !item.description.is_empty() {
+            let detail = flexible(&item.description, "workspace-detail");
+            detail.set_single_line_mode(true);
+            detail.set_max_width_chars(24);
+            detail.set_hexpand(false);
+            row.pack_start(&detail, false, false, 0);
         }
+        row
+    }
+
+    fn workspace_row(self: &Rc<Self>, section: &gtk::Box, item: &Item, content: &gtk::Box, class: &str) {
+        let index = self.grid.borrow().len();
+        let row = self.result_button(item, content, index, &["workspace-row", class]);
         section.pack_start(&row, false, false, 0);
         self.grid.borrow_mut().push((row, item.clone()));
     }
@@ -1525,6 +1566,7 @@ impl Hub {
         }
         let Some(chosen) = chosen else { return false };
         match pressed {
+            key::Left | key::Right if on_entry && self.page.get() == "workspaces" => false,
             _ if ctrl && letter == key::p && self.can_pin(&chosen.id) => {
                 self.later(move |hub| hub.toggle_pin(&chosen.id));
                 true
@@ -1888,7 +1930,9 @@ fn build_search(hub: &Rc<Hub>) -> gtk::Overlay {
 }
 
 pub fn build(handle: Handle) -> Popup {
-    let Card { window, reveal } = ui::card(handle, "Dmon Command Hub", "dmon-hub-window", "dmon-command-hub", 180);
+    let workspaces = host::arg_value("--section").as_deref() == Some("workspaces");
+    let fade_ms = if workspaces { 105 } else { 180 };
+    let Card { window, reveal } = ui::card(handle, "Dmon Command Hub", "dmon-hub-window", "dmon-command-hub", fade_ms);
     set_class(&window, "hub-window-reduced", !motion::motion_enabled());
     let monitor = anchor::active_monitor(&window);
     let bounds = monitor.as_ref().map_or((PANEL.0 + 48, PANEL.1 + 90), |m| (m.geometry().width(), m.geometry().height()));
@@ -2008,7 +2052,6 @@ pub fn build(handle: Handle) -> Popup {
 
     let (opened, shown) = (hub.clone(), window.clone());
     let settings = host::arg_value("--settings");
-    let workspaces = host::arg_value("--section").as_deref() == Some("workspaces");
     Popup {
         window,
         show: Box::new(move || {

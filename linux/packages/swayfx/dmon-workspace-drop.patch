@@ -1,22 +1,43 @@
+diff --git a/include/sway/animation_manager.h b/include/sway/animation_manager.h
+index 98f1829..8973904 100644
+--- a/include/sway/animation_manager.h
++++ b/include/sway/animation_manager.h
+@@ -13,6 +13,7 @@ struct animation {
+ 	float progress;
+ 	void *data;
+ 	float multiplier;
++	float speed;
+ 	bool initialized;
+ 	void (*update)(void *);
+ 	void (*complete)(void *);
 diff --git a/include/sway/input/seat.h b/include/sway/input/seat.h
-index 0766e71..916b6b1 100644
+index 0766e71..35a4f7c 100644
 --- a/include/sway/input/seat.h
 +++ b/include/sway/input/seat.h
-@@ -110,6 +110,8 @@ struct sway_seat {
+@@ -14,6 +14,7 @@
+ #include "sway/input/text_input.h"
+ 
+ struct sway_seat;
++struct sway_workspace_drop;
+ 
+ struct sway_seatop_impl {
+ 	void (*button)(struct sway_seat *seat, uint32_t time_msec,
+@@ -110,6 +111,9 @@ struct sway_seat {
  	// Seat operations (drag and resize)
  	const struct sway_seatop_impl *seatop_impl;
  	void *seatop_data;
 +	bool workspace_dragging;
 +	size_t workspace_drag_target;
-
++	struct sway_workspace_drop *workspace_drop;
+ 
  	uint32_t last_button_serial;
-
+ 
 diff --git a/include/sway/input/workspace_drop.h b/include/sway/input/workspace_drop.h
 new file mode 100644
-index 0000000..424d0f3
+index 0000000..ff5a823
 --- /dev/null
 +++ b/include/sway/input/workspace_drop.h
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,16 @@
 +#ifndef _SWAY_INPUT_WORKSPACE_DROP_H
 +#define _SWAY_INPUT_WORKSPACE_DROP_H
 +
@@ -24,6 +45,11 @@ index 0000000..424d0f3
 +
 +struct sway_container;
 +struct sway_seat;
++struct wlr_surface;
++
++void workspace_preview_drop(struct sway_seat *seat, struct sway_container *con,
++		struct wlr_surface *surface, double x, double y);
++void workspace_clear_drop(struct sway_seat *seat);
 +
 +bool workspace_finish_drop(struct sway_seat *seat, struct sway_container *con);
 +
@@ -40,8 +66,30 @@ index 5a36df8..ad4bac5 100644
 +void container_move_to_workspace(struct sway_container *container,
 +		struct sway_workspace *workspace);
  struct sway_view;
-
+ 
  enum wlr_direction;
+diff --git a/sway/animation_manager.c b/sway/animation_manager.c
+index e5adc5a..3ef0065 100644
+--- a/sway/animation_manager.c
++++ b/sway/animation_manager.c
+@@ -20,6 +20,7 @@ struct animation init_animation(void *data) {
+ 		.data = data,
+ 		.progress = 0.0f,
+ 		.multiplier = 0.0f,
++		.speed = 1.0f,
+ 		.initialized = false,
+ 		.update = NULL,
+ 		.complete = NULL,
+@@ -33,7 +34,8 @@ static float ease_out_cubic(float p) {
+ static int animation_timer() {
+ 	struct animation *animation, *tmp;
+ 	wl_list_for_each_reverse_safe(animation, tmp, &animation_manager.animations, link) {
+-		animation->progress = MIN(animation->progress + animation_manager.progress_delta, 1.0f);
++		animation->progress = MIN(animation->progress +
++			animation_manager.progress_delta * animation->speed, 1.0f);
+ 		animation->multiplier = ease_out_cubic(animation->progress);
+ 
+ 		if (animation->update) {
 diff --git a/sway/commands/move.c b/sway/commands/move.c
 index 8ea7c58..78da11d 100644
 --- a/sway/commands/move.c
@@ -49,7 +97,7 @@ index 8ea7c58..78da11d 100644
 @@ -198,7 +198,7 @@ static void container_move_to_workspace_from_direction(
  			move_dir);
  }
-
+ 
 -static void container_move_to_workspace(struct sway_container *container,
 +void container_move_to_workspace(struct sway_container *container,
  		struct sway_workspace *workspace) {
@@ -70,17 +118,34 @@ index a14ebb2..863b50e 100644
  	}
  	return cmd_results_new(CMD_SUCCESS, NULL);
 diff --git a/sway/input/seat.c b/sway/input/seat.c
-index 0434d63..3f78115 100644
+index 0434d63..c2e1720 100644
 --- a/sway/input/seat.c
 +++ b/sway/input/seat.c
-@@ -1686,6 +1686,8 @@ void seatop_end(struct sway_seat *seat) {
+@@ -25,6 +25,7 @@
+ #include "sway/input/seat.h"
+ #include "sway/input/switch.h"
+ #include "sway/input/tablet.h"
++#include "sway/input/workspace_drop.h"
+ #include "sway/ipc-server.h"
+ #include "sway/layers.h"
+ #include "sway/output.h"
+@@ -72,6 +73,7 @@ void seat_destroy(struct sway_seat *seat) {
+ 
+ static void handle_seat_destroy(struct wl_listener *listener, void *data) {
+ 	struct sway_seat *seat = wl_container_of(listener, seat, destroy);
++	workspace_clear_drop(seat);
+ 
+ 	if (seat == config->handler_context.seat) {
+ 		config->handler_context.seat = input_manager_get_default_seat();
+@@ -1686,6 +1688,9 @@ void seatop_end(struct sway_seat *seat) {
  	free(seat->seatop_data);
  	seat->seatop_data = NULL;
  	seat->seatop_impl = NULL;
++	workspace_clear_drop(seat);
 +	seat->workspace_dragging = false;
 +	seat->workspace_drag_target = 0;
  }
-
+ 
  bool seatop_allows_set_cursor(struct sway_seat *seat) {
 diff --git a/sway/input/seatop_default.c b/sway/input/seatop_default.c
 index df8232a..85c28dd 100644
@@ -94,12 +159,12 @@ index df8232a..85c28dd 100644
 +	bool top_border_move = edge == WLR_EDGE_TOP && !mod_pressed &&
 +		!is_fullscreen_or_child && (is_floating_or_child || config->tiling_drag);
 +	bool titlebar_left_btn_pressed = (on_titlebar || top_border_move) && button == BTN_LEFT;
-
+ 
  	// Handle mouse bindings
  	if (trigger_pointer_button_binding(seat, device, button, state, modifiers,
 @@ -394,7 +396,7 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
  	}
-
+ 
  	// Handle tiling resize via border
 -	if (cont && resize_edge && button == BTN_LEFT &&
 +	if (cont && resize_edge && !top_border_move && button == BTN_LEFT &&
@@ -107,7 +172,7 @@ index df8232a..85c28dd 100644
  		// If a resize is triggered on a tabbed or stacked container, change
  		// focus to the tab which already had inactive focus -- otherwise, we'd
 diff --git a/sway/input/seatop_move_floating.c b/sway/input/seatop_move_floating.c
-index 37b7aad..9ac0578 100644
+index 37b7aad..f9748cb 100644
 --- a/sway/input/seatop_move_floating.c
 +++ b/sway/input/seatop_move_floating.c
 @@ -2,6 +2,7 @@
@@ -115,11 +180,11 @@ index 37b7aad..9ac0578 100644
  #include "sway/input/cursor.h"
  #include "sway/input/seat.h"
 +#include "sway/input/workspace_drop.h"
-
+ 
  struct seatop_move_floating_event {
  	struct sway_container *con;
 @@ -13,7 +14,9 @@ static void finalize_move(struct sway_seat *seat) {
-
+ 
  	// We "move" the container to its own location
  	// so it discovers its output again.
 -	container_floating_move_to(e->con, e->con->pending.x, e->con->pending.y);
@@ -127,18 +192,29 @@ index 37b7aad..9ac0578 100644
 +		container_floating_move_to(e->con, e->con->pending.x, e->con->pending.y);
 +	}
  	transaction_commit_dirty();
-
+ 
  	e->con->animation_state.seat_is_moving_float = false;
-@@ -78,6 +81,7 @@ void seatop_begin_move_floating(struct sway_seat *seat,
-
+@@ -42,6 +45,10 @@ static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
+ 
+ 	e->con->animation_state.seat_is_moving_float = true;
+ 
++	struct wlr_surface *surface = NULL;
++	double x = 0, y = 0;
++	node_at_coords(seat, cursor->x, cursor->y, &surface, &x, &y);
++	workspace_preview_drop(seat, e->con, surface, x, y);
+ 	container_floating_move_to(e->con, cursor->x - e->dx, cursor->y - e->dy);
+ 	transaction_commit_dirty();
+ }
+@@ -78,6 +85,7 @@ void seatop_begin_move_floating(struct sway_seat *seat,
+ 
  	seat->seatop_impl = &seatop_impl;
  	seat->seatop_data = e;
 +	seat->workspace_dragging = true;
-
+ 
  	container_raise_floating(con);
  	transaction_commit_dirty();
 diff --git a/sway/input/seatop_move_tiling.c b/sway/input/seatop_move_tiling.c
-index 69fbe6b..6bb4e32 100644
+index 69fbe6b..33f3919 100644
 --- a/sway/input/seatop_move_tiling.c
 +++ b/sway/input/seatop_move_tiling.c
 @@ -4,6 +4,7 @@
@@ -149,10 +225,49 @@ index 69fbe6b..6bb4e32 100644
  #include "sway/ipc-server.h"
  #include "sway/output.h"
  #include "sway/tree/arrange.h"
-@@ -347,6 +348,12 @@ static bool is_parallel(enum sway_container_layout layout,
+@@ -55,8 +56,6 @@ static void handle_motion_prethreshold(struct sway_seat *seat) {
+ 
+ 	// If the threshold has been exceeded, start the actual drag
+ 	if ((cx - sx) * (cx - sx) + (cy - sy) * (cy - sy) > threshold) {
+-		wlr_scene_node_set_enabled(&e->indicator_rect->node, true);
+-		wlr_scene_node_set_enabled(&e->indicator_blur->node, true);
+ 		e->threshold_reached = true;
+ 		cursor_set_image(seat->cursor, "grab", NULL);
+ 	}
+@@ -181,11 +180,12 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
+ 	struct seatop_move_tiling_event *e = seat->seatop_data;
+ 	e->split_target = false;
+ 	struct wlr_surface *surface = NULL;
+-	double sx, sy;
++	double sx = 0, sy = 0;
+ 	struct sway_cursor *cursor = seat->cursor;
+ 	struct sway_node *node = node_at_coords(seat,
+ 			cursor->cursor->x, cursor->cursor->y, &surface, &sx, &sy);
+ 
++	workspace_preview_drop(seat, e->con, surface, sx, sy);
+ 	if (!node) {
+ 		// Eg. hovered over a layer surface such as swaybar
+ 		e->target_node = NULL;
+@@ -329,10 +329,13 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
+ 
+ static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
+ 	struct seatop_move_tiling_event *e = seat->seatop_data;
++	if (!e->threshold_reached) {
++		handle_motion_prethreshold(seat);
++	}
+ 	if (e->threshold_reached) {
+ 		handle_motion_postthreshold(seat);
+-	} else {
+-		handle_motion_prethreshold(seat);
++		wlr_scene_node_set_enabled(&e->indicator_rect->node, e->target_node != NULL);
++		wlr_scene_node_set_enabled(&e->indicator_blur->node, e->target_node != NULL);
+ 	}
+ 	transaction_commit_dirty();
+ }
+@@ -347,6 +350,12 @@ static bool is_parallel(enum sway_container_layout layout,
  static void finalize_move(struct sway_seat *seat) {
  	struct seatop_move_tiling_event *e = seat->seatop_data;
-
+ 
 +	if ((e->threshold_reached || seat->workspace_drag_target) &&
 +			workspace_finish_drop(seat, e->con)) {
 +		seatop_begin_default(seat);
@@ -162,28 +277,31 @@ index 69fbe6b..6bb4e32 100644
  	if (!e->target_node) {
  		seatop_begin_default(seat);
  		return;
-@@ -499,6 +506,7 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
-
+@@ -499,6 +508,7 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
+ 
  	seat->seatop_impl = &seatop_impl;
  	seat->seatop_data = e;
 +	seat->workspace_dragging = true;
-
+ 
  	container_raise_floating(con);
  	transaction_commit_dirty();
 diff --git a/sway/input/workspace_drop.c b/sway/input/workspace_drop.c
 new file mode 100644
-index 0000000..3c29747
+index 0000000..fa79d20
 --- /dev/null
 +++ b/sway/input/workspace_drop.c
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,192 @@
 +#include <json-c/json.h>
 +#include <limits.h>
++#include <math.h>
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
++#include <sys/stat.h>
 +#include <wayland-server-core.h>
 +#include <wlr/types/wlr_cursor.h>
 +#include <wlr/types/wlr_layer_shell_v1.h>
++#include "sway/config.h"
 +#include "sway/desktop/transaction.h"
 +#include "sway/input/cursor.h"
 +#include "sway/input/seat.h"
@@ -192,11 +310,26 @@ index 0000000..3c29747
 +#include "sway/tree/arrange.h"
 +#include "sway/tree/workspace.h"
 +
-+static struct sway_workspace *waybar_workspace_at_cursor(struct sway_seat *seat) {
-+	struct wlr_cursor *cursor = seat->cursor->cursor;
-+	struct wlr_surface *surface = NULL;
-+	double x, y;
-+	node_at_coords(seat, cursor->x, cursor->y, &surface, &x, &y);
++struct sway_workspace_drop {
++	struct wlr_scene_rect *indicator;
++	json_object *targets;
++	struct stat map_stat;
++};
++
++void workspace_clear_drop(struct sway_seat *seat) {
++	struct sway_workspace_drop *drop = seat->workspace_drop;
++	if (!drop) {
++		return;
++	}
++	if (drop->indicator) {
++		wlr_scene_node_destroy(&drop->indicator->node);
++	}
++	json_object_put(drop->targets);
++	free(drop);
++	seat->workspace_drop = NULL;
++}
++
++static json_object *waybar_targets(struct sway_seat *seat, struct wlr_surface *surface) {
 +	struct wlr_layer_surface_v1 *layer = toplevel_layer_surface_from_surface(surface);
 +	if (!layer || layer->surface != surface || strcmp(layer->namespace, "waybar")) {
 +		return NULL;
@@ -213,38 +346,108 @@ index 0000000..3c29747
 +	if (length < 0 || (size_t)length >= sizeof(path)) {
 +		return NULL;
 +	}
-+	json_object *targets = json_object_from_file(path);
-+	if (!json_object_is_type(targets, json_type_array)) {
-+		json_object_put(targets);
++	struct stat updated;
++	if (stat(path, &updated) < 0) {
 +		return NULL;
 +	}
-+	struct sway_workspace *workspace = NULL;
++	struct sway_workspace_drop *drop = seat->workspace_drop;
++	if (!drop) {
++		drop = calloc(1, sizeof(*drop));
++		if (!drop) {
++			return NULL;
++		}
++		seat->workspace_drop = drop;
++	}
++	// Waybar publishes by replacing this file. Parse only after replacement.
++	const struct stat *cached = &drop->map_stat;
++	if (cached->st_dev != updated.st_dev || cached->st_ino != updated.st_ino ||
++			cached->st_mtim.tv_sec != updated.st_mtim.tv_sec ||
++			cached->st_mtim.tv_nsec != updated.st_mtim.tv_nsec) {
++		json_object_put(drop->targets);
++		drop->targets = json_object_from_file(path);
++		drop->map_stat = updated;
++	}
++	return json_object_is_type(drop->targets, json_type_array) ? drop->targets : NULL;
++}
++
++static struct sway_workspace *waybar_workspace_at(struct sway_seat *seat,
++		struct wlr_surface *surface, double x, double y, struct wlr_box *button) {
++	json_object *targets = waybar_targets(seat, surface);
++	if (!targets) {
++		return NULL;
++	}
 +	for (size_t index = 0; index < json_object_array_length(targets); ++index) {
 +		json_object *target = json_object_array_get_idx(targets, index);
-+		int left = json_object_get_int(json_object_object_get(target, "x"));
-+		int top = json_object_get_int(json_object_object_get(target, "y"));
-+		int width = json_object_get_int(json_object_object_get(target, "width"));
-+		int height = json_object_get_int(json_object_object_get(target, "height"));
++		struct wlr_box bounds = {
++			.x = json_object_get_int(json_object_object_get(target, "x")),
++			.y = json_object_get_int(json_object_object_get(target, "y")),
++			.width = json_object_get_int(json_object_object_get(target, "width")),
++			.height = json_object_get_int(json_object_object_get(target, "height")),
++		};
 +		const char *name = json_object_get_string(json_object_object_get(target, "workspace"));
-+		if (name && x >= left && x - left < width && y >= top && y - top < height) {
-+			workspace = workspace_by_name(name);
-+			break;
++		if (name && wlr_box_contains_point(&bounds, x, y)) {
++			*button = bounds;
++			return workspace_by_name(name);
 +		}
 +	}
-+	json_object_put(targets);
-+	return workspace;
++	return NULL;
++}
++
++static bool can_drop(struct sway_container *con, struct sway_workspace *workspace) {
++	struct sway_workspace *previous = con->pending.workspace;
++	return workspace && previous &&
++		!(container_is_sticky_or_child(con) && workspace->output == previous->output);
++}
++
++void workspace_preview_drop(struct sway_seat *seat, struct sway_container *con,
++		struct wlr_surface *surface, double x, double y) {
++	struct wlr_box button;
++	struct sway_workspace *workspace = waybar_workspace_at(seat, surface, x, y, &button);
++	struct sway_workspace_drop *drop = seat->workspace_drop;
++	if (!can_drop(con, workspace) || button.width < 12 || button.height < 8 ||
++			(workspace == con->pending.workspace && !container_is_floating(con))) {
++		if (drop && drop->indicator) {
++			wlr_scene_node_set_enabled(&drop->indicator->node, false);
++		}
++		return;
++	}
++
++	const float *accent = config->border_colors.focused.indicator;
++	// Use an inverse accent if the bar already fills the focused button.
++	float contrast = (accent[0] * 0.2126f + accent[1] * 0.7152f + accent[2] * 0.0722f)
++		> 0.55f ? 0.06f : 0.96f;
++	float inverse[4] = { contrast, contrast, contrast, 1.0f };
++	const float *color = workspace == seat_get_focused_workspace(seat) ? inverse : accent;
++	struct wlr_cursor *cursor = seat->cursor->cursor;
++	if (!drop->indicator) {
++		drop->indicator = wlr_scene_rect_create(seat->scene_tree, button.width - 8, 3, color);
++		if (!drop->indicator) {
++			return;
++		}
++		wlr_scene_rect_set_corner_radii(drop->indicator, corner_radii_all(1));
++	}
++	wlr_scene_rect_set_color(drop->indicator, color);
++	wlr_scene_rect_set_size(drop->indicator, button.width - 8, 3);
++	wlr_scene_node_set_position(&drop->indicator->node,
++		lround(cursor->x - x) + button.x + 4,
++		lround(cursor->y - y) + button.y + button.height - 5);
++	wlr_scene_node_set_enabled(&drop->indicator->node, true);
 +}
 +
 +bool workspace_finish_drop(struct sway_seat *seat, struct sway_container *con) {
-+	struct sway_workspace *workspace = waybar_workspace_at_cursor(seat);
++	struct wlr_cursor *cursor = seat->cursor->cursor;
++	struct wlr_surface *surface = NULL;
++	double x = 0, y = 0;
++	struct wlr_box button;
++	node_at_coords(seat, cursor->x, cursor->y, &surface, &x, &y);
++	struct sway_workspace *workspace = waybar_workspace_at(seat, surface, x, y, &button);
 +	bool center_on_drop = workspace && container_is_floating(con);
 +	struct sway_workspace *focused = seat_get_focused_workspace(seat);
 +	if (!workspace && focused && focused->node.id == seat->workspace_drag_target) {
 +		workspace = focused;
 +	}
 +	struct sway_workspace *previous = con->pending.workspace;
-+	if (!workspace || !previous ||
-+			(container_is_sticky_or_child(con) && workspace->output == previous->output)) {
++	if (!can_drop(con, workspace)) {
 +		return false;
 +	}
 +	if (workspace == previous) {
@@ -281,10 +484,10 @@ index 0000000..3c29747
 +	return true;
 +}
 diff --git a/sway/meson.build b/sway/meson.build
-index 3eeba5c..bff5f98 100644
+index ecd2865..6120968 100644
 --- a/sway/meson.build
 +++ b/sway/meson.build
-@@ -33,6 +33,7 @@ sway_sources = files(
+@@ -32,6 +32,7 @@ sway_sources = files(
  	'input/seatop_default.c',
  	'input/seatop_down.c',
  	'input/seatop_move_floating.c',
@@ -292,3 +495,16 @@ index 3eeba5c..bff5f98 100644
  	'input/seatop_move_tiling.c',
  	'input/seatop_resize_floating.c',
  	'input/seatop_resize_tiling.c',
+diff --git a/sway/tree/workspace.c b/sway/tree/workspace.c
+index f3358b3..de6a446 100644
+--- a/sway/tree/workspace.c
++++ b/sway/tree/workspace.c
+@@ -222,6 +222,8 @@ struct sway_workspace *workspace_create(struct sway_output *output,
+ 	ws->output_priority = create_list();
+ 
+ 	ws->animation_state.animation = init_animation(ws);
++	// Settle a workspace switch in about 125 ms at Dmon's 220 ms default.
++	ws->animation_state.animation.speed = 1.75f;
+ 	ws->animation_state.from_alpha = 1.0f;
+ 	ws->animation_state.to_alpha = 1.0f;
+ 

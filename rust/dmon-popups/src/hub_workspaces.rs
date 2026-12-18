@@ -3,7 +3,15 @@ use serde_json::Value;
 
 pub struct Group {
     pub workspace: Item,
+    pub focused: bool,
     pub windows: Vec<Item>,
+}
+
+pub fn snapshot() -> Option<Vec<Group>> {
+    let spaces = sway::ask("workspaces", "").ok()?;
+    let tree = sway::ask("tree", "").ok()?;
+    tree.as_object()?;
+    Some(from_sway(spaces.as_array()?, &tree))
 }
 
 pub fn from_sway(spaces: &[Value], tree: &Value) -> Vec<Group> {
@@ -12,21 +20,17 @@ pub fn from_sway(spaces: &[Value], tree: &Value) -> Vec<Group> {
         .filter_map(|space| {
             let name = space["name"].as_str()?;
             let focused = space["focused"] == true;
-            let place = space["output"].as_str().unwrap_or("");
-            let detail = if focused {
-                format!("{place} · Current")
-            } else {
-                place.to_owned()
-            };
+            let output = space["output"].as_str().unwrap_or("");
             Some(Group {
                 workspace: Item::new(
                     &format!("@ws:{name}"),
                     &format!("Workspace {name}"),
-                    &detail,
+                    output,
                     "dmon-screen",
                     if focused { "lime" } else { "" },
                     "",
                 ),
+                focused,
                 windows: Vec::new(),
             })
         })
@@ -81,6 +85,7 @@ pub fn from_sway(spaces: &[Value], tree: &Value) -> Vec<Group> {
         });
         group.windows.sort_by_key(|item| item.title.to_lowercase());
     });
+    groups.sort_by_key(|group| !group.focused);
     groups
 }
 
@@ -91,7 +96,7 @@ mod tests {
 
     #[test]
     fn tracks_wayland_and_x11_windows_by_container_and_skips_scratchpad() {
-        let spaces = [json!({"name":"1","focused":true}), json!({"name":"Code"})];
+        let spaces = [json!({"name":"Code"}), json!({"name":"1","focused":true})];
         let tree = json!({"nodes":[
             {"type":"output","nodes":[
                 {"type":"workspace","name":"1","nodes":[{"type":"con","nodes":[
@@ -105,6 +110,7 @@ mod tests {
         ]});
         let groups = from_sway(&spaces, &tree);
         assert_eq!(groups.len(), 2);
+        assert!(groups[0].focused);
         assert_eq!(groups[0].windows[0].id, "@win:17");
         assert_eq!(groups[1].windows[0].id, "@win:24");
         assert_eq!(groups[1].windows[0].description, "App");
