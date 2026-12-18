@@ -112,6 +112,13 @@ pub fn main() -> i32 {
             if params.n_children() < 4 {
                 return;
             }
+            // Hub and Launcher already show their own toast before calling GIO.
+            if params.try_child_value(4).and_then(|extra| extra.get::<HashMap<String, glib::Variant>>())
+                .and_then(|extra| extra.get("origin-prgname")?.get::<Vec<u8>>())
+                .is_some_and(|name| name.strip_suffix(&[0]).unwrap_or(&name) == b"dmon-popups")
+            {
+                return;
+            }
             let raw = params.child_value(0);
             let Ok(bytes) = raw.fixed_array::<u8>() else { return };
             let end = bytes.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
