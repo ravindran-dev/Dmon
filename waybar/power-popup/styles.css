@@ -116,6 +116,41 @@ box.power-toggle-row {
   padding: 7px 10px;
 }
 
+.power-toggle-row switch {
+  min-width: 44px;
+  min-height: 22px;
+  background-color: @elevated;
+  background-image: none;
+  border: 1px solid @border;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+.power-toggle-row switch:checked {
+  background-color: @accent;
+  border-color: @accent;
+}
+
+.power-toggle-row switch image {
+  color: transparent;
+  -gtk-icon-shadow: none;
+}
+
+.power-toggle-row switch slider {
+  min-width: 18px;
+  min-height: 18px;
+  margin: 1px;
+  background-color: @fg2;
+  background-image: none;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+.power-toggle-row switch:checked slider {
+  background-color: @on_accent;
+}
+
 .toggle-icon {
   font-size: 15px;
   color: @fg2;

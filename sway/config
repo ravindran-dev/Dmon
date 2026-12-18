@@ -58,6 +58,8 @@ exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" sni-watcher
 exec_always sh -c 'tokens="${XDG_CONFIG_HOME:-$HOME/.config}/dmon/theme/tokens.json"; if [ -f "$tokens" ]; then mode="$(jq -r .mode "$tokens" 2>/dev/null || (grep -q mode...light "$tokens" && echo light || echo dark))"; [ "$mode" = light ] || mode=dark; gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode"; cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)"; if [ "$mode" = light ]; then case "$cur" in *Adwaita-dark*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita;; *Breeze-Dark*) gsettings set org.gnome.desktop.interface gtk-theme Breeze;; esac; else case "$cur" in *Adwaita-dark*|*Breeze-Dark*) ;; *Adwaita*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark;; *Breeze*) gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark;; esac; fi; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark; fi'
 # The sway bar lives in ~/.config/sway/waybar so the Hyprland waybar setup in
 # ~/.config/waybar stays untouched.
+# Lion roar when the desktop starts (exec, not exec_always: not replayed on reload). Delete this line to mute.
+exec sh -c 'f="${XDG_DATA_HOME:-$HOME/.local/share}/dmon/assets/sounds/dmon-roar.wav"; [ -f "$f" ] && exec pw-play --volume 0.6 "$f"'
 # waybar-run.sh shields the bar from early refresh signals and restarts it if it dies.
 exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar-run.sh"
 # mako owns notifications in sway; swaync (Hyprland's daemon) is D-Bus
