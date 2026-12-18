@@ -386,6 +386,7 @@ fn wrapped(text: &str, class: &str, lines: i32) -> gtk::Label {
 fn icon_button(glyph: &str, tip: &str, classes: &[&str], clicked: impl Fn() + 'static) -> gtk::Button {
     let button = gtk::Button::with_label(glyph);
     button.set_tooltip_text(Some(tip));
+    ui::accessible_name(&button, tip);
     for class in classes {
         button.style_context().add_class(class);
     }
@@ -548,15 +549,15 @@ impl View {
         }
         head.pack_start(&boxed(Horizontal, 0, &[]), true, true, 0);
         let ids = g.notes.iter().map(|n| (n.id, n.unread)).collect();
-        let tip = format!("Clear {title}");
-        head.pack_start(&self.dismiss_button(&tip, ids, &["notif-dismiss", "jak-close"]), false, false, 0);
+        let tip = if clusters.len() == 1 { format!("Dismiss {title} notification") } else { format!("Dismiss all from {title}") };
+        head.pack_start(&self.dismiss_button(&tip, ids), false, false, 0);
         stack.pack_start(&head, false, false, 0);
 
         let shown = if expanded { clusters.len() } else { 1 };
         for cluster in clusters.iter().take(shown) {
             let app = &cluster.note.app;
             let source = (several_apps && app.to_lowercase() != title.to_lowercase()).then_some(app.as_str());
-            stack.pack_start(&self.item(cluster, source), false, false, 0);
+            stack.pack_start(&self.item(cluster, source, clusters.len() > 1), false, false, 0);
         }
         outer.pack_start(&stack, false, false, 0);
         if clusters.len() > 1 && !expanded {
@@ -571,7 +572,7 @@ impl View {
         outer
     }
 
-    fn item(self: &Rc<Self>, cluster: &Cluster, source: Option<&str>) -> gtk::Box {
+    fn item(self: &Rc<Self>, cluster: &Cluster, source: Option<&str>, show_dismiss: bool) -> gtk::Box {
         use gtk::Orientation::{Horizontal, Vertical};
         let note = &cluster.note;
         let row = boxed(Horizontal, 0, &["notif-item"]);
@@ -633,17 +634,17 @@ impl View {
             inner.pack_start(&bar, false, false, 0);
         }
         row.pack_start(&inner, true, true, 0);
-        if cluster.ids.iter().any(|(id, _)| id.is_some()) {
-            let button = self.dismiss_button("Clear", cluster.ids.clone(), &["notif-dismiss", "item", "jak-close"]);
+        if show_dismiss && cluster.ids.iter().any(|(id, _)| id.is_some()) {
+            let button = self.dismiss_button("Dismiss this notification", cluster.ids.clone());
             button.set_valign(gtk::Align::Start);
             row.pack_start(&button, false, false, 0);
         }
         row
     }
 
-    fn dismiss_button(self: &Rc<Self>, tip: &str, ids: Ids, classes: &[&str]) -> gtk::Button {
+    fn dismiss_button(self: &Rc<Self>, tip: &str, ids: Ids) -> gtk::Button {
         let view = Rc::downgrade(self);
-        icon_button("\u{F0156}", tip, classes, move || {
+        icon_button("×", tip, &["notif-close", "notif-dismiss"], move || {
             let mut cleared = Cleared::load();
             for (id, unread) in &ids {
                 let Some(id) = id else { continue };
@@ -737,7 +738,7 @@ pub fn build(handle: Handle) -> Popup {
         ui::open_popup_from(handle, &["hub", "--settings", "notifications"]);
     });
     head.pack_start(&settings, false, false, 0);
-    let close = icon_button("\u{F0156}", "Close (Esc)", &["notif-icon-btn"], move || ui::close_later(handle));
+    let close = icon_button("×", "Close Notification Center (Esc)", &["notif-close", "notif-close-panel"], move || ui::close_later(handle));
     head.pack_start(&close, false, false, 0);
     root.pack_start(&head, false, false, 0);
     root.pack_start(&crate::notification_mute::row(), false, false, 0);
