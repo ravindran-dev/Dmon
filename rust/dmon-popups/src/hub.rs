@@ -1931,8 +1931,7 @@ fn build_search(hub: &Rc<Hub>) -> gtk::Overlay {
 
 pub fn build(handle: Handle) -> Popup {
     let workspaces = host::arg_value("--section").as_deref() == Some("workspaces");
-    let fade_ms = if workspaces { 105 } else { 180 };
-    let Card { window, reveal } = ui::card(handle, "Dmon Command Hub", "dmon-hub-window", "dmon-command-hub", fade_ms);
+    let Card { window, reveal } = ui::card(handle, "Dmon Command Hub", "dmon-hub-window", "dmon-command-hub", 180);
     set_class(&window, "hub-window-reduced", !motion::motion_enabled());
     let monitor = anchor::active_monitor(&window);
     let bounds = monitor.as_ref().map_or((PANEL.0 + 48, PANEL.1 + 90), |m| (m.geometry().width(), m.geometry().height()));

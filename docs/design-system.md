@@ -69,7 +69,6 @@ monogram preserves the small SVG master's geometry and uses the active
 | small transitions (capsules, rows) | 120-200 ms |
 | popovers | 150-220 ms |
 | window open/close/move (swayfx) | 220 ms |
-| workspace switch (Dmon SwayFX) | ~125 ms |
 | boot intro | ~1.85 s; loader loop 1.4 s |
 
 `dmon motion full|reduced|off` sets `appearance.motion` and applies swayfx

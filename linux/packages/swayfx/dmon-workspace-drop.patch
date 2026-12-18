@@ -1,15 +1,3 @@
-diff --git a/include/sway/animation_manager.h b/include/sway/animation_manager.h
-index 98f1829..8973904 100644
---- a/include/sway/animation_manager.h
-+++ b/include/sway/animation_manager.h
-@@ -13,6 +13,7 @@ struct animation {
- 	float progress;
- 	void *data;
- 	float multiplier;
-+	float speed;
- 	bool initialized;
- 	void (*update)(void *);
- 	void (*complete)(void *);
 diff --git a/include/sway/input/seat.h b/include/sway/input/seat.h
 index 0766e71..35a4f7c 100644
 --- a/include/sway/input/seat.h
@@ -68,28 +56,6 @@ index 5a36df8..ad4bac5 100644
  struct sway_view;
  
  enum wlr_direction;
-diff --git a/sway/animation_manager.c b/sway/animation_manager.c
-index e5adc5a..3ef0065 100644
---- a/sway/animation_manager.c
-+++ b/sway/animation_manager.c
-@@ -20,6 +20,7 @@ struct animation init_animation(void *data) {
- 		.data = data,
- 		.progress = 0.0f,
- 		.multiplier = 0.0f,
-+		.speed = 1.0f,
- 		.initialized = false,
- 		.update = NULL,
- 		.complete = NULL,
-@@ -33,7 +34,8 @@ static float ease_out_cubic(float p) {
- static int animation_timer() {
- 	struct animation *animation, *tmp;
- 	wl_list_for_each_reverse_safe(animation, tmp, &animation_manager.animations, link) {
--		animation->progress = MIN(animation->progress + animation_manager.progress_delta, 1.0f);
-+		animation->progress = MIN(animation->progress +
-+			animation_manager.progress_delta * animation->speed, 1.0f);
- 		animation->multiplier = ease_out_cubic(animation->progress);
- 
- 		if (animation->update) {
 diff --git a/sway/commands/move.c b/sway/commands/move.c
 index 8ea7c58..78da11d 100644
 --- a/sway/commands/move.c
@@ -495,16 +461,3 @@ index ecd2865..6120968 100644
  	'input/seatop_move_tiling.c',
  	'input/seatop_resize_floating.c',
  	'input/seatop_resize_tiling.c',
-diff --git a/sway/tree/workspace.c b/sway/tree/workspace.c
-index f3358b3..de6a446 100644
---- a/sway/tree/workspace.c
-+++ b/sway/tree/workspace.c
-@@ -222,6 +222,8 @@ struct sway_workspace *workspace_create(struct sway_output *output,
- 	ws->output_priority = create_list();
- 
- 	ws->animation_state.animation = init_animation(ws);
-+	// Settle a workspace switch in about 125 ms at Dmon's 220 ms default.
-+	ws->animation_state.animation.speed = 1.75f;
- 	ws->animation_state.from_alpha = 1.0f;
- 	ws->animation_state.to_alpha = 1.0f;
- 
