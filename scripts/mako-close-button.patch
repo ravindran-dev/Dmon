@@ -1,0 +1,380 @@
+diff --git a/include/notification.h b/include/notification.h
+index 09c6929..3ee2df3 100644
+--- a/include/notification.h
++++ b/include/notification.h
+@@ -49,6 +49,7 @@ struct mako_notification {
+ 	bool slide_pending;
+ 	int64_t slide_start_ms;
+ 	struct mako_hotspot hotspot;
++	struct mako_hotspot close_hotspot;
+ 	struct mako_timer *timer;
+ };
+ 
+diff --git a/include/surface.h b/include/surface.h
+index 4193bd7..461c4fa 100644
+--- a/include/surface.h
++++ b/include/surface.h
+@@ -6,6 +6,7 @@
+ struct mako_state;
+ struct mako_surface;
+ 
++void clear_surface_input(struct mako_surface *surface);
+ void destroy_surface(struct mako_surface *surface);
+ struct mako_surface *create_surface(struct mako_state *state, const char *output,
+ 		enum zwlr_layer_shell_v1_layer layer, uint32_t anchor);
+diff --git a/render.c b/render.c
+index a8f76f8..76b6539 100644
+--- a/render.c
++++ b/render.c
+@@ -14,6 +14,8 @@
+ 
+ #define M_PI 3.14159265358979323846
+ 
++enum { CLOSE_SIZE = 26, CLOSE_INSET = 8 };
++
+ // HiDPI conventions: local variables are in surface-local coordinates, unless
+ // they have a "buffer_" prefix, in which case they are in buffer-local
+ // coordinates.
+@@ -97,9 +99,48 @@ static void set_font_options(cairo_t *cairo, struct mako_surface *surface) {
+ 	cairo_font_options_destroy(fo);
+ }
+ 
+-static int render_notification(cairo_t *cairo, struct mako_state *state, struct mako_surface *surface,
++static void draw_close_button(cairo_t *cairo, struct mako_surface *surface,
++		struct mako_notification *notif, int scale) {
++	struct mako_hotspot *button = &notif->close_hotspot;
++	bool hover = false;
++	struct mako_seat *seat;
++	wl_list_for_each(seat, &surface->state->seats, link) {
++		if (seat->pointer.surface == surface &&
++				hotspot_at(button, seat->pointer.x, seat->pointer.y)) {
++			hover = true;
++			break;
++		}
++	}
++
++	double cx = (button->x + CLOSE_SIZE / 2.0) * scale;
++	double cy = (button->y + CLOSE_SIZE / 2.0) * scale;
++	uint32_t text = notif->style.colors.text;
++	cairo_save(cairo);
++	cairo_new_path(cairo);
++	cairo_arc(cairo, cx, cy, (CLOSE_SIZE / 2.0 - 1) * scale, 0, 2 * M_PI);
++	set_source_u32(cairo, notif->style.colors.background | 0xFF);
++	cairo_fill_preserve(cairo);
++	set_source_u32(cairo, (text & 0xFFFFFF00) | (hover ? 0x3D : 0x19));
++	cairo_fill_preserve(cairo);
++	set_source_u32(cairo, (text & 0xFFFFFF00) | (hover ? 0xBF : 0x66));
++	cairo_set_line_width(cairo, scale);
++	cairo_stroke(cairo);
++
++	double d = 3.5 * scale;
++	cairo_move_to(cairo, cx - d, cy - d);
++	cairo_line_to(cairo, cx + d, cy + d);
++	cairo_move_to(cairo, cx + d, cy - d);
++	cairo_line_to(cairo, cx - d, cy + d);
++	set_source_u32(cairo, text);
++	cairo_set_line_cap(cairo, CAIRO_LINE_CAP_ROUND);
++	cairo_set_line_width(cairo, 1.6 * scale);
++	cairo_stroke(cairo);
++	cairo_restore(cairo);
++}
++
++static int render_notification(cairo_t *cairo, struct mako_surface *surface,
+ 		struct mako_style *style, const char *text, struct mako_icon *icon, int offset_y, int scale,
+-		struct mako_hotspot *hotspot, int progress, int slide_offset) {
++		struct mako_notification *notif, int slide_offset) {
+ 	int border_size = 2 * style->border_size;
+ 	int padding_height = style->padding.top + style->padding.bottom;
+ 	int padding_width = style->padding.left + style->padding.right;
+@@ -145,6 +186,11 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 		text_layout_width -= style->icon_location == MAKO_ICON_LOCATION_LEFT ?
+ 			(style->padding.left * 2) : (style->padding.right * 2);
+ 	}
++	int close_column = 0;
++	if (notif && text_layout_width >= CLOSE_SIZE + CLOSE_INSET + 24) {
++		close_column = CLOSE_SIZE + CLOSE_INSET;
++		text_layout_width -= close_column;
++	}
+ 	double text_layout_height = style->height - border_size - padding_height;
+ 	if (icon && icon_vertical) {
+ 		text_layout_height -= icon->height;
+@@ -214,6 +260,9 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 	if (notif_height < radius_top_right + radius_bottom_right) {
+ 		notif_height = radius_top_right + radius_bottom_right + border_size;
+ 	}
++	if (close_column && notif_height < border_size + CLOSE_SIZE + 2 * CLOSE_INSET) {
++		notif_height = border_size + CLOSE_SIZE + 2 * CLOSE_INSET;
++	}
+ 
+ 	int notif_background_width = notif_width - style->border_size;
+ 
+@@ -239,6 +288,7 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 	// it to the rounded rectangle we drew for the background. We also inset it
+ 	// a bit further so that 0 and 100 percent are aligned to the inside edge
+ 	// of the border and we can actually see the whole range.
++	int progress = notif ? notif->progress : 0;
+ 	int progress_width =
+ 		(notif_background_width - style->border_size) * progress / 100;
+ 	if (progress_width < 0) {
+@@ -281,7 +331,7 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 		double ypos_center = offset_y + style->border_size +
+ 			(notif_height - icon->height - border_size) / 2;
+ 		double xpos_center = offset_x + style->border_size +
+-			(notif_width - icon->width - border_size) / 2;
++			(notif_width - icon->width - border_size - close_column) / 2;
+ 
+ 		switch (style->icon_location) {
+ 		case MAKO_ICON_LOCATION_LEFT:
+@@ -291,7 +341,7 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 			break;
+ 		case MAKO_ICON_LOCATION_RIGHT:
+ 			xpos = offset_x + notif_width - style->border_size -
+-				style->padding.right - icon->width;
++				style->padding.right - icon->width - close_column;
+ 			ypos = ypos_center;
+ 			break;
+ 		case MAKO_ICON_LOCATION_TOP:
+@@ -313,7 +363,7 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 	}
+ 
+ 	if (icon_vertical) {
+-		text_x = (notif_width - text_width - border_size) / 2;
++		text_x = (notif_width - text_width - border_size - close_column) / 2;
+ 	} else {
+ 		text_y = (notif_height - text_height - border_size) / 2;
+ 	}
+@@ -328,7 +378,8 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 	pango_cairo_show_layout(cairo, layout);
+ 
+ 	// Update hotspot with calculated location
+-	if (hotspot != NULL) {
++	if (notif != NULL) {
++		struct mako_hotspot *hotspot = &notif->hotspot;
+ 		hotspot->x = offset_x;
+ 		hotspot->y = offset_y;
+ 		hotspot->width = notif_width;
+@@ -336,6 +387,15 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+ 			hotspot->width = offset_x < surface->width ? surface->width - offset_x : 0;
+ 		}
+ 		hotspot->height = notif_height;
++		if (close_column) {
++			notif->close_hotspot = (struct mako_hotspot) {
++				.x = offset_x + notif_width - style->border_size - CLOSE_INSET - CLOSE_SIZE,
++				.y = offset_y + style->border_size + CLOSE_INSET,
++				.width = CLOSE_SIZE,
++				.height = CLOSE_SIZE,
++			};
++			draw_close_button(cairo, surface, notif, scale);
++		}
+ 	}
+ 
+ 	g_object_unref(layout);
+@@ -378,6 +438,8 @@ bool render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 		if (notif->surface != surface) {
+ 			continue;
+ 		}
++		notif->hotspot = (struct mako_hotspot){0};
++		notif->close_hotspot = (struct mako_hotspot){0};
+ 		++total_notifications;
+ 
+ 		// Immediately before rendering we need to re-match all of the criteria
+@@ -448,8 +510,7 @@ bool render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 
+ 		struct mako_icon *icon = (style->icons) ? notif->icon : NULL;
+ 		int notif_height = render_notification(
+-			cairo, state, surface, style, text, icon, total_height, scale,
+-			&notif->hotspot, notif->progress, slide_offset);
++			cairo, surface, style, text, icon, total_height, scale, notif, slide_offset);
+ 		free(text);
+ 
+ 		int notif_width =
+@@ -501,7 +562,7 @@ bool render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+ 			format_text(style->format, text, format_hidden_text, &data);
+ 
+ 			int hidden_height = render_notification(
+-				cairo, state, surface, style, text, NULL, total_height, scale, NULL, 0, 0);
++				cairo, surface, style, text, NULL, total_height, scale, NULL, 0);
+ 			free(text);
+ 
+ 			total_height += hidden_height;
+diff --git a/surface.c b/surface.c
+index 96acaad..e3d6444 100644
+--- a/surface.c
++++ b/surface.c
+@@ -3,8 +3,24 @@
+ 
+ #include "mako.h"
+ #include "surface.h"
++#include "wayland.h"
++
++void clear_surface_input(struct mako_surface *surface) {
++	struct mako_seat *seat;
++	wl_list_for_each(seat, &surface->state->seats, link) {
++		if (seat->pointer.surface == surface) {
++			seat->pointer.surface = NULL;
++		}
++		for (size_t i = 0; i < MAX_TOUCHPOINTS; ++i) {
++			if (seat->touch.pts[i].surface == surface) {
++				seat->touch.pts[i].surface = NULL;
++			}
++		}
++	}
++}
+ 
+ void destroy_surface(struct mako_surface *surface) {
++	clear_surface_input(surface);
+ 	if (surface->layer_surface != NULL) {
+ 		zwlr_layer_surface_v1_destroy(surface->layer_surface);
+ 	}
+diff --git a/wayland.c b/wayland.c
+index f019241..f25820e 100644
+--- a/wayland.c
++++ b/wayland.c
+@@ -1,5 +1,6 @@
+ #include <assert.h>
+ #include <errno.h>
++#include <linux/input-event-codes.h>
+ #include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -102,6 +103,26 @@ static struct mako_surface *get_surface(struct mako_state *state,
+ 	return NULL;
+ }
+ 
++static struct mako_notification *notification_at(struct mako_surface *surface,
++		int32_t x, int32_t y) {
++	if (!surface) {
++		return NULL;
++	}
++	struct mako_notification *notif;
++	wl_list_for_each(notif, &surface->state->notifications, link) {
++		if (notif->surface == surface && hotspot_at(&notif->hotspot, x, y)) {
++			return notif;
++		}
++	}
++	return NULL;
++}
++
++static struct mako_notification *hovered_close(struct mako_seat *seat) {
++	int32_t x = seat->pointer.x, y = seat->pointer.y;
++	struct mako_notification *notif = notification_at(seat->pointer.surface, x, y);
++	return notif && hotspot_at(&notif->close_hotspot, x, y) ? notif : NULL;
++}
++
+ static void touch_handle_motion(void *data, struct wl_touch *wl_touch,
+ 		uint32_t time, int32_t id,
+ 		wl_fixed_t surface_x, wl_fixed_t surface_y) {
+@@ -128,8 +149,6 @@ static void touch_handle_down(void *data, struct wl_touch *wl_touch,
+ static void touch_handle_up(void *data, struct wl_touch *wl_touch,
+ 		uint32_t serial, uint32_t time, int32_t id) {
+ 	struct mako_seat *seat = data;
+-	struct mako_state *state = seat->state;
+-
+ 	if (id >= MAX_TOUCHPOINTS) {
+ 		return;
+ 	}
+@@ -140,14 +159,15 @@ static void touch_handle_up(void *data, struct wl_touch *wl_touch,
+ 		.serial = serial,
+ 	};
+ 
+-	struct mako_notification *notif;
+-	wl_list_for_each(notif, &state->notifications, link) {
+-		if (hotspot_at(&notif->hotspot, seat->touch.pts[id].x, seat->touch.pts[id].y)) {
+-			struct mako_surface *surface = notif->surface;
++	int32_t x = seat->touch.pts[id].x, y = seat->touch.pts[id].y;
++	struct mako_notification *notif = notification_at(ctx.surface, x, y);
++	if (notif) {
++		if (hotspot_at(&notif->close_hotspot, x, y)) {
++			close_notification(notif, MAKO_NOTIFICATION_CLOSE_DISMISSED, true);
++		} else {
+ 			notification_handle_touch(notif, &ctx);
+-			set_dirty(surface);
+-			break;
+ 		}
++		set_dirty(ctx.surface);
+ 	}
+ 
+ 	seat->touch.pts[id].surface = NULL;
+@@ -201,6 +221,9 @@ static void pointer_handle_enter(void *data, struct wl_pointer *wl_pointer,
+ 	seat->pointer.x = wl_fixed_to_int(surface_x);
+ 	seat->pointer.y = wl_fixed_to_int(surface_y);
+ 	seat->pointer.surface = get_surface(state, wl_surface);
++	if (hovered_close(seat)) {
++		set_dirty(seat->pointer.surface);
++	}
+ 
+ 	int scale = 1;
+ 
+@@ -234,37 +257,46 @@ static void pointer_handle_enter(void *data, struct wl_pointer *wl_pointer,
+ static void pointer_handle_leave(void *data, struct wl_pointer *wl_pointer,
+ 		uint32_t serial, struct wl_surface *wl_surface) {
+ 	struct mako_seat *seat = data;
++	bool was_hovered = hovered_close(seat) != NULL;
++	struct mako_surface *surface = seat->pointer.surface;
+ 	seat->pointer.surface = NULL;
++	if (was_hovered) {
++		set_dirty(surface);
++	}
+ }
+ 
+ static void pointer_handle_motion(void *data, struct wl_pointer *wl_pointer,
+ 		uint32_t time, wl_fixed_t surface_x, wl_fixed_t surface_y) {
+ 	struct mako_seat *seat = data;
++	struct mako_notification *previous = hovered_close(seat);
+ 	seat->pointer.x = wl_fixed_to_int(surface_x);
+ 	seat->pointer.y = wl_fixed_to_int(surface_y);
++	if (hovered_close(seat) != previous) {
++		set_dirty(seat->pointer.surface);
++	}
+ }
+ 
+ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
+ 		uint32_t serial, uint32_t time, uint32_t button,
+ 		uint32_t button_state) {
+ 	struct mako_seat *seat = data;
+-	struct mako_state *state = seat->state;
+-
+ 	const struct mako_binding_context ctx = {
+ 		.surface = seat->pointer.surface,
+ 		.seat = seat,
+ 		.serial = serial,
+ 	};
+ 
+-	struct mako_notification *notif;
+-	wl_list_for_each(notif, &state->notifications, link) {
+-		if (hotspot_at(&notif->hotspot, seat->pointer.x, seat->pointer.y)) {
+-			struct mako_surface *surface = notif->surface;
+-			notification_handle_button(notif, button, button_state, &ctx);
+-			set_dirty(surface);
+-			break;
+-		}
++	int32_t x = seat->pointer.x, y = seat->pointer.y;
++	struct mako_notification *notif = notification_at(ctx.surface, x, y);
++	if (!notif || button_state != WL_POINTER_BUTTON_STATE_PRESSED) {
++		return;
++	}
++	if (button == BTN_LEFT && hotspot_at(&notif->close_hotspot, x, y)) {
++		close_notification(notif, MAKO_NOTIFICATION_CLOSE_DISMISSED, true);
++	} else {
++		notification_handle_button(notif, button, button_state, &ctx);
+ 	}
++	set_dirty(ctx.surface);
+ }
+ 
+ static const struct wl_pointer_listener pointer_listener = {
+@@ -383,6 +415,7 @@ static void layer_surface_handle_closed(void *data,
+ 		struct zwlr_layer_surface_v1 *surface) {
+ 	struct mako_surface *msurface = data;
+ 
++	clear_surface_input(msurface);
+ 	zwlr_layer_surface_v1_destroy(msurface->layer_surface);
+ 	msurface->layer_surface = NULL;
+ 
+@@ -615,6 +648,7 @@ static void send_frame(struct mako_surface *surface) {
+ 	// There are two cases where we want to tear down the surface: zero
+ 	// notifications (height = 0) or moving between outputs.
+ 	if (height == 0 || surface->layer_surface_output != output) {
++		clear_surface_input(surface);
+ 		if (surface->layer_surface != NULL) {
+ 			zwlr_layer_surface_v1_destroy(surface->layer_surface);
+ 			surface->layer_surface = NULL;

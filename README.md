@@ -81,6 +81,11 @@ install -Dm755 nvidia/swayfx-session "$HOME/.local/bin/swayfx-session"
 
 Select **Dmon Desktop (SwayFX · hybrid GPU)** at your next sign-in.
 
+### Notification banners
+
+The Dmon Mako build adds slide-in animations and a close button to each banner.
+Run `scripts/install-mako-slide-in.sh` from the checkout and sign in again to load it.
+
 ## Everyday use
 
 ```bash
