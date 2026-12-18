@@ -1,12 +1,13 @@
 """File metadata and asynchronous desktop operations for Dmon Files."""
 import json
+import os
 import shutil
 import subprocess
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
-from time import monotonic
+from threading import Lock
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
@@ -196,6 +197,8 @@ class Entry:
         self.info = info
         self.uri = file.get_uri()
         self.name = info.get_display_name()
+        self.search_name = self.name.casefold()
+        self.name_key = GLib.utf8_collate_key_for_filename(self.name, -1)
         self.folder = info.get_file_type() == Gio.FileType.DIRECTORY
         self.content = info.get_content_type() or "application/octet-stream"
         self.hidden = info.get_is_hidden()
@@ -284,48 +287,103 @@ def load_directory(file, request=None):
     return entries
 
 
-def matches_name(name, terms):
-    name = name.casefold()
-    return all(term in name for term in terms)
+def matches_terms(folded_name, terms):
+    return all(term in folded_name for term in terms)
 
 
-def search_folder(root, terms, show_hidden, request, publish):
-    """Find names inside a folder and its descendants without following links."""
-    pending = deque([root])
-    batch = []
-    last_update = monotonic()
-    while pending:
-        directory = pending.popleft()
+class FolderSearch:
+    """Reuse directory listings and result metadata as the query changes."""
+    def __init__(self, root, show_hidden):
+        self.root = root
+        self.show_hidden = show_hidden
+        self.pending = deque([root])
+        self.names = []
+        self.details = {}
+        self.directory_stamps = {}
+        self.lock = Lock()
+
+    @staticmethod
+    def directory_stamp(path):
         try:
-            children = directory.enumerate_children(SEARCH_ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
+            stat = os.stat(path)
+            return stat.st_mtime_ns, stat.st_ctime_ns
+        except OSError:
+            return None
+
+    def read_folder(self, directory, request):
+        names, folders = [], []
+        include_names = not directory.equal(self.root)
+        children = directory.enumerate_children(SEARCH_ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
+        try:
+            while (info := children.next_file(request)) is not None:
+                if not self.show_hidden and info.get_is_hidden():
+                    continue
+                child = children.get_child(info)
+                if info.get_file_type() == Gio.FileType.DIRECTORY and not info.get_is_symlink():
+                    folders.append(child)
+                if include_names:
+                    names.append((info.get_display_name().casefold(), child))
+        finally:
+            children.close(None)
+        return names, folders
+
+    def matching_names(self, terms, request):
+        for name, file in self.names:
+            if request.is_cancelled():
+                return
+            if matches_terms(name, terms):
+                yield file
+        while self.pending and not request.is_cancelled():
+            directory = self.pending[0]
+            path = directory.get_path()
+            stamp = self.directory_stamp(path)
             try:
-                while (info := children.next_file(request)) is not None:
-                    if not show_hidden and info.get_is_hidden():
-                        continue
-                    child = children.get_child(info)
-                    if info.get_file_type() == Gio.FileType.DIRECTORY and not info.get_is_symlink():
-                        pending.append(child)
-                    if matches_name(info.get_display_name(), terms):
-                        try:
-                            detail = child.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
-                        except GLib.Error:
-                            if request.is_cancelled():
-                                return []
-                        else:
-                            batch.append(Entry(child, detail))
-                    if batch and monotonic() - last_update >= 0.18:
-                        publish(batch)
-                        batch = []
-                        last_update = monotonic()
-            finally:
-                children.close(None)
-        except GLib.Error:
+                names, folders = self.read_folder(directory, request)
+            except GLib.Error:
+                if request.is_cancelled():
+                    return
+                if directory.equal(self.root):
+                    raise
+                self.pending.popleft()
+                continue
+            self.pending.popleft()
+            self.directory_stamps[path] = stamp
+            self.pending.extend(folders)
+            self.names.extend(names)
+            for name, file in names:
+                if request.is_cancelled():
+                    return
+                if matches_terms(name, terms):
+                    yield file
+
+    def search(self, terms, request, page_size, publish):
+        # A cancelled query leaves its completed directory listings available
+        # to the next one. Only one worker advances the shared walk.
+        with self.lock:
             if request.is_cancelled():
                 return []
-            if directory.equal(root):
-                raise
-            # A descendant may be unreadable or have moved during the search.
-    return batch
+            if any(self.directory_stamp(path) != stamp for path, stamp in self.directory_stamps.items()):
+                self.pending = deque([self.root])
+                self.names.clear()
+                self.details.clear()
+                self.directory_stamps.clear()
+            results = []
+            for file in self.matching_names(terms, request):
+                entry = self.details.get(file)
+                if entry is None:
+                    try:
+                        info = file.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
+                    except GLib.Error:
+                        if request.is_cancelled():
+                            break
+                        continue
+                    entry = self.details[file] = Entry(file, info)
+                results.append(entry)
+                # Show an early page, then let the scan finish without
+                # constantly rebuilding the grid while the user types.
+                if len(results) in (1, page_size):
+                    publish(results.copy())
+            return results
 
 
 def load_stars(uris, request=None):

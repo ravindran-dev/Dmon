@@ -124,8 +124,11 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.generation = 0
         self.monitor = None
         self.location_request = None
+        self.folder_search = None
         self.search_request = None
         self.search_results = {}
+        self.search_timer = 0
+        self.search_update = 0
         self.refresh_timer = 0
         self.preview_jobs = set()
         self.rendering = False
@@ -221,7 +224,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.search.set_tooltip_text("Search by name (Ctrl+F)")
         self.search.set_width_chars(10)
         self.search.connect("stop-search", lambda *_: self.close_search())
-        self.search.connect("search-changed", self.search_changed)
+        self.search.connect("changed", self.queue_search)
         self.search.connect("activate", self.focus_search_result)
         self.location_view.add_named(self.search, "search")
 
@@ -393,7 +396,9 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.refresh_timer = 0
         self.begin_load(quiet=True)
         if self.search.get_text().strip():
-            self.search_changed()
+            self.restart_search()
+        else:
+            self.folder_search = None
         return GLib.SOURCE_REMOVE
 
     def begin_load(self, quiet=False):
@@ -448,40 +453,69 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.flow.grab_focus()
 
     def cancel_search(self):
+        self.stop_search_worker()
+        if self.search_update:
+            GLib.source_remove(self.search_update)
+            self.search_update = 0
+        self.folder_search = None
+        self.search_results.clear()
+
+    def stop_search_worker(self):
+        if self.search_timer:
+            GLib.source_remove(self.search_timer)
+            self.search_timer = 0
         if self.search_request is not None:
             self.search_request.cancel()
         self.search_request = None
-        self.search_results.clear()
+
+    def restart_search(self):
+        self.cancel_search()
+        self.queue_search()
+
+    def queue_search(self, *_):
+        if not self.search_update:
+            self.search_update = GLib.idle_add(self.search_changed)
 
     def search_changed(self, *_):
-        self.cancel_search()
+        self.search_update = 0
+        self.stop_search_worker()
         terms = self.search.get_text().casefold().split()
         location = self.location
         if self.closed or location is None or self.location_view.get_visible_child_name() != "search":
             return
         if terms and location.is_native():
             request = self.search_request = Gio.Cancellable()
-            show_hidden = self.state.hidden
+            if self.folder_search is None or self.folder_search.show_hidden != self.state.hidden:
+                self.folder_search = model.FolderSearch(location, self.state.hidden)
+            folder_search = self.folder_search
 
             def receive(entries, error=None, complete=False):
                 if self.closed or self.search_request is not request or terms != self.search.get_text().casefold().split():
                     return
-                self.search_results.update((entry.uri, entry) for entry in entries or [])
+                matches = {entry.uri: entry for entry in entries or []}
                 if complete:
+                    self.search_results = matches
                     self.search_request = None
+                else:
+                    self.search_results.update(matches)
                 self.render(message=error.message if isinstance(error, GLib.Error) else str(error) if error else None,
-                            reset=False)
+                            reset=False, reuse=True)
 
-            model.work(lambda: model.search_folder(location, terms, show_hidden, request,
-                                                  lambda batch: GLib.idle_add(receive, batch)),
-                       lambda entries, error: receive(entries, error, complete=True))
+            def start():
+                self.search_timer = 0
+                model.work(lambda: folder_search.search(terms, request, PAGE_SIZE,
+                                                        lambda batch: GLib.idle_add(receive, batch)),
+                           lambda entries, error: receive(entries, error, complete=True))
+                return GLib.SOURCE_REMOVE
+
+            self.search_timer = GLib.timeout_add(70, start)
         self.file_scroll.get_vadjustment().set_value(0)
-        self.render()
+        self.render(reuse=True)
 
     def focus_search_result(self, *_):
         terms = self.search.get_text().casefold().split()
         first = next((child for child in self.flow.get_children()
-                      if model.matches_name(child.entry.name, terms)), None)
+                      if model.matches_terms(child.entry.search_name, terms)), None)
         if first is None:
             return False
         self.flow.unselect_all()
@@ -669,8 +703,9 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.state.hidden = not self.state.hidden
         self.save()
         if self.search.get_text().strip():
-            self.search_changed()
+            self.restart_search()
         else:
+            self.folder_search = None
             self.render()
 
     def sorting(self, by):
@@ -697,7 +732,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.sidebar_open = not self.sidebar_open
         self.resize_panels(self, self.get_allocation())
 
-    def render(self, message=None, reset=True):
+    def render(self, message=None, reset=True, reuse=False):
         if self.location is None or self.rendering:
             return
         self.rendering = True
@@ -708,14 +743,14 @@ class FilesWindow(Gtk.ApplicationWindow):
             self.limit = PAGE_SIZE
         terms = self.search.get_text().casefold().split()
         matches = {entry.uri: entry for entry in self.entries
-                   if (self.state.hidden or not entry.hidden) and model.matches_name(entry.name, terms)}
+                   if (self.state.hidden or not entry.hidden) and model.matches_terms(entry.search_name, terms)}
         if terms:
             matches.update((uri, entry) for uri, entry in self.search_results.items()
-                           if model.matches_name(entry.name, terms))
+                           if (self.state.hidden or not entry.hidden) and model.matches_terms(entry.search_name, terms))
         visible = list(matches.values())
         order = {"name": lambda _: 0, "size": lambda e: -e.bytes,
                  "date": lambda e: -e.info.get_attribute_uint64("time::modified")}[self.state.sort]
-        visible.sort(key=lambda e: (not e.folder, order(e), GLib.utf8_collate_key_for_filename(e.name, -1)))
+        visible.sort(key=lambda e: (not e.folder, order(e), e.name_key))
         grid = self.state.mode == "grid"
         self.flow.set_max_children_per_line(20 if grid else 1)
         self.flow.get_style_context().remove_class("tiles" if not grid else "rows")
@@ -728,27 +763,37 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.view_button.set_tooltip_text(view_name)
         self.view_button.get_accessible().set_name(view_name)
         button_state(self.info_button, self.details_open)
-        self.cancel_previews()
         self.set_item_hover(None)
-        clear(self.flow)
-        for index, entry in enumerate(visible[:self.limit]):
-            item = classes(Gtk.FlowBoxChild(), "file-tile")
-            item.entry = entry
-            parent = entry.file.get_parent()
-            relative = self.location.get_relative_path(parent) if terms and parent else None
-            item.set_tooltip_text(f"{relative}/{entry.name}" if relative else entry.name)
-            item.add(self.file_card(entry, grid, index, relative))
-            item.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-            item.connect("button-press-event", self.card_menu)
-            model.drag_source(item, lambda entry=entry: [item.uri for item in self.selected()] or [entry.uri])
-            if entry.folder:
-                self.drop_target(item, lambda entry=entry: entry.file)
-            self.flow.add(item)
-            item.show_all()
-            if entry.uri in selected:
-                self.flow.select_child(item)
-            if entry.uri == focused_uri:
-                item.grab_focus()
+        page = visible[:self.limit]
+        items = {}
+        if reuse:
+            wanted = set(page)
+            for item in self.flow.get_children():
+                if item.entry in wanted:
+                    items[item.entry] = item
+                else:
+                    item.destroy()
+        else:
+            self.cancel_previews()
+            clear(self.flow)
+        for index, entry in enumerate(page):
+            item = items.get(entry)
+            if item is None:
+                item = self.add_card(entry, grid, index, bool(terms))
+                if entry.uri in selected:
+                    self.flow.select_child(item)
+                if entry.uri == focused_uri:
+                    item.grab_focus()
+            elif item.get_index() != index:
+                self.flow.remove(item)
+                self.flow.insert(item, index)
+                if entry.uri in selected:
+                    self.flow.select_child(item)
+                if entry.uri == focused_uri:
+                    item.grab_focus()
+            if index < 36 and item.preview is not None:
+                self.load_preview(item.preview, entry, 56)
+                item.preview = None
         total = sum(entry.bytes for entry in visible)
         self.folder_summary = model.count(len(visible))
         if total:
@@ -765,7 +810,25 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.limit += PAGE_SIZE
         self.render(reset=False)
 
-    def file_card(self, entry, grid, index, location=None):
+    def add_card(self, entry, grid, index, searching):
+        item = classes(Gtk.FlowBoxChild(), "file-tile")
+        item.entry = entry
+        parent = entry.file.get_parent()
+        relative = self.location.get_relative_path(parent) if searching and parent else None
+        item.set_tooltip_text(f"{relative}/{entry.name}" if relative else entry.name)
+        card, picture = self.file_card(entry, grid, relative)
+        item.add(card)
+        item.preview = picture if grid and not entry.folder else None
+        item.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        item.connect("button-press-event", self.card_menu)
+        model.drag_source(item, lambda: [selected.uri for selected in self.selected()] or [entry.uri])
+        if entry.folder:
+            self.drop_target(item, lambda: entry.file)
+        self.flow.insert(item, index)
+        item.show_all()
+        return item
+
+    def file_card(self, entry, grid, location=None):
         pixels = 56 if grid else 26
         content = box(VERTICAL if grid else HORIZONTAL, 2 if grid else 12, "file-item")
         content.set_size_request(GRID_CELL_WIDTH if grid else -1, 83 if grid else 36)
@@ -790,10 +853,7 @@ class FilesWindow(Gtk.ApplicationWindow):
                 parent.set_max_width_chars(12)
             title.pack_start(parent, False, False, 0)
         content.pack_start(title, not grid, not grid, 0)
-        if grid:
-            if index < 36 and not entry.folder:
-                self.load_preview(picture, entry, pixels)
-        else:
+        if not grid:
             value = label(entry.caption, "muted")
             value.set_xalign(1)
             value.set_width_chars(9)
@@ -801,7 +861,7 @@ class FilesWindow(Gtk.ApplicationWindow):
             changed = label(model.display_date(entry.info.get_modification_date_time()), "muted")
             changed.set_size_request(143, -1)
             content.pack_end(changed, False, False, 8)
-        return content
+        return content, picture
 
     def cancel_previews(self):
         for job in self.preview_jobs:
