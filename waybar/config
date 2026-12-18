@@ -87,6 +87,8 @@
     "return-type": "json",
     "escape": false,
     "max-length": 28,
+    "icon-size": 14,
+    "icon-spacing": 6,
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh notifications",
     "on-click-right": "makoctl mode -t do-not-disturb",

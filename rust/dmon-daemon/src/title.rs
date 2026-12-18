@@ -1,5 +1,6 @@
 //! Waybar window title with a smooth activity loader.
 use crate::{sway, util};
+use gio::prelude::*;
 use serde_json::{Value, json};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -102,6 +103,31 @@ fn con_app_id(con: &Value) -> String {
         .to_string()
 }
 
+/// Match native app IDs first and XWayland's StartupWMClass second.
+fn desktop_icon(app_id: &str) -> Option<String> {
+    if app_id.is_empty() {
+        return None;
+    }
+    let app = gio::DesktopAppInfo::new(&format!("{}.desktop", app_id.trim_end_matches(".desktop")))
+        .or_else(|| {
+            gio::AppInfo::all().into_iter().filter_map(|app| app.downcast::<gio::DesktopAppInfo>().ok()).find(|app| {
+                app.startup_wm_class().is_some_and(|class| class.eq_ignore_ascii_case(app_id))
+                    || app.id().is_some_and(|id| id.trim_end_matches(".desktop").eq_ignore_ascii_case(app_id))
+            })
+        })?;
+    let icon = app.icon()?;
+    let name = if let Some(file) = icon.downcast_ref::<gio::FileIcon>() {
+        let path = file.file().path()?;
+        if !path.is_file() {
+            return None;
+        }
+        path.to_str()?.to_owned()
+    } else {
+        icon.downcast_ref::<gio::ThemedIcon>()?.names().first()?.to_string()
+    };
+    (!name.is_empty() && !name.contains(['<', '>', '&', '\r', '\n', '\\'])).then_some(name)
+}
+
 /// (true, rest) if the title starts with a spinner frame, else (false, title).
 fn split_spinner(title: &str) -> (bool, &str) {
     let t = title.trim_start();
@@ -122,7 +148,7 @@ fn loader(phase: f64) -> String {
     format!("<span font_family='JetBrainsMono Nerd Font' size='11264'>{glyph}</span>")
 }
 
-fn render(rest: &str, app_id: &str, phase: Option<f64>) -> Value {
+fn render(rest: &str, app_id: &str, icon: Option<&str>, phase: Option<f64>) -> Value {
     if rest.is_empty() && phase.is_none() {
         return json!({
             "text": "<span font_family='JetBrainsMono Nerd Font'>\u{F009A}</span>",
@@ -131,9 +157,13 @@ fn render(rest: &str, app_id: &str, phase: Option<f64>) -> Value {
         });
     }
     let text = util::html_escape(&util::clip(rest, MAX_LEN));
-    let text = match phase {
-        Some(p) => format!("{}  {text}", loader(p)),
-        None => format!("<span font_family='JetBrainsMono Nerd Font'>{} </span>{text}", window_icon(app_id, rest)),
+    let text = match (phase, icon) {
+        (Some(p), _) => format!("{}  {text}", loader(p)),
+        (None, Some(icon)) => {
+            // Waybar's AIconLabel reads an icon name or path from this prefix.
+            format!(r"\0icon\1f{icon}\n{text}")
+        }
+        (None, None) => format!("<span font_family='JetBrainsMono Nerd Font'>{} </span>{text}", window_icon(app_id, rest)),
     };
     json!({"text": text, "class": if phase.is_some() { "busy" } else { "idle" }, "tooltip": util::html_escape(rest)})
 }
@@ -205,6 +235,7 @@ pub fn main() -> i32 {
     let saver_flag = util::runtime_dir().join("graphite-saver");
     let (tx, rx) = mpsc::channel();
     let (mut app_id, mut title) = focused_window().unwrap_or_default();
+    let mut icon = desktop_icon(&app_id);
     let mut updated = 0.0;
     std::thread::spawn(move || watch(tx));
     let mut last: Option<(String, String, Option<f64>)> = None;
@@ -212,13 +243,16 @@ pub fn main() -> i32 {
         let (rest, phase, wait) = spinner_frame(&title, updated, start.elapsed().as_secs_f64(), saver_flag.exists());
         let shown = (rest.to_string(), app_id.clone(), phase);
         if last.as_ref() != Some(&shown) {
-            util::emit(&render(rest, &app_id, phase));
+            util::emit(&render(rest, &app_id, icon.as_deref(), phase));
             last = Some(shown);
         }
         match rx.recv_timeout(Duration::from_secs_f64(wait)) {
             Ok(win) => {
                 for (a, t) in std::iter::once(win).chain(rx.try_iter()) {
                     if a != app_id || t != title {
+                        if a != app_id {
+                            icon = desktop_icon(&a);
+                        }
                         (app_id, title) = (a, t);
                         updated = start.elapsed().as_secs_f64();
                     }
