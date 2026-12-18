@@ -250,14 +250,62 @@ window#waybar {
   background-color: alpha(@accent, 0.24);
 }
 
+#pulseaudio,
+#network,
+#custom-hotspot,
+#bluetooth,
+#cpu,
+#memory,
+#custom-gpu,
 #custom-profile,
 #custom-power {
-  min-width: 16px;
+  background-repeat: no-repeat;
+  background-size: 18px 18px;
+  background-position: 4px center;
+  padding-left: 26px;
+  padding-right: 7px;
 }
+
+#pulseaudio { background-image: -gtk-recolor(url("icons/status-volume-high-symbolic.svg")); }
+#pulseaudio.volume-low { background-image: -gtk-recolor(url("icons/status-volume-low-symbolic.svg")); }
+#pulseaudio.volume-mid { background-image: -gtk-recolor(url("icons/status-volume-mid-symbolic.svg")); }
+#pulseaudio.muted { background-image: -gtk-recolor(url("icons/status-volume-muted-symbolic.svg")); }
+
+#network { background-image: -gtk-recolor(url("icons/status-network-off-symbolic.svg")); }
+#network.ethernet,
+#network.linked { background-image: -gtk-recolor(url("icons/status-ethernet-symbolic.svg")); }
+#network.wifi { background-image: -gtk-recolor(url("icons/status-wifi-low-symbolic.svg")); }
+#network.wifi.signal-fair { background-image: -gtk-recolor(url("icons/status-wifi-fair-symbolic.svg")); }
+#network.wifi.signal-good { background-image: -gtk-recolor(url("icons/status-wifi-good-symbolic.svg")); }
+#network.wifi.signal-strong { background-image: -gtk-recolor(url("icons/status-wifi-strong-symbolic.svg")); }
+
+#custom-hotspot { background-image: -gtk-recolor(url("icons/status-hotspot-off-symbolic.svg")); }
+#custom-hotspot.active { background-image: -gtk-recolor(url("icons/status-hotspot-on-symbolic.svg")); }
+#bluetooth { background-image: -gtk-recolor(url("icons/status-bluetooth-symbolic.svg")); }
+#bluetooth.connected { background-image: -gtk-recolor(url("icons/status-bluetooth-connected-symbolic.svg")); }
+#bluetooth.disabled,
+#bluetooth.off { background-image: -gtk-recolor(url("icons/status-bluetooth-off-symbolic.svg")); }
+
+#cpu { background-image: -gtk-recolor(url("icons/status-cpu-symbolic.svg")); }
+#memory { background-image: -gtk-recolor(url("icons/status-memory-symbolic.svg")); }
+#custom-gpu { background-image: -gtk-recolor(url("icons/status-gpu-symbolic.svg")); }
+#custom-gpu.suspended { background-image: -gtk-recolor(url("icons/status-gpu-sleep-symbolic.svg")); }
+
+#custom-profile,
+#custom-power {
+  min-width: 30px;
+  padding: 0;
+  background-position: center;
+}
+#custom-profile { background-image: -gtk-recolor(url("icons/status-profile-balanced-symbolic.svg")); }
+#custom-profile.performance { background-image: -gtk-recolor(url("icons/status-profile-performance-symbolic.svg")); }
+#custom-profile.power-saver { background-image: -gtk-recolor(url("icons/status-profile-saver-symbolic.svg")); }
+#custom-power { background-image: -gtk-recolor(url("icons/status-power-symbolic.svg")); }
 
 #pulseaudio.muted,
 #bluetooth.disabled,
 #bluetooth.off,
+#network.disabled,
 #network.disconnected,
 #custom-hotspot.inactive,
 #custom-gpu.missing,
@@ -268,10 +316,7 @@ window#waybar {
 #bluetooth.connected,
 #custom-hotspot.active,
 #custom-gpu.forced-on {
-  background-image: linear-gradient(@accent, @accent);
-  background-size: 12px 2px;
-  background-position: 50% 100%;
-  background-repeat: no-repeat;
+  color: @accent;
 }
 
 #battery.warning:not(.charging):not(.plugged) {
@@ -288,10 +333,10 @@ window#waybar {
 /* Battery: an upright cell that fills with the charge. While charging it shows a
  * bolt and the level keeps rising. Waybar's states (config) name the steps. */
 #battery {
-  padding-left: 21px;
+  padding-left: 23px;
   background-image: -gtk-recolor(url("icons/battery-7-symbolic.svg"));
-  background-size: 9px 14px;
-  background-position: 8px 50%;
+  background-size: 10px 16px;
+  background-position: 7px 50%;
   background-repeat: no-repeat;
   -gtk-icon-palette: success @success, warning @warning, error @error;
 }

@@ -110,7 +110,7 @@
     "return-type": "json",
     "restart-interval": 2,
     "exec-on-event": false,
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰀂 </span>{}",
+    "format": "{}",
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh hotspot",
     "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" hotspot-toggle"
@@ -121,18 +121,18 @@
   },
 
   "pulseaudio": {
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon} </span>{volume}%",
-    "format-muted": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰝟 </span>mute",
-    "format-icons": {"default": ["󰕿", "󰖀", "󰕾"]},
+    "format": "{volume}%",
+    "format-muted": "mute",
+    "states": {"volume-low": 32, "volume-mid": 65},
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh volume",
     "on-click-right": "$HOME/.config/sway/waybar/scripts/popup.sh hub --settings sound"
   },
 
   "network": {
-    "format-icons": ["󰤟", "󰤢", "󰤥", "󰤨"],
-    "format-wifi": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{icon} </span>{essid}",
-    "format-ethernet": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰈀 </span>wired",
-    "format-disconnected": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰤮 </span>offline",
+    "states": {"signal-fair": 25, "signal-good": 50, "signal-strong": 75},
+    "format-wifi": "{essid}",
+    "format-ethernet": "wired",
+    "format-disconnected": "offline",
     "tooltip-format-wifi": "{essid} · {signalStrength}%\n{ifname} · {ipaddr}\n{frequency} GHz",
     "tooltip-format-ethernet": "{ifname} · {ipaddr}",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh wifi",
@@ -141,10 +141,10 @@
   },
 
   "bluetooth": {
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂯 </span>{status}",
-    "format-connected": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂱 </span>{device_alias}",
-    "format-disabled": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂲 </span>off",
-    "format-off": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰂲 </span>off",
+    "format": "{status}",
+    "format-connected": "{device_alias}",
+    "format-disabled": "off",
+    "format-off": "off",
     "tooltip-format": "{controller_alias}\t{controller_address}",
     "tooltip-format-connected": "{controller_alias}\t{controller_address}\n\nConnected: {device_enumerate}",
     "tooltip-format-enumerate-connected": "{device_alias}\t{device_address}",
@@ -153,13 +153,13 @@
   },
 
   "cpu": {
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰻠 </span>{usage}%",
+    "format": "{usage}%",
     "tooltip-format": "CPU {usage}% · click for btop",
     "on-click": "kitty -o font_size=10.5 -o background_opacity=0.97 -o window_padding_width=10 --title btop -e btop"
   },
 
   "memory": {
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰍛 </span>{percentage}%",
+    "format": "{percentage}%",
     "tooltip-format": "Memory {used:0.1f}G / {total:0.1f}G · click for btop",
     "on-click": "kitty -o font_size=10.5 -o background_opacity=0.97 -o window_padding_width=10 --title btop -e btop"
   },
@@ -169,6 +169,7 @@
     "return-type": "json",
     "interval": 3,
     "signal": 11,
+    "format": "{alt}",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh gpu",
     "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" gpu-status --toggle",
     "tooltip": true
@@ -179,7 +180,7 @@
     "return-type": "json",
     "restart-interval": 5,
     "exec-on-event": false,
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{}</span>",
+    "format": " ",
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh profile"
   },
@@ -223,7 +224,7 @@
     }
   },
   "custom/power": {
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰐥</span>",
+    "format": " ",
     "tooltip": true,
     "tooltip-format": "Dmon Power · Lock, Sleep, Logout, Reboot, Shutdown",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh power",

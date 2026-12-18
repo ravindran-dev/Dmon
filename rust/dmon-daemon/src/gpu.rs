@@ -292,7 +292,7 @@ pub fn main(args: &[String]) -> i32 {
         let _ = std::fs::write(&cache, &plain);
     }
     let icon = format!("<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>{ICON} </span>");
-    util::emit(&json!({"text": icon + &value, "class": class, "tooltip": tooltip}));
+    util::emit(&json!({"text": icon + &value, "alt": value, "class": class, "tooltip": tooltip}));
     0
 }
 

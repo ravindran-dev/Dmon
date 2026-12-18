@@ -82,15 +82,15 @@ fn left_position(key: &str, extent: Option<Extent>) -> Option<f64> {
 fn probe_pulseaudio() -> String {
     let (ok, mute) = run(&["pactl", "get-sink-mute", "@DEFAULT_SINK@"], PROBE);
     if ok && mute.to_lowercase().contains("yes") {
-        return "\u{F075F} mute".into();
+        return "mute".into();
     }
     let (ok2, volume) = run(&["pactl", "get-sink-volume", "@DEFAULT_SINK@"], PROBE);
     let percent = volume
         .split_whitespace()
         .find(|t| t.strip_suffix('%').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())));
     match percent {
-        Some(p) if ok && ok2 => format!("\u{F057E} {p}"),
-        _ => "\u{F057E} 50%".into(),
+        Some(p) if ok && ok2 => p.into(),
+        _ => "50%".into(),
     }
 }
 
@@ -114,15 +114,15 @@ fn probe_network() -> String {
             !IGNORE.iter().any(|p| n.starts_with(p)) && read_trim(format!("/sys/class/net/{n}/operstate")) == "up"
         });
     }
-    let Some(iface) = iface else { return "\u{F092E} offline".into() };
+    let Some(iface) = iface else { return "offline".into() };
     if Path::new(&format!("/sys/class/net/{iface}/wireless")).is_dir() {
         let (ok, ssid) = run(&["iwgetid", &iface, "-r"], PROBE);
         return match ssid.trim() {
-            s if ok && !s.is_empty() => format!("\u{F0928} {s}"),
-            _ => "\u{F0928} wifi".into(),
+            s if ok && !s.is_empty() => s.into(),
+            _ => "wifi".into(),
         };
     }
-    "\u{F0200} wired".into()
+    "wired".into()
 }
 
 fn probe_hotspot() -> String {
@@ -130,21 +130,21 @@ fn probe_hotspot() -> String {
         let (ok, out) = run(&["nmcli", "-t", "-e", "no", "-f", "NAME", "connection", "show", "--active"], PROBE);
         ok && out.lines().any(|l| l == "Waybar-Hotspot")
     };
-    format!("\u{F0002} {}", if on { "on" } else { "off" })
+    if on { "on".into() } else { "off".into() }
 }
 
 fn probe_bluetooth() -> String {
     let (ok, show) = run(&["bluetoothctl", "show"], PROBE);
     if !ok {
-        return "\u{F00AF} on".into();
+        return "on".into();
     }
     if !show.contains("Powered: yes") {
-        return "\u{F00B2} off".into();
+        return "off".into();
     }
     let (_, devices) = run(&["bluetoothctl", "devices", "Connected"], PROBE);
     match devices.trim().lines().next().map(|l| l.splitn(3, ' ').collect::<Vec<_>>()) {
-        Some(p) if p.len() == 3 => format!("\u{F00B1} {}", p[2]),
-        _ => "\u{F00AF} on".into(),
+        Some(p) if p.len() == 3 => p[2].into(),
+        _ => "on".into(),
     }
 }
 
@@ -156,9 +156,9 @@ fn probe_memory() -> String {
     };
     match (field("MemTotal"), field("MemAvailable")) {
         (Some(total), Some(free)) if total > 0.0 => {
-            format!("\u{F035B} {}%", ((1.0 - free / total) * 100.0).round_ties_even())
+            format!("{}%", ((1.0 - free / total) * 100.0).round_ties_even())
         }
-        _ => "\u{F035B} 40%".into(),
+        _ => "40%".into(),
     }
 }
 
@@ -171,7 +171,7 @@ fn probe_gpu() -> String {
         return String::new();
     }
     let cached = read_trim(util::runtime_dir().join("graphite-bar-gpu.txt"));
-    if cached.is_empty() { "\u{F08AE} n/a".into() } else { cached }
+    cached.split_once(' ').map_or("n/a", |(_, value)| value).into()
 }
 
 /// "" on computers without a battery.
@@ -198,36 +198,35 @@ fn module_width(text: &str, inset: f64) -> f64 {
 }
 
 /// The battery module: its number plus the icon the stylesheet draws beside it.
-fn battery_width(inset: f64) -> f64 {
-    let text = probe_battery();
-    module_width(&text, if text.is_empty() { 0.0 } else { inset + 13.0 })
+fn battery_width() -> f64 {
+    module_width(&probe_battery(), 33.0)
 }
 
 fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> {
     let mut rx = extent.map_or(width as f64 - 10.0, |e| e.x + e.width) - 1.0;
-    let (group_edge, inset, group_gap) = (3.0, 18.0, 4.0);
+    // Match the horizontal padding and margins in waybar/style.css.
+    let (group_edge, inset, group_gap) = (3.0, 35.0, 4.0);
+    let icon_only = 32.0;
     rx -= 4.0 + group_edge;
-    let power = text_width("\u{F0425}").max(16.0) + inset;
     if key == "power" {
-        return Some(rx - power / 2.0);
+        return Some(rx - icon_only / 2.0);
     }
-    rx -= power + group_edge + group_gap;
+    rx -= icon_only + group_edge + group_gap;
     if key == "profile" {
         // left of the battery, at the end of the system group
-        return Some(rx - group_edge - battery_width(inset) - (16.0 + inset) / 2.0);
+        return Some(rx - group_edge - battery_width() - icon_only / 2.0);
     }
     if key == "gpu" {
         let sx = rx - group_edge;
-        let battery = battery_width(inset);
+        let battery = battery_width();
         let gpu = module_width(&probe_gpu(), inset);
-        return Some(sx - battery - (16.0 + inset) - gpu / 2.0);
+        return Some(sx - battery - icon_only - gpu / 2.0);
     }
-    let system = module_width("\u{F0EE0} 15%", inset)
+    let system = module_width("15%", inset)
         + module_width(&probe_memory(), inset)
         + module_width(&probe_gpu(), inset)
-        + 16.0
-        + inset
-        + battery_width(inset)
+        + icon_only
+        + battery_width()
         + 2.0 * group_edge;
     rx -= system + group_gap + group_edge;
     let probes: [(&str, fn() -> String); 4] = [
