@@ -2,9 +2,11 @@
 import json
 import shutil
 import subprocess
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
+from time import monotonic
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
@@ -15,6 +17,8 @@ HOME = Gio.File.new_for_path(GLib.get_home_dir())
 ATTRIBUTES = ("standard::name,standard::display-name,standard::type,standard::is-hidden,"
               "standard::size,standard::icon,standard::content-type,standard::target-uri,"
               "access::can-write,time::modified,time::created,thumbnail::path")
+SEARCH_ATTRIBUTES = ("standard::name,standard::display-name,standard::type,"
+                     "standard::is-hidden,standard::is-symlink")
 POOL = ThreadPoolExecutor(max_workers=4)
 PREVIEWS = ThreadPoolExecutor(max_workers=2)
 ICONS = Gtk.IconTheme.new()
@@ -278,6 +282,50 @@ def load_directory(file, request=None):
     finally:
         iterator.close(None)
     return entries
+
+
+def matches_name(name, terms):
+    name = name.casefold()
+    return all(term in name for term in terms)
+
+
+def search_folder(root, terms, show_hidden, request, publish):
+    """Find names inside a folder and its descendants without following links."""
+    pending = deque([root])
+    batch = []
+    last_update = monotonic()
+    while pending:
+        directory = pending.popleft()
+        try:
+            children = directory.enumerate_children(SEARCH_ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
+            try:
+                while (info := children.next_file(request)) is not None:
+                    if not show_hidden and info.get_is_hidden():
+                        continue
+                    child = children.get_child(info)
+                    if info.get_file_type() == Gio.FileType.DIRECTORY and not info.get_is_symlink():
+                        pending.append(child)
+                    if matches_name(info.get_display_name(), terms):
+                        try:
+                            detail = child.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, request)
+                        except GLib.Error:
+                            if request.is_cancelled():
+                                return []
+                        else:
+                            batch.append(Entry(child, detail))
+                    if batch and monotonic() - last_update >= 0.18:
+                        publish(batch)
+                        batch = []
+                        last_update = monotonic()
+            finally:
+                children.close(None)
+        except GLib.Error:
+            if request.is_cancelled():
+                return []
+            if directory.equal(root):
+                raise
+            # A descendant may be unreadable or have moved during the search.
+    return batch
 
 
 def load_stars(uris, request=None):
