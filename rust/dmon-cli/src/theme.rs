@@ -260,7 +260,7 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
         written.extend(marks);
         return Ok(written);
     }
-    panel_marks(t, &marks)?;
+    panel_marks(&marks)?;
     codex_icon(t)?;
     gaming_icon(t);
     // the cursor is cosmetic: never fail a theme switch on it
@@ -312,16 +312,13 @@ fn codex_icon(t: &Theme) -> Result<(), String> {
     put(&theme_out().join("codex.svg"), &svg)
 }
 
-fn panel_marks(t: &Theme, [mark, active]: &[PathBuf; 2]) -> Result<(), String> {
+/// The Dmon lion for the panel button. It keeps its own colours on every
+/// theme; the open hub is shown by the button's background, not the lion.
+fn panel_marks([mark, active]: &[PathBuf; 2]) -> Result<(), String> {
     let path = data().join("assets/brand/svg/dmon-mark-small.svg");
     let master = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let painted = |fg: &str, accent: &str| {
-        master
-            .replace("fill=\"#F4F6F8\"", &format!("fill=\"{}\"", t.color(fg)))
-            .replace("fill=\"#B8F53D\"", &format!("fill=\"{}\"", t.color(accent)))
-    };
-    put(mark, &painted("fg", "accent"))?;
-    put(active, &painted("on_accent", "on_accent"))
+    put(mark, &master)?;
+    put(active, &master)
 }
 
 fn gaming_icon(t: &Theme) {

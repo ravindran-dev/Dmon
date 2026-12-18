@@ -1662,10 +1662,9 @@ impl Hub {
 
     // ---- appearance ----
 
+    /// The Dmon lion in its own colours; at this size the full drawing reads.
     fn load_mark(&self) {
-        let palette = self.palette.borrow();
-        let svg = std::fs::read_to_string(data_dir().join("assets/brand/svg/dmon-mark-small.svg")).unwrap_or_default();
-        let svg = svg.replace("#F4F6F8", &palette.colors["fg"]).replace("#B8F53D", &palette.colors["accent"]);
+        let svg = std::fs::read_to_string(data_dir().join("assets/brand/svg/dmon-mark.svg")).unwrap_or_default();
         match symbols::svg_surface(&svg, 58, self.scale) {
             Some(mark) => self.logo.set_from_surface(Some(&mark)),
             None => self.logo.set_from_icon_name(Some("view-grid-symbolic"), gtk::IconSize::Dialog),

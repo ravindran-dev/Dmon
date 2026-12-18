@@ -59,8 +59,8 @@ Waybar's right side uses shared `surface` capsules for connectivity, system
 status, and clock and power. Each control uses `elevated` on hover. The
 Power menu uses the same tokens for its tiles. Popup frames share
 `waybar/popup.css`. The panel
-monogram preserves the small SVG master's geometry and uses the active
-`fg` and `accent` tokens.
+button shows the Dmon lion (the small SVG master, 24 px) in its own colours on
+every theme; the open Command Hub is shown by the button's accent background.
 
 ## Motion: Dmon Flow
 | Interaction | Duration |
@@ -88,19 +88,23 @@ closes the previous popup before the next one appears. Network Speed opens
 under the Network control and starts only on demand.
 
 ## Logo
-Source of truth: `rust/dmon-build/src/logo.rs` (geometry traced from the reference art
-and redrawn as clean vectors). `rust/dmon-build/run.sh brand` builds everything in
+The mark is the Dmon lion: a roaring lion head in black, white and lime
+(`#0A090B`, `#FFFFFF`, `#B7F907`). The artwork is `assets/brand/source/dmon-lion.png`;
+`scripts/trace-lion.py` (needs potrace) traces it into vector layers in
+`rust/dmon-build/assets/lion.svg`, and `rust/dmon-build/src/logo.rs` draws every
+asset from those layers. `rust/dmon-build/run.sh brand` builds everything in
 `assets/brand/`:
 
-- `svg/dmon-mark*.svg`: dark, light, white, black, accent, small (16-32 px:
-  heavier stroke, single accent tile)
+- `svg/dmon-mark*.svg`: dark and light (both the full-colour lion), white,
+  black, accent, small (16-32 px: thin slivers dropped so it stays readable)
 - `svg/dmon-symbolic.svg`: one colour (`currentColor`), for icon themes and the tray
 - `svg/dmon-lockup-{horizontal,vertical}[-light].svg`, `dmon-lockup-vertical-tagline.svg`, `dmon-wordmark*.svg`
 - `svg/dmon-app-icon.svg`, `favicon.svg`, `favicon.ico`, `svg/dmon-awakening.svg` (animated, honours reduced motion)
 - `png/{app-icon,mark,mark-light}/…-{16…1024}.png`, `png/tray/`, `png/mono/`, `png/lockup/`
 - `ascii/dmon.txt`, `ascii/dmon-fastfetch.txt`: generated from the vector, not hand-drawn
 
-Do: keep clear space of one tile around the mark; use the light variant on
-light backgrounds; use the small mark below 48 px. Don't: recolour the tab
-outside the theme accent, add glow/neon outlines, rotate or skew, or put the
-mark on every notification.
+Do: keep clear space of a tenth of the lion's height around it; show it in
+its own colours (the one-colour marks are for places that need one colour);
+use the small mark at 32 px and below. Don't: recolour parts of the lion to a
+theme, add glow/neon outlines, rotate, mirror or skew it, or put the mark on
+every notification.

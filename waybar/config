@@ -15,7 +15,7 @@
   "image#dmon": {
     "multiple": true,
     "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh\" hub-button",
-    "size": 18,
+    "size": 24,
     "signal": 17,
     "on-click-right": "$HOME/.config/sway/waybar/scripts/popup.sh power",
     "tooltip": true

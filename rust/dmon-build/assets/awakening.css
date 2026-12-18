@@ -1,14 +1,12 @@
 
   .pt{transform-box:fill-box;transform-origin:center;animation:pt 1.9s ease-in-out both}
   .tile{transform-box:fill-box;transform-origin:center;animation:tile .55s cubic-bezier(.4,0,.2,1) both}
-  .t0{animation-delay:.35s;--dx:60px;--dy:60px}.t1{animation-delay:.42s;--dx:-60px;--dy:60px}
-  .t2{animation-delay:.49s;--dx:60px;--dy:-60px}.t3{animation-delay:.56s;--dx:-60px;--dy:-60px}
-  .body{animation:body .7s cubic-bezier(.4,0,.2,1) .7s both}
-  .tab{animation:tab .45s cubic-bezier(.4,0,.2,1) 1.25s both}
+  .t0{animation-delay:.35s;--dx:90px;--dy:90px}.t1{animation-delay:.42s;--dx:-90px;--dy:90px}
+  .t2{animation-delay:.49s;--dx:90px;--dy:-90px}.t3{animation-delay:.56s;--dx:-90px;--dy:-90px}
+  .body{transform-box:fill-box;transform-origin:center;animation:body .7s cubic-bezier(.4,0,.2,1) .7s both}
   .sweep{animation:sweep .7s ease-in-out 1.5s both}
   @keyframes pt{0%{opacity:0;transform:scale(.3)}12%{opacity:1;transform:scale(1)}22%{transform:scale(1.6)}32%{opacity:1;transform:scale(1)}48%{opacity:0}100%{opacity:0}}
-  @keyframes tile{from{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.4)}to{opacity:1;transform:none}}
-  @keyframes body{from{opacity:0;stroke-dashoffset:2400}to{opacity:1;stroke-dashoffset:0}}
-  @keyframes tab{from{opacity:0;transform:translateY(-40px)}to{opacity:1;transform:none}}
-  @keyframes sweep{from{transform:translateX(-900px)}to{transform:translateX(900px)}}
-  @media (prefers-reduced-motion:reduce){.pt,.sweep{display:none}.tile,.body,.tab{animation:none}}
+  @keyframes tile{from{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.6)}to{opacity:1;transform:none}}
+  @keyframes body{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+  @keyframes sweep{from{transform:translateX(-1300px)}to{transform:translateX(1300px)}}
+  @media (prefers-reduced-motion:reduce){.pt,.sweep{display:none}.tile,.body{animation:none}}

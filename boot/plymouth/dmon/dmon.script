@@ -3,10 +3,10 @@
 #
 # Timeline at Plymouth's 50 Hz refresh (1 frame = 20 ms), boot only:
 #   0-0.30 s  initialization  lime point fades in and pulses once
-#   0.2-0.8   formation       lines grow through the tile-grid gaps, four
-#                             tiles slide out of the centre into place
-#   0.7-1.25  formation       the bowl and stem draw themselves around the grid
-#   1.15-1.4  activation      lime tab drops in, accent glow blooms, settles
+#   0.2-0.8   formation       lines cross the point, the lion's lime mane
+#                             gathers out of the centre a quarter at a time
+#   0.7-1.25  formation       the lion wipes in around its mane
+#   1.25-1.5  activation      the mane's glow blooms, settles
 #   1.3-1.7   activation      a light sweep crosses the mark
 #   1.5-1.85  wordmark        "dmon" fades in, rising 10 px
 #   1.75 s -> loader          four segments, a light travelling across them
@@ -53,13 +53,13 @@ point = Sprite(img("point"));  point.SetPosition(mx0, my0, 5);  point.SetOpacity
 lines = Sprite();              lines.SetPosition(mx0, my0, 4);
 for (i = 0; i < 10; i++) line_img[i] = img("lines-" + i);
 
-tile_dx[0] = 16.2; tile_dy[0] = 16.2;
-tile_dx[1] = -16.2; tile_dy[1] = 16.2;
-tile_dx[2] = 16.2; tile_dy[2] = -16.2;
-tile_dx[3] = -16.2; tile_dy[3] = -16.2;
+tile_dx[0] = 27.8; tile_dy[0] = 29.2;
+tile_dx[1] = -27.8; tile_dy[1] = 29.2;
+tile_dx[2] = 27.8; tile_dy[2] = -29.2;
+tile_dx[3] = -27.8; tile_dy[3] = -29.2;
 for (i = 0; i < 4; i++) {
   tile[i] = Sprite(img("tile-" + i));
-  tile[i].SetPosition(mx0, my0, 6);
+  tile[i].SetPosition(mx0, my0, 8);           # the mane, above the lion
   tile[i].SetOpacity(0);
 }
 
@@ -68,7 +68,6 @@ for (i = 0; i < 24; i++) reveal_img[i] = img("reveal-" + i);
 body_img = img("body");
 
 glow = Sprite(img("glow"));    glow.SetPosition(mx0, my0, 3);  glow.SetOpacity(0);
-tab  = Sprite(img("tab"));     tab.SetPosition(mx0, my0, 8);   tab.SetOpacity(0);
 sweep = Sprite();              sweep.SetPosition(mx0, my0, 9);
 for (i = 0; i < 12; i++) sweep_img[i] = img("sweep-" + i);
 
@@ -81,7 +80,7 @@ wm.SetOpacity(0);
 
 # In fast UKI mode systemd-stub has already drawn this exact finished lockup.
 # Keep it above the first Plymouth frames and fade it as the initialization
-# formation lines and tiles appear, avoiding a flash from the lockup to a dot.
+# formation lines and the mane appear, avoiding a flash from the lockup to a dot.
 boot_mark = Sprite(static_img);
 boot_mark.SetPosition(mx0, my0, 12);
 boot_mark.SetOpacity(0);
@@ -173,7 +172,7 @@ fun refresh() {
     pulse = 1 + 0.25 * Math.Sin(span(t, 8, 22) * Math.Pi);
     out = 1 - ease(span(t, 30, 46));
     if (!global.handoff) global.point.SetOpacity(clamp01(p * pulse * out));
-    # 2 formation: lines, then tiles
+    # 2 formation: lines, then the mane
     li = Math.Int(span(t, 10, 28) * (10 - 1));
     global.lines.SetImage(global.line_img[li]);
     global.lines.SetOpacity(ease(span(t, 10, 14)) * (1 - ease(span(t, 32, 46))));
@@ -183,16 +182,13 @@ fun refresh() {
       global.tile[i].SetY(global.my0 + global.tile_dy[i] * global.k * (1 - e));
       global.tile[i].SetOpacity(e);
     }
-    # 2 formation: the "d" draws itself around the grid
+    # 2 formation: the lion wipes in around its mane
     if (t >= 36) {
       ri = Math.Int(span(t, 36, 62) * (24 - 1));
       if (t >= 62) global.body.SetImage(global.body_img);
       else global.body.SetImage(global.reveal_img[ri]);
     }
-    # 3 activation: tab, glow bloom, light sweep
-    e = ease(span(t, 58, 70));
-    global.tab.SetOpacity(e);
-    global.tab.SetY(global.my0 - 12 * global.k * (1 - e));
+    # 3 activation: glow bloom, light sweep
     g = ease(span(t, 62, 74)) * 0.6 - ease(span(t, 74, 92)) * 0.38;
     global.glow.SetOpacity(clamp01(g));
     if (t >= 66 && t < 84) {
@@ -209,10 +205,8 @@ fun refresh() {
     # finished state (reduced motion / shutdown / reboot), set once
     global.point.SetOpacity(0);
     global.lines.SetOpacity(0);
-    for (i = 0; i < 4; i++) { global.tile[i].SetOpacity(1); global.tile[i].SetPosition(global.mx0, global.my0, 6); }
+    for (i = 0; i < 4; i++) { global.tile[i].SetOpacity(1); global.tile[i].SetPosition(global.mx0, global.my0, 8); }
     global.body.SetImage(global.body_img);
-    global.tab.SetOpacity(1);
-    global.tab.SetY(global.my0);
     global.glow.SetOpacity(0.22);
     global.wm.SetOpacity(1);
     global.wm.SetY(global.wm_y);

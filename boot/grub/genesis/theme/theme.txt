@@ -6,8 +6,8 @@ desktop-color: "#090B0E"
 terminal-font: "Inter Medium Regular 17"
 terminal-box: "panel_*.png"
 
-+ image { left = 50%-154 top = 9% width = 308 height = 137 file = "brand.png" }
-+ image { left = 50%-150 top = 9%+144 width = 300 height = 32 file = "tagline.png" }
++ image { left = 50%-154 top = 9% width = 308 height = 138 file = "brand.png" }
++ image { left = 50%-150 top = 9%+145 width = 300 height = 32 file = "tagline.png" }
 
 + boot_menu {
     left = 26%

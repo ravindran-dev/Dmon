@@ -113,7 +113,7 @@ fn geometry(w: f64, h: f64) -> String {
 
 fn mark(w: f64, h: f64, centre: bool) -> String {
     let s = w.min(h) / 1440.0;
-    let (x0, y0, x1, y1) = logo::bbox(&logo::NORMAL);
+    let (x0, y0, x1, y1) = logo::bbox();
     let size = if centre { 220.0 } else { 46.0 } * s;
     let k = size / (y1 - y0);
     let (tx, ty, opacity) = if centre {

@@ -1,6 +1,6 @@
 # Dmon Command Hub
 
-Click the Dmon monogram at the left of Dmon Panel, tap **Left Super**, or press **Super+Space**. Use the same shortcut, press **Escape**, or click outside the menu to dismiss it. **Super+D** opens the dedicated Dmon Launch picker.
+Click the Dmon lion at the left of Dmon Panel, tap **Left Super**, or press **Super+Space**. Use the same shortcut, press **Escape**, or click outside the menu to dismiss it. **Super+D** opens the dedicated Dmon Launch picker.
 
 Type to search visible desktop entries, Dmon settings, and system actions. **Up/Down** select a result, **Enter** opens it, and **Tab** moves through the available controls. Use **/** to return to search. Only a selected desktop entry or registered Dmon action can launch.
 

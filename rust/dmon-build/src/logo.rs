@@ -1,44 +1,16 @@
-//! Dmon logo geometry: the single source for every logo asset.
+//! Dmon logo: the roaring lion, the single source for every logo asset.
 //!
-//! The mark is a lowercase "d" built from four parts, traced from the reference
-//! artwork and redrawn as clean geometry:
+//! The lion is Ravi's artwork (assets/brand/source/dmon-lion.png), traced by
+//! scripts/trace-lion.py into ../assets/lion.svg: vector layers in source
+//! pixels with the centre of the lion's box at (0, 0) and +y pointing down.
 //!
-//!   bowl  - a thick ring, opened at the top right by a vertical cut
-//!   stem  - the right-hand upright, tangent to the bowl, with a slanted top
-//!   tab   - the lime parallelogram floating above the stem (the "spark")
-//!   tiles - a 2x2 grid of rounded tiles inside the bowl (tiled windows);
-//!           the top-right tile is lime
+//!   silhouette, white, lime  the full-colour lion, painted in that order
+//!   light / dark             one-colour versions for dark / light backgrounds
+//!   small-*                  the same, simplified for 16-32 px
 //!
-//! All coordinates are in "mark units" with the bowl centre at (0, 0) and +y
-//! pointing down. Everything here returns plain SVG text.
+//! Everything here returns plain SVG text.
 
-/// The parts that differ between the mark and its 16-32 px version.
-pub struct Shape {
-    /// bowl outer radius
-    r: f64,
-    /// stroke weight (bowl ring == stem width)
-    t: f64,
-    /// the cut between bowl end / stem / tab
-    gap: f64,
-    /// vertical edge height of the tab
-    tab: f64,
-}
-
-pub const NORMAL: Shape = Shape { r: 270.0, t: 108.0, gap: 36.0, tab: 128.0 };
-/// Heavier stroke, no inner grey tiles.
-pub const SMALL: Shape = Shape { r: 270.0, t: 128.0, gap: 44.0, tab: 140.0 };
-
-/// rise of every slanted edge (tab + stem top)
-const SLOPE: f64 = 0.5;
-/// how far the tab overhangs the stem on the right
-const TAB_OVER: f64 = 52.0;
-/// rounding of the tab's top-left / bottom-right corners
-const TAB_ROUND: f64 = 24.0;
-pub const TILE: f64 = 104.0;
-pub const TILE_GAP: f64 = 24.0;
-pub const TILE_R: f64 = 18.0;
-/// top-left of the 2x2 grid
-pub const TILE_ORIGIN: (f64, f64) = (-108.0, -108.0);
+const LION: &str = include_str!("../assets/lion.svg");
 
 // Palette (Dmon Void): brand constants, not theme tokens.
 pub const WHITE: &str = "#F4F6F8";
@@ -46,10 +18,16 @@ pub const INK: &str = "#090B0E";
 pub const LIME: &str = "#B8F53D";
 /// lime that keeps >= 3:1 on white
 const LIME_DEEP: &str = "#5E8A00";
-/// tile grey on dark
+/// grey on dark
 pub const SLATE: &str = "#4A5463";
-/// tile grey on light
+/// grey on light
 const SLATE_LIGHT: &str = "#A4ADB8";
+
+// The lion's own colours. They differ from the palette on purpose: the lion is
+// shown as drawn, so nothing that repaints the palette touches it.
+pub const LION_INK: &str = "#0A090B";
+pub const LION_WHITE: &str = "#FFFFFF";
+pub const LION_LIME: &str = "#B7F907";
 
 /// A number with at most two decimals.
 pub fn n(value: f64) -> String {
@@ -58,57 +36,28 @@ pub fn n(value: f64) -> String {
     if text == "-0" { "0".into() } else { text.into() }
 }
 
-/// Bowl + stem as one closed outline.
-pub fn body_path(shape: &Shape) -> String {
-    let (big, small) = (shape.r, shape.r - shape.t);
-    let cut = small - shape.gap;
-    let outer = -(big * big - cut * cut).sqrt();
-    let inner = -(small * small - cut * cut).sqrt();
-    let top_right = -big - 13.0;
-    let top_left = top_right + shape.t * SLOPE;
-    format!(
-        "M{} {}A{b} {b} 0 1 0 {b} 0V{}L{s} {}V0A{s} {s} 0 1 1 {} {}Z",
-        n(cut), n(outer), n(top_right), n(top_left), n(cut), n(inner), b = n(big), s = n(small)
-    )
+/// Path data of one traced layer, such as "lime" or "small-light".
+pub fn layer(name: &str) -> &'static str {
+    let key = format!("id=\"{name}\"");
+    let at = LION.find(&key).unwrap_or_else(|| panic!("lion.svg has no layer {name}"));
+    let rest = &LION[at..];
+    let start = rest.find(" d=\"").expect("layer path data") + 4;
+    let length = rest[start..].find('"').expect("closed path data");
+    &rest[start..start + length]
 }
 
-/// Closed polygon with a quadratic rounding at every corner.
-fn rounded_polygon(corners: [((f64, f64), f64); 4]) -> String {
-    let toward = |a: (f64, f64), b: (f64, f64), distance: f64| {
-        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-        let length = dx.hypot(dy);
-        (a.0 + dx / length * distance, a.1 + dy / length * distance)
-    };
-    let mut path = String::new();
-    for (i, (p, radius)) in corners.into_iter().enumerate() {
-        let a = toward(p, corners[(i + 3) % 4].0, radius);
-        let b = toward(p, corners[(i + 1) % 4].0, radius);
-        path += if i == 0 { "M" } else { "L" };
-        path += &format!("{} {}Q{} {} {} {}", n(a.0), n(a.1), n(p.0), n(p.1), n(b.0), n(b.1));
-    }
-    path + "Z"
+fn prefix(small: bool) -> &'static str {
+    if small { "small-" } else { "" }
 }
 
-pub fn tab_path(shape: &Shape) -> String {
-    let (x0, x1) = (shape.r - shape.t, shape.r + TAB_OVER);
-    let top_left = -shape.r - 13.0 + shape.t * SLOPE;
-    let left = top_left - shape.gap;
-    let right = left - (x1 - x0) * SLOPE;
-    rounded_polygon([((x0, left - shape.tab), TAB_ROUND), ((x1, right - shape.tab), 6.0), ((x1, right), TAB_ROUND), ((x0, left), 4.0)])
-}
-
-/// x, y and whether it is the lime one, row by row.
-pub fn tiles() -> [(f64, f64, bool); 4] {
-    let (x, y) = TILE_ORIGIN;
-    let step = TILE + TILE_GAP;
-    [(x, y, false), (x + step, y, true), (x, y + step, false), (x + step, y + step, false)]
-}
-
-/// x0, y0, x1, y1
-pub fn bbox(shape: &Shape) -> (f64, f64, f64, f64) {
-    let top_left = -shape.r - 13.0 + shape.t * SLOPE;
-    let right = top_left - shape.gap - (shape.r + TAB_OVER - (shape.r - shape.t)) * SLOPE;
-    (-shape.r, right - shape.tab, shape.r + TAB_OVER, shape.r)
+/// x0, y0, x1, y1 of the lion
+pub fn bbox() -> (f64, f64, f64, f64) {
+    let key = "data-box=\"";
+    let at = LION.find(key).expect("lion.svg box") + key.len();
+    let text = &LION[at..at + LION[at..].find('"').expect("closed box")];
+    let mut half = text.split(' ').map(|v| v.parse::<f64>().expect("box number"));
+    let (w, h) = (half.next().expect("box width"), half.next().expect("box height"));
+    (-w, -h, w, h)
 }
 
 // ---- wordmark: geometric lowercase built from strokes in the mark's proportions
@@ -164,44 +113,33 @@ pub enum Scheme {
 }
 
 impl Scheme {
-    /// Body, tiles (none: monochrome, the grid is outlined), tab and accent tile.
-    fn colours(self) -> (&'static str, Option<&'static str>, &'static str) {
+    /// Wordmark colour and accent (tagline dashes) beside the lion.
+    fn word(self) -> (&'static str, &'static str) {
         match self {
-            Scheme::Dark => (WHITE, Some(SLATE), LIME),
-            Scheme::Light => (INK, Some(SLATE_LIGHT), LIME_DEEP),
-            Scheme::White => ("#FFFFFF", None, "#FFFFFF"),
-            Scheme::Black => ("#000000", None, "#000000"),
-            Scheme::Accent => (LIME, None, LIME),
-            Scheme::Symbolic => ("currentColor", None, "currentColor"),
+            Scheme::Dark => (WHITE, LIME),
+            Scheme::Light => (INK, LIME_DEEP),
+            Scheme::White => ("#FFFFFF", "#FFFFFF"),
+            Scheme::Black => ("#000000", "#000000"),
+            Scheme::Accent => (LIME, LIME),
+            Scheme::Symbolic => ("currentColor", "currentColor"),
         }
     }
 }
 
-fn shape(small: bool) -> &'static Shape {
-    if small { &SMALL } else { &NORMAL }
-}
-
+/// The lion. Dark and Light show it in full colour, as drawn; the one-colour
+/// schemes use the layer that keeps its features on their background.
 pub fn mark_group(scheme: Scheme, small: bool) -> String {
-    let (body, grey, accent) = scheme.colours();
-    let mut parts = vec![
-        format!(r#"<path fill="{body}" d="{}"/>"#, body_path(shape(small))),
-        format!(r#"<path fill="{accent}" d="{}"/>"#, tab_path(shape(small))),
-    ];
-    if small {
-        // one bold tile centred in the bowl
-        parts.push(format!(r#"<rect x="-78" y="-78" width="156" height="156" rx="26" fill="{accent}"/>"#));
-        return parts.join("\n  ");
+    let p = prefix(small);
+    let one = |name: &str, fill: &str| format!(r#"<path fill="{fill}" d="{}"/>"#, layer(&format!("{p}{name}")));
+    match scheme {
+        Scheme::Dark | Scheme::Light => [("silhouette", LION_INK), ("white", LION_WHITE), ("lime", LION_LIME)]
+            .map(|(name, fill)| one(name, fill))
+            .join("\n  "),
+        Scheme::White => one("light", "#FFFFFF"),
+        Scheme::Black => one("dark", "#000000"),
+        Scheme::Accent => one("light", LION_LIME),
+        Scheme::Symbolic => one("light", "currentColor"),
     }
-    for (x, y, lit) in tiles() {
-        parts.push(match if lit { Some(accent) } else { grey } {
-            Some(fill) => format!(r#"<rect x="{}" y="{}" width="{t}" height="{t}" rx="{}" fill="{fill}"/>"#, n(x), n(y), n(TILE_R), t = n(TILE)),
-            None => format!(
-                r#"<rect x="{}" y="{}" width="{t}" height="{t}" rx="{}" fill="none" stroke="{body}" stroke-width="20"/>"#,
-                n(x + 14.0), n(y + 14.0), n(TILE_R - 6.0), t = n(TILE - 28.0)
-            ),
-        });
-    }
-    parts.join("\n  ")
 }
 
 /// x, y, width, height
@@ -215,26 +153,26 @@ pub fn svg((x, y, w, h): View, inner: &str, title: &str) -> String {
     )
 }
 
-/// A square around the mark, `scale` times its longer side.
-pub fn square(small: bool, scale: f64) -> View {
-    let (x0, y0, x1, y1) = bbox(shape(small));
+/// A square around the lion, `scale` times its longer side.
+pub fn square(scale: f64) -> View {
+    let (x0, y0, x1, y1) = bbox();
     let s = (x1 - x0).max(y1 - y0) * scale;
     ((x0 + x1) / 2.0 - s / 2.0, (y0 + y1) / 2.0 - s / 2.0, s, s)
 }
 
 pub fn mark(scheme: Scheme, small: bool, pad: f64) -> String {
-    svg(square(small, 1.0 + 2.0 * pad), &mark_group(scheme, small), "Dmon")
+    svg(square(1.0 + 2.0 * pad), &mark_group(scheme, small), "Dmon")
 }
 
 /// The mark without any space around it.
 pub fn tight_mark() -> String {
-    let (x0, y0, x1, y1) = bbox(&NORMAL);
+    let (x0, y0, x1, y1) = bbox();
     svg((x0, y0, x1 - x0, y1 - y0), &mark_group(Scheme::Dark, false), "Dmon")
 }
 
-/// Rounded-square app tile, Void background, the full mark inside.
+/// Rounded-square app tile, Void background, the lion inside.
 pub fn app_icon() -> String {
-    let view @ (x, y, s, _) = square(false, 1.42);
+    let view @ (x, y, s, _) = square(1.3);
     let radius = s * 0.225;
     let inner = format!(
         "<defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#151a20\"/>\
@@ -261,25 +199,25 @@ pub fn wordmark_svg(colour: &str) -> String {
 fn placed_word(scheme: Scheme, x: f64, y: f64, scale: f64) -> String {
     format!(
         r#"<g transform="translate({} {}) scale({scale:.4})"><path d="{}" fill="none" stroke="{}" stroke-width="{}"/></g>"#,
-        n(x), n(y), wordmark().0, scheme.colours().0, n(WM_W)
+        n(x), n(y), wordmark().0, scheme.word().0, n(WM_W)
     )
 }
 
 pub fn horizontal(scheme: Scheme) -> String {
-    let (x0, y0, x1, y1) = bbox(&NORMAL);
+    let (x0, y0, x1, y1) = bbox();
     let (mw, mh) = (x1 - x0, y1 - y0);
     let width = wordmark().1;
-    // baseline on the bowl bottom
-    let k = (mh * 0.44) / (WM_X + WM_ASC);
-    let tx = x1 + mw * 0.22;
-    let word = placed_word(scheme, tx, y1 - WM_X * k, k);
+    // the word's full height centred on the lion
+    let k = (mh * 0.40) / (WM_X + WM_ASC);
+    let tx = x1 + mw * 0.16;
+    let word = placed_word(scheme, tx, (y0 + y1) / 2.0 - (WM_X - WM_ASC) * k / 2.0, k);
     let pad = mh * 0.12;
     let view = (x0 - pad, y0 - pad, (tx + width * k) - x0 + 2.0 * pad, mh + 2.0 * pad);
     svg(view, &(mark_group(scheme, false) + "\n  " + &word), "Dmon")
 }
 
 pub fn vertical(scheme: Scheme, tagline: bool) -> String {
-    let (x0, y0, x1, y1) = bbox(&NORMAL);
+    let (x0, y0, x1, y1) = bbox();
     let (mw, mh) = (x1 - x0, y1 - y0);
     let width = wordmark().1;
     let middle = (x0 + x1) / 2.0;
@@ -302,7 +240,7 @@ pub fn vertical(scheme: Scheme, tagline: bool) -> String {
             n(middle + spacing / 2.0), n(y), n(size), n(spacing)
         );
         for x in [middle - text_width / 2.0 - gap - dash_w, middle + text_width / 2.0 + gap] {
-            word += &format!(r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#, n(x), n(dash_y), n(dash_w), n(dash_h), scheme.colours().2);
+            word += &format!(r#"<rect x="{}" y="{}" width="{}" height="{}" fill="{}"/>"#, n(x), n(dash_y), n(dash_w), n(dash_h), scheme.word().1);
         }
         bottom = y + mh * 0.02;
         half = half.max(text_width / 2.0 + gap + dash_w);
@@ -310,4 +248,42 @@ pub fn vertical(scheme: Scheme, tagline: bool) -> String {
     let pad = mh * 0.14;
     let view = (middle - half - pad, y0 - pad, (middle + half) - (middle - half) + 2.0 * pad, bottom - y0 + 2.0 * pad);
     svg(view, &(mark_group(scheme, false) + "\n  " + &word), "Dmon")
+}
+
+/// The lion's box cut into quarters (top left, top right, bottom left, bottom
+/// right) as x, y, width, height. The boot splash and the animated mark bring
+/// the lime mane in from the centre a quarter at a time.
+pub fn quarters() -> [View; 4] {
+    let (x0, y0, x1, y1) = bbox();
+    let (w, h) = (x1 - x0 + 40.0, y1 - y0 + 40.0);
+    [(-w, -h, w, h), (0.0, -h, w, h), (-w, 0.0, w, h), (0.0, 0.0, w, h)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_layer_is_traced() {
+        for name in ["silhouette", "white", "lime", "light", "dark"] {
+            for name in [name.to_string(), format!("small-{name}")] {
+                let d = layer(&name);
+                assert!(d.starts_with('M') && d.ends_with('Z') && d.len() > 500, "{name}");
+            }
+        }
+        let (x0, y0, x1, y1) = bbox();
+        assert!(x0 < 0.0 && y0 < 0.0 && (x1 + x0).abs() < 1e-9 && (y1 + y0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_lion_keeps_its_own_colours() {
+        // themes repaint the palette's white and lime; the lion must not use them
+        for small in [false, true] {
+            let mark = mark_group(Scheme::Dark, small);
+            assert!(!mark.contains(WHITE) && !mark.contains(LIME), "small: {small}");
+            for colour in [LION_INK, LION_WHITE, LION_LIME] {
+                assert!(mark.contains(&format!("fill=\"{colour}\"")), "{colour}");
+            }
+        }
+    }
 }

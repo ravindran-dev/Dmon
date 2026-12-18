@@ -22,58 +22,60 @@ fn raster(svg: &Path, png: &Path, width: u32) -> Result {
     tools::run("rsvg-convert", &["-w", &width.to_string(), &text(svg), "-o", &text(png)], b"").map(drop)
 }
 
-/// App tile for 16-32 px: same tile, heavier simplified mark.
+/// App tile for 16-32 px: same tile, the simplified lion.
 fn small_app_icon() -> String {
-    let view @ (x, y, s, _) = logo::square(true, 1.30);
+    let view @ (x, y, s, _) = logo::square(1.22);
     let tile = format!(r##"<rect x="{x:.1}" y="{y:.1}" width="{s:.1}" height="{s:.1}" rx="{:.1}" fill="#101419"/>"##, s * 0.22);
     logo::svg(view, &(tile + "\n  " + &logo::mark_group(Scheme::Dark, true)), "Dmon")
 }
 
-/// Animated mark (CSS keyframes) mirroring the Dmon Awakening boot intro. With
-/// prefers-reduced-motion the finished mark shows immediately.
+/// Animated lion (CSS keyframes) mirroring the Dmon Awakening boot intro: the
+/// lime mane gathers from the centre, the lion fades in around it and a light
+/// sweeps across. With prefers-reduced-motion the finished lion shows at once.
 fn awakening() -> String {
-    let (lime, white) = (logo::LIME, logo::WHITE);
-    let (body, tab) = (logo::body_path(&logo::NORMAL), logo::tab_path(&logo::NORMAL));
-    let tiles: String = logo::tiles().iter().enumerate().map(|(i, (x, y, lit))| {
-        let fill = if *lit { lime } else { logo::SLATE };
-        format!(r#"<rect class="tile t{i}" x="{x:.1}" y="{y:.1}" width="{t}" height="{t}" rx="{}" fill="{fill}"/>"#, n(logo::TILE_R), t = n(logo::TILE))
+    let (silhouette, white, lime) = (logo::layer("silhouette"), logo::layer("white"), logo::layer("lime"));
+    let quarters: String = logo::quarters().iter().enumerate().map(|(i, (x, y, w, h))| {
+        format!(r#"<clipPath id="q{i}"><rect x="{}" y="{}" width="{}" height="{}"/></clipPath>"#, n(*x), n(*y), n(*w), n(*h))
+    }).collect();
+    let mane: String = (0..4).map(|i| {
+        format!(r#"<g class="tile t{i}"><path d="{lime}" fill="{}" clip-path="url(#q{i})"/></g>"#, logo::LION_LIME)
     }).collect();
     let inner = format!(
-        "<defs><style>{}</style><clipPath id=\"bodyclip\"><path d=\"{body}\"/></clipPath>\
+        "<defs><style>{}</style>{quarters}<clipPath id=\"bodyclip\"><path d=\"{silhouette}\"/></clipPath>\
          <linearGradient id=\"sw\" x1=\"0\" x2=\"1\"><stop offset=\"0\" stop-color=\"#fff\" stop-opacity=\"0\"/>\
          <stop offset=\".5\" stop-color=\"#fff\" stop-opacity=\".55\"/><stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient>\
-         <radialGradient id=\"glow\"><stop offset=\"0\" stop-color=\"{lime}\"/><stop offset=\"1\" stop-color=\"{lime}\" stop-opacity=\"0\"/></radialGradient></defs>\n  \
-         <circle class=\"pt\" cx=\"0\" cy=\"0\" r=\"46\" fill=\"url(#glow)\"/>\n  {tiles}\n  \
-         <path class=\"body\" d=\"{body}\" fill=\"{white}\" stroke=\"{white}\" stroke-width=\"2\" stroke-dasharray=\"2400\"/>\n  \
-         <path class=\"tab\" d=\"{tab}\" fill=\"{lime}\"/>\n  \
-         <g clip-path=\"url(#bodyclip)\"><rect class=\"sweep\" x=\"-420\" y=\"-600\" width=\"220\" height=\"1200\" fill=\"url(#sw)\" \
+         <radialGradient id=\"glow\"><stop offset=\"0\" stop-color=\"{lime_colour}\"/><stop offset=\"1\" stop-color=\"{lime_colour}\" stop-opacity=\"0\"/></radialGradient></defs>\n  \
+         <circle class=\"pt\" cx=\"0\" cy=\"0\" r=\"72\" fill=\"url(#glow)\"/>\n  \
+         <g class=\"body\"><path d=\"{silhouette}\" fill=\"{}\"/><path d=\"{white}\" fill=\"{}\"/></g>\n  {mane}\n  \
+         <g clip-path=\"url(#bodyclip)\"><rect class=\"sweep\" x=\"-650\" y=\"-930\" width=\"340\" height=\"1860\" fill=\"url(#sw)\" \
          transform=\"rotate(18)\"/></g>",
-        include_str!("../assets/awakening.css")
+        include_str!("../assets/awakening.css"),
+        logo::LION_INK,
+        logo::LION_WHITE,
+        lime_colour = logo::LION_LIME,
     );
-    logo::svg(logo::square(false, 1.2), &inner, "Dmon")
+    logo::svg(logo::square(1.2), &inner, "Dmon")
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Part {
     Body,
     Accent,
-    Tile,
 }
 
+/// The lion's black is left to the terminal's background, as on a dark panel.
 fn part([r, g, b, a]: [f64; 4]) -> Option<Part> {
-    if a < 120.0 {
+    if a < 120.0 || r.max(g).max(b) < 90.0 {
         None
     } else if g > r + 25.0 && g > b + 60.0 {
         Some(Part::Accent)
-    } else if r > 150.0 {
-        Some(Part::Body)
     } else {
-        Some(Part::Tile)
+        Some(Part::Body)
     }
 }
 
-/// Half-block rendering of the mark: plain, and coloured for fastfetch
-/// ($1 body, $2 accent, $3 tile). Each character is two pixels tall.
+/// Half-block rendering of the lion: plain, and coloured for fastfetch
+/// ($1 white, $2 lime). Each character is two pixels tall.
 fn ascii(svg: &Path, columns: u32) -> Result<(String, String)> {
     let png = tools::run("rsvg-convert", &["-w", &columns.to_string(), &text(svg)], b"")?;
     let mut decoder = png::Decoder::new(png.as_slice());
@@ -93,7 +95,7 @@ fn ascii(svg: &Path, columns: u32) -> Result<(String, String)> {
             let (glyph, colour) = match (at(x, y), at(x, y + 1)) {
                 (None, None) => (' ', None),
                 (Some(top), Some(bottom)) => {
-                    let rank = |p: Part| [Part::Accent, Part::Body, Part::Tile].iter().position(|o| *o == p);
+                    let rank = |p: Part| [Part::Accent, Part::Body].iter().position(|o| *o == p);
                     ('█', Some(if rank(bottom) < rank(top) { bottom } else { top }))
                 }
                 (Some(top), None) => ('▀', Some(top)),
@@ -101,11 +103,7 @@ fn ascii(svg: &Path, columns: u32) -> Result<(String, String)> {
             };
             row.push(glyph);
             if colour.is_some() && colour != current {
-                row_coloured += match colour {
-                    Some(Part::Body) => "$1",
-                    Some(Part::Accent) => "$2",
-                    _ => "$3",
-                };
+                row_coloured += if colour == Some(Part::Accent) { "$2" } else { "$1" };
                 current = colour;
             }
             row_coloured.push(glyph);
@@ -180,7 +178,7 @@ pub fn build() -> Result {
 
     let tight = out.join("ascii/.mark.svg");
     write_changed(&tight, &logo::tight_mark())?;
-    let (plain, coloured) = ascii(&tight, 26)?;
+    let (plain, coloured) = ascii(&tight, 32)?;
     tools::remove(&tight)?;
     write_changed(&out.join("ascii/dmon.txt"), &plain)?;
     write_changed(&out.join("ascii/dmon-fastfetch.txt"), &coloured)?;

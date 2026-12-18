@@ -18,9 +18,12 @@ fn every_theme_renders_completely() {
         let tokens: Value = serde_json::from_str(&read(home.path("config/dmon/theme/tokens.json"))).unwrap();
         assert_eq!(tokens["id"], id.as_str());
         assert_eq!(tokens["ansi"].as_array().unwrap().len(), 16);
-        let mark = read(home.path("config/dmon/theme/panel-mark.svg"));
-        let used: BTreeSet<&str> = fill.captures_iter(&mark).map(|m| m.get(1).unwrap().as_str()).collect();
-        assert_eq!(used, ["fg", "accent"].map(|c| tokens["colors"][c].as_str().unwrap()).into());
+        // the Dmon lion keeps its own colours on every theme, open hub or not
+        for name in ["panel-mark", "panel-mark-active"] {
+            let mark = read(home.path(&format!("config/dmon/theme/{name}.svg")));
+            let used: BTreeSet<&str> = fill.captures_iter(&mark).map(|m| m.get(1).unwrap().as_str()).collect();
+            assert_eq!(used, ["#0A090B", "#B7F907", "#FFFFFF"].into(), "{id}: {name}");
+        }
     }
 }
 

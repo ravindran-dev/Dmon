@@ -37,8 +37,8 @@ Sway, with SwayFX support where available.
 | **Dmon Design System** | One token set (`branding/themes/*.json`) driving every surface. 7 themes: Void (default), Frost, AMOLED, Aurora, Carbon, Ember, Mono. All pass WCAG AA for body text. |
 | **Dmon Genesis** | GRUB boot menu with Inter typography, a live countdown, and a shared wallpaper with Dmon Gate. |
 | **Dmon Gate** | SDDM login theme with translucent panels, keyboard navigation, and a session picker. |
-| **Dmon Awakening** | Plymouth boot splash: a point of light, four tiles, the mark drawing itself, then a four-segment loader for as long as boot actually runs. Shutdown/reboot splash, LUKS prompt, Esc for verbose boot. |
-| **Dmon Panel** | Waybar with the monogram opening Dmon Command Hub, accent-marked workspaces, and themed system popups. |
+| **Dmon Awakening** | Plymouth boot splash: a point of light, the lion's lime mane gathering, the lion wiping in around it, then a four-segment loader for as long as boot actually runs. Shutdown/reboot splash, LUKS prompt, Esc for verbose boot. |
+| **Dmon Panel** | Waybar with the Dmon lion opening Dmon Command Hub, accent-marked workspaces, and themed system popups. |
 | **Dmon Gaming Hub** | Game shortcuts, live hardware stats, power profiles, and per-game GPU offload, GameMode, and MangoHud options. |
 | **Dmon Lock** | hyprlock using the Wayland session lock protocol with the Dmon mark, theme colours, caps-lock and failure feedback. swaylock fallback. |
 | **Dmon Notify** | mako, themed; accent reserved for critical/progress. |
