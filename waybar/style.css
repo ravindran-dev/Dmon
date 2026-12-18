@@ -26,13 +26,11 @@ window#waybar {
 }
 
 #workspaces,
-#custom-media,
-#custom-window {
+#custom-media {
   margin: 5px 0;
 }
 
-#custom-media,
-#custom-window {
+#custom-media {
   background-color: alpha(@overlay, 0.035);
   color: @fg;
   border: 1px solid alpha(@overlay, 0.05);
@@ -141,7 +139,8 @@ window#waybar {
   border-color: alpha(@accent, 0.60);
 }
 
-#custom-window {
+/* Pad the window module around its image and label together. */
+#center > widget:first-child > box {
   background-color: transparent;
   border: none;
   border-right: 1px solid alpha(@border, 0.85);
@@ -152,12 +151,12 @@ window#waybar {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
-#custom-window:hover {
+#center > widget:first-child > box:hover {
   background-color: alpha(@accent, 0.14);
   color: @fg;
 }
 
-#custom-window:active {
+#center > widget:first-child > box:active {
   background-color: alpha(@accent, 0.24);
 }
 
