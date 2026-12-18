@@ -9,12 +9,17 @@
 # A sway reload runs this again: the new copy replaces the old one and its bar.
 set -u
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-W="${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar"
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+W="$config_home/sway/waybar"
 LOG_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/dmon"
 LOG="$LOG_DIR/waybar.log"
 name="dmon-waybar-$(basename "${SWAYSOCK:-default}")"
 mkdir -p "$LOG_DIR"
 log() { printf '%s dmon-bar: %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+
+# Serialize handoffs from reloads and Hub visibility changes.
+exec 8>"$R/$name-handoff.lock"
+flock -w 10 8 || { log "another handoff is still running"; exit 1; }
 
 # take over from the copy a previous (re)load started
 old="$(cat "$R/$name.pid" 2>/dev/null)"
@@ -36,6 +41,11 @@ for p in $(strays); do kill "$p" 2>/dev/null; done
 for _ in {1..20}; do [ -z "$(strays)" ] && break; sleep 0.1; done
 for p in $(strays); do kill -KILL "$p" 2>/dev/null; done
 
+if [[ -e "$config_home/dmon/waybar-hidden" ]]; then
+  rm -f "$R/$name.pid"
+  exit 0
+fi
+
 child=""
 stop() {
   trap - TERM INT HUP
@@ -49,6 +59,7 @@ stop() {
 trap stop TERM INT HUP
 trap '' USR1 USR2
 for ((n = $(kill -l RTMIN) + 1; n <= $(kill -l RTMAX); n++)); do trap '' "$n"; done
+exec 8>&-
 
 # the tray needs the sni-watcher on the bus first
 for _ in {1..20}; do

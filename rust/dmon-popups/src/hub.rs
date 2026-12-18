@@ -1124,11 +1124,70 @@ impl Hub {
 
     fn show_preferences(self: &Rc<Self>) {
         self.reset("preferences");
+        self.add_waybar_setting();
         self.populate_grid(
             tools(&SETTINGS).into_iter().chain(tools(&QUICK)).chain(tools(&INTERNAL).into_iter().filter(|item| item.id != "@settings")).collect(),
         );
         self.add_notification_settings();
         self.entry.grab_focus();
+    }
+
+    fn add_waybar_setting(self: &Rc<Self>) {
+        let card = self.card("Desktop", "dmon-screen", None);
+        let row = row_box(10, "");
+        let titles = column(2, "");
+        titles.pack_start(&text("Show Waybar", ""), false, false, 0);
+        titles.pack_start(&text("Open Hub with Super+Space when Waybar is hidden", "secondary"), false, false, 0);
+        row.pack_start(&titles, true, true, 0);
+
+        let hidden = util::config_home().join("dmon/waybar-hidden");
+        let toggle = middle(gtk::Switch::new());
+        toggle.set_active(!hidden.exists());
+        ui::accessible_name(&toggle, "Show Waybar");
+        let hub = Rc::downgrade(self);
+        toggle.connect_state_set(move |toggle, show| {
+            if toggle.state() == show {
+                return glib::Propagation::Proceed;
+            }
+            toggle.set_sensitive(false);
+            let (hub, toggle, hidden) = (hub.clone(), toggle.clone(), hidden.clone());
+            glib::spawn_future_local(async move {
+                let save = |show| {
+                    if show {
+                        std::fs::remove_file(&hidden).or_else(|error| {
+                            if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) }
+                        })
+                    } else {
+                        util::write_atomic(&hidden, b"")
+                    }
+                };
+                let result = match save(show) {
+                    Ok(()) => {
+                        let command = r#"exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar-run.sh""#;
+                        Self::output(&["swaymsg", command]).await.map(|_| ()).map_err(|error| {
+                            match save(!show) {
+                                Ok(()) => error,
+                                Err(restore) => format!("{error}. Could not restore Waybar setting: {restore}"),
+                            }
+                        })
+                    }
+                    Err(error) => Err(error.to_string()),
+                };
+                if let Err(error) = result {
+                    if let Some(hub) = hub.upgrade() {
+                        hub.error(&format!("Could not change Waybar visibility. {error}"));
+                    }
+                    toggle.set_active(toggle.state());
+                } else {
+                    toggle.set_state(show);
+                }
+                toggle.set_sensitive(true);
+            });
+            glib::Propagation::Stop
+        });
+        row.pack_end(&toggle, false, false, 0);
+        card.pack_start(&row, false, false, 0);
+        self.add(&card);
     }
 
     fn show_wifi_settings(self: &Rc<Self>) {
