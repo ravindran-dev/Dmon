@@ -43,6 +43,7 @@ Sway, with SwayFX support where available.
 | **Dmon Lock** | hyprlock using the Wayland session lock protocol with the Dmon mark, theme colours, caps-lock and failure feedback. swaylock fallback. |
 | **Dmon Notify** | mako, themed; accent reserved for critical/progress. |
 | **Dmon Shell** | Sway with an accent focus border, restrained accent halo on swayfx, Super+Space launcher. |
+| **Dmon Jarvis** | A Wayland voice assistant with local speech, a “Jarvis” wake word, and the shared LocalMind conversation. |
 | **Terminal** | kitty, foot and btop follow the theme; `dmon fetch` shows the real host OS with the Dmon logo. |
 | **Dmon CLI** | `dmon theme`, `status`, `doctor`, `reload`, `backup`/`restore`, `boot`, `wallpaper`, … with `--json` and shell completions. |
 | **Brand assets** | SVG masters + PNG 16-1024, small-size mark, symbolic/tray icons, ASCII logo, favicon, animated SVG. |
@@ -104,6 +105,7 @@ dmon fetch                    # fastfetch with the Dmon logo
 | `Super + Return` | Kitty |
 | Tap left `Super` / `Super + Space` | Dmon Command Hub · also opens from the panel monogram |
 | `Super + d` | Application launcher (Wofi) |
+| `Super + j` | Dmon Jarvis |
 | `Super + e` | Dmon Files with a places sidebar, grid and list views, and folder search |
 | `Super + b` | Firefox |
 | `Super + w` | Wallpaper picker · `Ctrl + Alt + w` random wallpaper |
@@ -127,6 +129,7 @@ dmon fetch                    # fastfetch with the Dmon logo
 - [Design system](docs/design-system.md) - tokens, themes, typography, spacing, motion (Dmon Flow), logo usage
 - [CLI reference](docs/cli.md)
 - [Dmon Command Hub](docs/command-hub.md)
+- [Dmon Jarvis](docs/jarvis.md)
 - [Dmon Gaming Hub](docs/gaming-hub.md)
 - [Dmon Genesis](boot/grub/genesis/README.md) — GRUB theme, preview, and recovery
 - [Dmon Awakening](docs/boot-splash.md) — Plymouth splash, preview, and uninstall

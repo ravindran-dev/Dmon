@@ -97,7 +97,7 @@ package_dmon-shell() {
            'foot' 'wl-clipboard' 'cliphist' 'grim' 'slurp' 'jq' 'playerctl' 'brightnessctl'
            'gtk-layer-shell' 'gtk3' 'libayatana-appindicator' 'libnm' 'libpulse' 'networkmanager' 'iw' 'curl' 'sqlite' 'polkit-kde-agent'
            'xdg-desktop-portal-wlr' 'xdg-desktop-portal-gtk' 'ttf-jetbrains-mono-nerd' 'xorg-xwayland'
-           'bubblewrap' 'ffmpeg' 'poppler' 'ghostscript' 'imagemagick' 'python-gobject' 'thunar' 'gvfs')
+           'bubblewrap' 'ffmpeg' 'poppler' 'ghostscript' 'imagemagick' 'python-gobject' 'gdk-pixbuf2>=2.44' 'thunar' 'gvfs')
   optdepends=('quickshell: animated Dmon Lock'
               'cava: panel media visualizer'
               'btop: themed system monitor'

@@ -1,0 +1,870 @@
+#!/usr/bin/python3
+"""Dmon's Wayland voice assistant, backed by LocalMind JARVIS."""
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango
+
+APP_ID = "org.dmon.Jarvis"
+CONFIG = Path(GLib.get_user_config_dir())
+SETTINGS = CONFIG / "dmon/jarvis.json"
+HYDROGEN_MODEL = "gemini-4-hydrogen-medium"
+HYDROGEN_REQUEST = re.compile(
+    r"^(?:(?:/work|/hydrogen)\s+|(?:(?:ask|use)\s+)?(?:hydrogen|antigravity)(?:\s+to\s+|[,.:]\s*))(.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+ASSET_DIRS = (
+    Path(__file__).resolve().parent / "orb",
+    Path(GLib.get_user_data_dir()) / "dmon/jarvis/orb",
+    Path("/usr/share/dmon/jarvis/orb"),
+)
+COLORS = {
+    "surface": "#16191D", "elevated": "#20242A", "border": "#30353C",
+    "fg": "#F3F5F2", "fg3": "#9AA1AA", "accent": "#B8F53D",
+    "on_accent": "#0B1003", "error": "#FDA4AF",
+}
+POWER = {
+    "shut down": ("Shut down", "poweroff"),
+    "shutdown": ("Shut down", "poweroff"),
+    "power off": ("Shut down", "poweroff"),
+    "restart": ("Restart", "reboot"),
+    "reboot": ("Restart", "reboot"),
+}
+PHASES = {
+    "idle": "Ready",
+    "starting": "Preparing microphone…",
+    "armed": "Waiting for “Jarvis”",
+    "listening": "Listening…",
+    "transcribing": "Transcribing…",
+    "thinking": "Thinking…",
+    "speaking": "Speaking…",
+    "stopping": "Stopping…",
+}
+ORB_STATES = {
+    "starting": "hearing", "armed": "idle", "listening": "hearing",
+    "transcribing": "thinking", "thinking": "thinking", "speaking": "speaking",
+}
+# OpenUltron's frames include low-opacity dark pixels around the hot core.
+# Fade that fringe out when compositing the animation over the desktop.
+ORB_ALPHA = bytes(round(alpha * min(1, max(0, (alpha - 44) / 106))) for alpha in range(256))
+
+
+def theme():
+    colors = COLORS.copy()
+    try:
+        overrides = json.loads((CONFIG / "dmon/theme/tokens.json").read_text())["colors"]
+        for name in colors:
+            value = overrides.get(name, "")
+            if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                colors[name] = value
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        pass
+    return colors
+
+
+def install_style(colors):
+    css = """
+    #jarvis-window { background: transparent; }
+    #jarvis-orb {
+        background: transparent;
+        border: 0; border-radius: 100px;
+        box-shadow: none; margin: 0; padding: 0;
+    }
+    #jarvis-orb-status {
+        color: #fff0e8; background: alpha(#200906, .93);
+        border: 1px solid alpha(#f34e32, .60); border-radius: 13px;
+        padding: 4px 10px; margin: 0 5px 4px;
+    }
+    #jarvis-card {
+        background: %(surface)s; color: %(fg)s; border: 1px solid %(border)s;
+        border-radius: 20px; padding: 17px;
+    }
+    #jarvis-card label { color: %(fg)s; }
+    #jarvis-card .title { font-size: 18px; font-weight: 700; }
+    #jarvis-card .muted { color: %(fg3)s; }
+    #jarvis-card .error { color: %(error)s; }
+    #jarvis-card .reply { padding: 9px 0; }
+    #jarvis-card button, #jarvis-card entry {
+        color: %(fg)s; background: %(elevated)s; border: 1px solid %(border)s;
+        border-radius: 9px; box-shadow: none; text-shadow: none; min-height: 28px;
+    }
+    #jarvis-card button:hover, #jarvis-card entry:focus { border-color: %(accent)s; }
+    #jarvis-card button:disabled { color: %(fg3)s; }
+    #jarvis-card button.primary {
+        color: %(on_accent)s; background: %(accent)s; border-color: %(accent)s;
+    }
+    #jarvis-card button.primary label { color: %(on_accent)s; }
+    #jarvis-card button.primary:disabled { opacity: .5; }
+    #jarvis-card check:checked {
+        color: %(on_accent)s; background: %(accent)s; border-color: %(accent)s;
+    }
+    """ % colors
+    provider = Gtk.CssProvider()
+    provider.load_from_data(css.encode())
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    )
+    return provider
+
+
+def jarvis_environment():
+    env = os.environ.copy()
+    user_bin = str(Path.home() / ".local/bin")
+    paths = env.get("PATH", os.defpath).split(os.pathsep)
+    if user_bin not in paths:
+        paths.append(user_bin)
+    env["PATH"] = os.pathsep.join(paths)
+    return env
+
+
+def load_settings():
+    try:
+        settings = json.loads(SETTINGS.read_text())
+        return settings if isinstance(settings, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(settings):
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=SETTINGS.parent, delete=False) as stream:
+        path = Path(stream.name)
+        try:
+            json.dump(settings, stream)
+            stream.flush()
+            path.replace(SETTINGS)
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def launcher(path):
+    override = os.environ.get("LOCALMIND_JARVIS_BIN")
+    if override:
+        return shutil.which(override, path=path)
+    return shutil.which("@jarvis", path=path)
+
+
+def find_app(name):
+    key = name.casefold()
+    matches = [
+        app for app in Gio.AppInfo.get_all()
+        if app.should_show() and app.get_id() != APP_ID + ".desktop"
+        and key in {app.get_name().casefold(), (app.get_id() or "").removesuffix(".desktop").casefold()}
+    ]
+    if len(matches) > 1:
+        ids = ", ".join(app.get_id().removesuffix(".desktop") for app in matches if app.get_id())
+        raise ValueError(f"Several apps match “{name}”. Try an app ID: {ids}.")
+    if not matches:
+        raise ValueError(f"“{name}” wasn’t found. Use its exact name from the app menu.")
+    return matches[0]
+
+
+def launch_app(name):
+    app = find_app(name)
+    display = Gdk.Display.get_default()
+    context = display.get_app_launch_context() if display else Gio.AppLaunchContext()
+    if not app.launch([], context):
+        raise ValueError(f"Couldn’t open {app.get_name()}.")
+    return f"Opening {app.get_name()}."
+
+
+def open_file(name, workspace=None):
+    home = Path.home().resolve()
+    path = Path(name).expanduser()
+    if not path.is_absolute():
+        if workspace is None:
+            raise ValueError("Provide an absolute file or folder path.")
+        path = Path(workspace) / path
+    path = path.resolve(strict=True)
+    if not path.is_relative_to(home) or any(part.startswith(".") for part in path.relative_to(home).parts):
+        raise ValueError("Choose a visible file or folder in your home directory.")
+    if path.is_file():
+        info = Gio.File.new_for_path(str(path)).query_info(
+            Gio.FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE, Gio.FileQueryInfoFlags.NONE, None,
+        )
+        kind = info.get_content_type()
+        if kind in {"application/x-desktop", "application/x-executable", "application/x-shellscript",
+                    "application/x-ms-dos-executable", "application/x-sharedlib"} or path.suffix.casefold() == ".appimage":
+            raise ValueError("Use an installed application to view that file.")
+    elif not path.is_dir():
+        raise ValueError("Choose a regular file or folder.")
+    if not Gio.AppInfo.launch_default_for_uri(path.as_uri(), None):
+        raise ValueError(f"Couldn’t open {path.name}.")
+    return f"Opening {path.name}."
+
+
+def serve_mcp():
+    """Expose the desktop's two launch actions over MCP stdio."""
+    actions = {
+        "open_file": ("path", "Open a visible local file or folder by its absolute path.", open_file),
+        "open_app": ("name", "Launch an installed desktop app by its display name or desktop ID.", launch_app),
+    }
+    tools = [{
+        "name": name,
+        "description": description + " Call only when the user asked to open it.",
+        "inputSchema": {
+            "type": "object", "properties": {key: {"type": "string", "minLength": 1}},
+            "required": [key], "additionalProperties": False,
+        },
+    } for name, (key, description, _action) in actions.items()]
+
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+        except ValueError:
+            print(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Invalid JSON"}}),
+                  flush=True)
+            continue
+        if not isinstance(request, dict) or "id" not in request:
+            continue
+        response = {"jsonrpc": "2.0", "id": request["id"]}
+        params = request.get("params") or {}
+        method = request.get("method")
+        if method == "initialize":
+            versions = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
+            version = params.get("protocolVersion")
+            response["result"] = {
+                "protocolVersion": version if version in versions else "2025-11-25",
+                "capabilities": {"tools": {}}, "serverInfo": {"name": "dmon-jarvis", "version": "1.0"},
+            }
+        elif method == "ping":
+            response["result"] = {}
+        elif method == "tools/list":
+            response["result"] = {"tools": tools}
+        elif method == "tools/call":
+            try:
+                key, _description, action = actions[params.get("name")]
+                argument = params["arguments"][key]
+                if not isinstance(argument, str) or not argument.strip() or len(argument) > 4096:
+                    raise ValueError(f"Provide a nonempty {key}.")
+                response["result"] = {"content": [{"type": "text", "text": action(argument.strip())}]}
+            except (KeyError, TypeError, ValueError, OSError, GLib.Error) as error:
+                response["result"] = {"isError": True, "content": [{"type": "text", "text": str(error)}]}
+        else:
+            response["error"] = {"code": -32601, "message": "Method not found"}
+        print(json.dumps(response), flush=True)
+
+
+class Assistant(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+        self.window = None
+        self.phase = "idle"
+        self.job = None
+        self.after_stop = None
+        self.pending_power = None
+        self.settings = load_settings()
+        self.orb_state = None
+        self.animations = {}
+        self.orb_tick = None
+        self.menu = None
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        close = Gio.SimpleAction.new("close", None)
+        close.connect("activate", lambda *_: self.window and self.window.close())
+        self.add_action(close)
+
+    def do_activate(self):
+        if self.window:
+            self.window.present()
+            return
+
+        self.colors = theme()
+        self.style = install_style(self.colors)
+        self.assets = next((path for path in ASSET_DIRS if (path / "idle.webp").is_file()), None)
+        self.window = Gtk.ApplicationWindow(application=self, title="Dmon Jarvis")
+        self.window.set_name("jarvis-window")
+        self.window.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        self.window.set_resizable(False)
+        self.window.set_decorated(False)
+        if GtkLayerShell.is_supported():
+            GtkLayerShell.init_for_window(self.window)
+            GtkLayerShell.set_namespace(self.window, APP_ID)
+            GtkLayerShell.set_layer(self.window, GtkLayerShell.Layer.OVERLAY)
+            for edge, margin in ((GtkLayerShell.Edge.RIGHT, 18), (GtkLayerShell.Edge.BOTTOM, 22)):
+                GtkLayerShell.set_anchor(self.window, edge, True)
+                GtkLayerShell.set_margin(self.window, edge, margin)
+            GtkLayerShell.set_keyboard_mode(self.window, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        self.window.connect("destroy", self.on_destroy)
+        self.window.connect("key-press-event", self.on_key)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        self.window.add(root)
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        self.card.set_name("jarvis-card")
+        self.card.set_size_request(350, -1)
+        root.add(self.card)
+        header = Gtk.Box(spacing=12)
+        self.card.add(header)
+        heading = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
+        header.pack_start(heading, True, True, 0)
+        heading.add(self.label("Dmon Jarvis", "title"))
+        self.status = self.label("", "muted")
+        self.status.set_line_wrap(True)
+        self.status.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.status.set_max_width_chars(30)
+        heading.add(self.status)
+        close = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.BUTTON)
+        close.set_tooltip_text("Hide chat")
+        close.get_accessible().set_name("Hide chat")
+        close.set_valign(Gtk.Align.START)
+        close.connect("clicked", self.hide_chat)
+        header.pack_end(close, False, False, 0)
+
+        self.transcript = self.label("", "muted")
+        self.transcript.set_ellipsize(Pango.EllipsizeMode.END)
+        self.transcript.set_max_width_chars(37)
+        self.card.add(self.transcript)
+
+        self.reply = self.label("", "reply")
+        self.reply.set_selectable(True)
+        self.reply.set_line_wrap(True)
+        self.reply.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.reply.set_max_width_chars(37)
+        self.reply_scroll = Gtk.ScrolledWindow()
+        self.reply_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.reply_scroll.set_max_content_height(190)
+        self.reply_scroll.set_propagate_natural_height(True)
+        self.reply_scroll.add(self.reply)
+        self.card.add(self.reply_scroll)
+
+        self.confirm_row = Gtk.Box(spacing=7)
+        self.confirm_button = self.button("", self.confirm_power)
+        self.confirm_row.add(self.confirm_button)
+        self.confirm_row.add(self.button("Cancel", self.cancel_power))
+        self.card.add(self.confirm_row)
+
+        composer = Gtk.Box(spacing=7)
+        self.entry = Gtk.Entry(placeholder_text="Ask Jarvis…", max_length=6000, width_chars=20)
+        self.entry.get_accessible().set_name("Ask Jarvis")
+        self.entry.connect("activate", self.send_text)
+        composer.pack_start(self.entry, True, True, 0)
+        self.ask = self.button("Send", self.send_text)
+        composer.add(self.ask)
+        self.card.add(composer)
+
+        controls = Gtk.Box(spacing=8)
+        self.talk = self.button("Talk", self.toggle_talk, primary=True)
+        controls.add(self.talk)
+        self.wake = Gtk.CheckButton(label="Wake word", active=self.settings.get("wake") is True)
+        self.wake.set_tooltip_text("Say “Jarvis” while this window is open")
+        self.wake.connect("toggled", self.change_wake)
+        controls.add(self.wake)
+        self.speech = Gtk.CheckButton(label="Speak replies", active=self.settings.get("speech", True) is True)
+        self.speech.connect("toggled", lambda toggle: self.set_preference("speech", toggle.get_active()))
+        controls.pack_end(self.speech, False, False, 0)
+        self.card.add(controls)
+
+        badge = Gtk.Overlay(halign=Gtk.Align.END)
+        root.add(badge)
+        self.orb = Gtk.Image()
+        self.orb.set_size_request(192, 192)
+        self.orb_button = Gtk.Button(name="jarvis-orb", relief=Gtk.ReliefStyle.NONE)
+        self.orb_button.set_tooltip_text("Click to talk · Right-click for Jarvis controls")
+        self.orb_button.get_accessible().set_name("Talk to Jarvis")
+        self.orb_button.add(self.orb)
+        self.orb_button.connect("clicked", self.toggle_talk)
+        self.orb_button.connect("button-press-event", self.on_orb_button)
+        self.orb_button.connect("popup-menu", lambda _button: self.show_menu())
+        badge.add(self.orb_button)
+
+        self.orb_status = Gtk.Label(name="jarvis-orb-status", halign=Gtk.Align.CENTER, valign=Gtk.Align.END)
+        self.orb_status.set_max_width_chars(27)
+        self.orb_status.set_ellipsize(Pango.EllipsizeMode.END)
+        badge.add_overlay(self.orb_status)
+        badge.set_overlay_pass_through(self.orb_status, True)
+        self.window.show_all()
+        self.card.hide()
+        self.confirm_row.hide()
+        self.show_turn()
+        self.set_phase("idle")
+        self.orb_button.grab_focus()
+        if self.wake.get_active():
+            self.listen(wake=True)
+
+    @staticmethod
+    def label(text, style):
+        label = Gtk.Label(label=text, xalign=0)
+        label.get_style_context().add_class(style)
+        return label
+
+    @staticmethod
+    def button(text, action, primary=False):
+        button = Gtk.Button(label=text)
+        if primary:
+            button.get_style_context().add_class("primary")
+        button.connect("clicked", action)
+        return button
+
+    def on_orb_button(self, _button, event):
+        return self.show_menu(event) if event.button == Gdk.BUTTON_SECONDARY else False
+
+    def show_menu(self, event=None):
+        if self.menu:
+            self.menu.destroy()
+        self.menu = Gtk.Menu()
+        chat = Gtk.MenuItem(label="Open chat" if not self.card.get_visible() else "Hide chat")
+        chat.connect("activate", self.hide_chat if self.card.get_visible() else self.open_chat)
+        self.menu.append(chat)
+        hydrogen = Gtk.MenuItem(label="Ask Hydrogen")
+        hydrogen.connect("activate", self.open_hydrogen)
+        self.menu.append(hydrogen)
+        workspace = Gtk.MenuItem(label="Choose Hydrogen project…")
+        workspace.connect("activate", self.choose_workspace)
+        self.menu.append(workspace)
+        for label, setting in (("Wake on “Jarvis”", self.wake), ("Speak replies", self.speech)):
+            item = Gtk.CheckMenuItem(label=label, active=setting.get_active())
+            item.connect("toggled", lambda item, setting=setting: setting.set_active(item.get_active()))
+            self.menu.append(item)
+        self.menu.append(Gtk.SeparatorMenuItem())
+        quit_item = Gtk.MenuItem(label="Close Jarvis")
+        quit_item.connect("activate", lambda *_: self.window.close())
+        self.menu.append(quit_item)
+        self.menu.show_all()
+        self.menu.popup_at_widget(self.orb_button, Gdk.Gravity.NORTH_EAST, Gdk.Gravity.SOUTH_EAST, event)
+        return True
+
+    def open_chat(self, _widget=None):
+        self.card.show()
+        self.entry.grab_focus()
+
+    def open_hydrogen(self, _widget):
+        self.open_chat()
+        if not self.entry.get_text():
+            self.entry.set_text("/work ")
+            self.entry.set_position(-1)
+
+    def choose_workspace(self, _widget):
+        dialog = Gtk.FileChooserNative.new(
+            "Choose Hydrogen project", self.window, Gtk.FileChooserAction.SELECT_FOLDER, "Choose", "Cancel",
+        )
+
+        def selected(dialog, result):
+            if result == Gtk.ResponseType.ACCEPT:
+                self.set_preference("workspace", dialog.get_filename())
+            dialog.destroy()
+
+        dialog.connect("response", selected)
+        dialog.show()
+
+    def hide_chat(self, _widget=None):
+        self.card.hide()
+        if self.pending_power:
+            self.cancel_power(None)
+
+    def animate_orb(self, state):
+        if self.orb_state == state:
+            return
+        self.orb_state = state
+        if self.orb_tick is not None:
+            GLib.source_remove(self.orb_tick)
+            self.orb_tick = None
+        if self.assets:
+            try:
+                if state not in self.animations:
+                    self.animations[state] = GdkPixbuf.PixbufAnimation.new_from_file(
+                        str(self.assets / f"{state}.webp"),
+                    )
+                self.orb_frames = self.animations[state].get_iter(None)
+                self.render_orb()
+                return
+            except GLib.Error:
+                icon = self.assets / "dmon-jarvis.png"
+                try:
+                    self.orb.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon), 144, 144, True))
+                    return
+                except GLib.Error:
+                    pass
+        self.orb.set_from_icon_name("audio-input-microphone-symbolic", Gtk.IconSize.DIALOG)
+
+    def render_orb(self):
+        frame = self.orb_frames.get_pixbuf()
+        if frame.get_has_alpha():
+            pixels = bytearray(frame.get_pixels())
+            pixels[3::4] = pixels[3::4].translate(ORB_ALPHA)
+            frame = GdkPixbuf.Pixbuf.new_from_bytes(
+                GLib.Bytes.new(pixels), frame.get_colorspace(), True, 8,
+                frame.get_width(), frame.get_height(), frame.get_rowstride(),
+            )
+        self.orb.set_from_pixbuf(frame)
+        delay = self.orb_frames.get_delay_time()
+        if delay >= 0:
+            self.orb_tick = GLib.timeout_add(max(15, delay), self.advance_orb)
+
+    def advance_orb(self):
+        self.orb_tick = None
+        self.orb_frames.advance(None)
+        self.render_orb()
+        return GLib.SOURCE_REMOVE
+
+    def set_phase(self, phase, message=None, error=False):
+        self.phase = phase
+        self.status.set_text(message or PHASES[phase])
+        style = self.status.get_style_context()
+        if error:
+            style.add_class("error")
+        else:
+            style.remove_class("error")
+        state = "error" if error else ORB_STATES.get(phase, "speaking")
+        self.animate_orb(state)
+        self.orb_status.set_text(message or PHASES[phase])
+        self.orb_status.set_tooltip_text(message)
+        self.orb_status.set_visible(phase != "idle" or bool(message))
+        tip = "Click to talk · Right-click for Jarvis controls"
+        if phase == "listening":
+            tip = "Click again to send the recording"
+        self.orb_button.set_tooltip_text(message if error else tip)
+        if phase == "listening":
+            self.talk.set_label("Send voice")
+        elif phase in {"starting", "transcribing", "thinking", "speaking"}:
+            self.talk.set_label("Stop")
+        else:
+            self.talk.set_label("Talk")
+        self.talk.set_sensitive(phase != "stopping")
+        self.orb_button.set_sensitive(self.talk.get_sensitive())
+        self.ask.set_sensitive(phase not in {"thinking", "speaking", "stopping"})
+        self.entry.set_sensitive(self.ask.get_sensitive())
+
+    def show_turn(self, prompt="", reply=""):
+        self.transcript.set_text(prompt)
+        self.transcript.set_tooltip_text(prompt or None)
+        self.transcript.set_visible(bool(prompt))
+        self.reply.set_text(reply)
+        self.reply_scroll.get_vadjustment().set_value(0)
+        self.reply_scroll.set_visible(bool(reply))
+
+    def on_key(self, _widget, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.window.close()
+            return True
+        return False
+
+    def on_destroy(self, _widget):
+        self.window = None
+        if self.orb_tick is not None:
+            GLib.source_remove(self.orb_tick)
+        if self.menu:
+            self.menu.destroy()
+        if self.job:
+            self.terminate(self.job)
+        Gtk.StyleContext.remove_provider_for_screen(Gdk.Screen.get_default(), self.style)
+        self.quit()
+
+    @staticmethod
+    def terminate(process):
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+    def stop(self, after):
+        if not self.job:
+            after()
+            return
+        self.after_stop = after
+        self.set_phase("stopping")
+        self.terminate(self.job)
+
+    def run_job(self, arguments, done, text=None, progress=None, capture=False, *, program=None, cwd=None):
+        env = jarvis_environment()
+        executable = shutil.which(program, path=env["PATH"]) if program else launcher(env["PATH"])
+        if not executable:
+            self.fail(f"Couldn’t find {program or 'LocalMind JARVIS'} on this computer.")
+            return
+        errors = None
+        try:
+            errors = tempfile.TemporaryFile(mode="w+b")
+            process = subprocess.Popen(
+                [executable, *arguments], cwd=cwd or Path.home(), start_new_session=True, env=env,
+                stdin=subprocess.PIPE if text is not None or capture else subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=errors, text=True, encoding="utf-8", errors="replace",
+            )
+        except OSError as error:
+            if errors is not None:
+                errors.close()
+            self.fail(str(error))
+            return
+        self.job = process
+
+        def read_job():
+            event = {}
+            with errors, process.stdout:
+                if text is not None:
+                    try:
+                        with process.stdin:
+                            process.stdin.write(text)
+                    except BrokenPipeError:
+                        pass
+                for line in process.stdout:
+                    try:
+                        record = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(record, dict):
+                        continue
+                    event = record
+                    if progress:
+                        GLib.idle_add(self.job_progress, process, progress, event)
+                result = process.wait()
+                if capture:
+                    process.stdin.close()
+                errors.seek(0, os.SEEK_END)
+                errors.seek(max(0, errors.tell() - 4000))
+                log = errors.read().decode("utf-8", errors="replace").strip().splitlines()
+                message = event.get("text") if event.get("event") == "error" else None
+                if event.get("event") == "result":
+                    message = event.get("result", {}).get("error") or message
+                message = message or (log[-1] if log else f"Jarvis exited with status {result}.")
+            GLib.idle_add(self.job_done, process, done, event, result, message)
+
+        threading.Thread(target=read_job, daemon=True).start()
+
+    def job_progress(self, process, progress, event):
+        if self.window and self.job is process and not self.after_stop:
+            progress(event)
+
+    def job_done(self, process, done, event, result, error):
+        if not self.window or self.job is not process:
+            return
+        self.job = None
+        if self.after_stop:
+            after, self.after_stop = self.after_stop, None
+            after()
+        elif result:
+            self.fail(error)
+        else:
+            done(event)
+
+    def fail(self, error):
+        self.set_phase("idle", error[:350], error=True)
+
+    def set_preference(self, name, value):
+        self.settings[name] = value
+        try:
+            save_settings(self.settings)
+        except OSError as error:
+            self.fail(f"Couldn’t save Jarvis settings: {error}")
+
+    def toggle_talk(self, _button):
+        if self.phase in {"idle", "armed"} or (self.phase == "starting" and self.listen_wake):
+            self.confirm_row.hide()
+            self.pending_power = None
+            self.stop(lambda: self.listen(wake=False))
+        elif self.phase == "listening" and self.job:
+            try:
+                self.job.stdin.write("finish\n")
+                self.job.stdin.flush()
+            except (BrokenPipeError, ValueError):
+                return
+            self.set_phase("transcribing")
+        else:
+            self.stop(self.ready)
+
+    def change_wake(self, _toggle):
+        self.set_preference("wake", self.wake.get_active())
+        if not self.job and not self.pending_power and self.wake.get_active():
+            self.listen(wake=True)
+        elif not self.wake.get_active() and self.phase in {"armed", "starting"} and self.listen_wake:
+            self.stop(self.ready)
+
+    def listen(self, *, wake):
+        self.listen_wake = wake
+        self.set_phase("starting")
+
+        def progress(event):
+            if event.get("event") in {"armed", "listening", "transcribing"}:
+                self.set_phase(event["event"])
+
+        def done(event):
+            if event.get("event") == "transcript":
+                self.submit(event["text"], spoken=True)
+            else:
+                self.ready("No speech detected.")
+
+        self.run_job(
+            ["voice", "listen", *(["--wake"] if wake else [])],
+            done, progress=progress, capture=True,
+        )
+
+    def ready(self, message=None):
+        if self.wake.get_active():
+            self.listen(wake=True)
+        else:
+            self.set_phase("idle", message)
+
+    def send_text(self, _widget):
+        prompt = self.entry.get_text().strip()
+        if prompt and self.ask.get_sensitive():
+            self.entry.set_text("")
+            self.stop(lambda: self.submit(prompt))
+
+    def submit(self, prompt, *, spoken=False):
+        self.confirm_row.hide()
+        self.pending_power = None
+        self.show_turn(prompt)
+        if match := HYDROGEN_REQUEST.fullmatch(prompt):
+            self.run_hydrogen(prompt, match[1])
+            return
+        normalized = prompt.strip().rstrip(" .?!")
+        command = normalized.casefold()
+        if command in {"what time is it", "tell me the time", "what's the time"}:
+            self.answer(prompt, datetime.now().strftime("It’s %I:%M %p.").replace(" 0", " "))
+            return
+        power = command.removesuffix(" the computer").removesuffix(" the pc").removesuffix(" my pc")
+        if power in POWER:
+            label, action = POWER[power]
+            self.pending_power = action
+            self.confirm_button.set_label(label)
+            self.confirm_row.show()
+            self.set_phase("idle", f"{label} this computer?")
+            self.open_chat()
+            return
+        if command in {"lock screen", "lock the screen", "lock my computer"}:
+            lock = CONFIG / "sway/lock.sh"
+            try:
+                subprocess.Popen([str(lock)], start_new_session=True)
+            except OSError as error:
+                self.fail(str(error))
+            else:
+                self.window.close()
+            return
+        if match := re.fullmatch(r"(?:open|launch) (.+)", normalized, re.IGNORECASE):
+            name = match[1].strip(" \"“”")
+            workspace = self.settings.get("workspace") or Path.home()
+            try:
+                if name.casefold().startswith("file "):
+                    reply = open_file(name[5:].strip(), workspace)
+                elif "/" in name:
+                    reply = open_file(name, workspace)
+                else:
+                    reply = launch_app(name)
+            except (OSError, ValueError, GLib.Error) as error:
+                self.show_turn(prompt, str(error))
+                self.ready()
+            else:
+                self.answer(prompt, reply)
+            return
+        self.set_phase("thinking")
+
+        speech_error = None
+
+        def progress(event):
+            nonlocal speech_error
+            if event.get("event") == "token":
+                self.reply.set_text(self.reply.get_text() + event["text"])
+                self.reply_scroll.show()
+            elif event.get("event") == "speaking":
+                self.set_phase("speaking")
+            elif event.get("event") == "speech_error":
+                speech_error = event["text"]
+
+        def done(event):
+            reply = event.get("response")
+            if isinstance(reply, str) and reply:
+                self.show_turn(prompt, reply)
+                if speech_error:
+                    self.fail(speech_error)
+                else:
+                    self.ready()
+            else:
+                self.fail("Jarvis returned an empty reply.")
+
+        args = ["ask", "--stream-json", "--shared", "--prefer-fast", "--effort", "off"]
+        if spoken:
+            args += ["--max-tokens", "160"]
+        if self.speech.get_active():
+            args.append("--speak")
+        self.run_job([*args, "--", prompt], done, progress=progress)
+
+    def run_hydrogen(self, prompt, request):
+        project = self.settings.get("workspace")
+        if not isinstance(project, str) or not Path(project).is_dir() or Path(project).resolve() in {Path("/"), Path.home()}:
+            self.fail("Choose a Hydrogen project from the orb menu first.")
+            return
+        self.set_phase("thinking", "Hydrogen is working…")
+        self.open_chat()
+
+        def progress(event):
+            step = event.get("step_update", {})
+            if step.get("step_type") == "agent_response" and (delta := step.get("text_delta")):
+                self.reply.set_text(self.reply.get_text() + delta)
+                self.reply_scroll.show()
+
+        def done(event):
+            result = event.get("result", {})
+            reply = str(result.get("response") or "").strip()
+            if result.get("status") != "SUCCESS" or not reply:
+                self.fail(result.get("error") or "Hydrogen did not complete the request.")
+            else:
+                self.answer(prompt, reply)
+
+        self.run_job(
+            ["--model", HYDROGEN_MODEL, "--mode", "auto", "--output-format", "stream-json",
+             "--print-timeout", "15m", "--disable-slash-commands", "--print", request],
+            done, progress=progress, program="agy", cwd=project,
+        )
+
+    def answer(self, prompt, reply):
+        self.show_turn(prompt, reply)
+        if self.speech.get_active():
+            self.set_phase("speaking")
+            self.run_job(["voice", "say"], lambda _event: self.ready(), text=reply)
+        else:
+            self.ready()
+
+    def cancel_power(self, _button):
+        self.pending_power = None
+        self.confirm_row.hide()
+        self.ready()
+
+    def confirm_power(self, _button):
+        action, self.pending_power = self.pending_power, None
+        self.confirm_row.hide()
+        if not action:
+            return
+        self.set_phase("thinking")
+        try:
+            process = Gio.Subprocess.new(
+                ["/usr/bin/systemctl", action], Gio.SubprocessFlags.STDERR_PIPE,
+            )
+        except GLib.Error as error:
+            self.fail(str(error))
+            return
+
+        def completed(process, result):
+            if not self.window:
+                return
+            try:
+                _, _, error = process.communicate_utf8_finish(result)
+                if not process.get_successful():
+                    raise RuntimeError(error.strip() or "The power request was rejected.")
+            except (GLib.Error, RuntimeError) as error:
+                self.fail(str(error))
+            else:
+                self.set_phase("idle", "Power request sent.")
+
+        process.communicate_utf8_async(None, None, completed)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--mcp"]:
+        serve_mcp()
+    else:
+        raise SystemExit(Assistant().run(None))

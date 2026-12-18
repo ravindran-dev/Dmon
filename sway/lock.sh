@@ -34,6 +34,9 @@ esac
 exec 9>"$state.lock"
 flock -w 4 9 || exit 1
 
+gdbus call --session --timeout 1 --dest org.dmon.Jarvis --object-path /org/dmon/Jarvis \
+  --method org.freedesktop.Application.ActivateAction close '[]' '{}' >/dev/null 2>&1 9>&- &
+
 if ! locker_alive; then
   : > "$log"
   : > "$state.ready"

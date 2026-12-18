@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dmon Jarvis
+Comment=Ask Jarvis by voice or text
+Exec=sh -c "if [ -x ~/.local/bin/dmon-jarvis ]; then exec ~/.local/bin/dmon-jarvis; else exec dmon-jarvis; fi"
+Icon=dmon-jarvis
+Categories=Utility;
+Keywords=Assistant;Voice;Jarvis;Microphone;
+Terminal=false
+StartupNotify=false

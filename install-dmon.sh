@@ -39,6 +39,8 @@ OPT_PKGS=(fastfetch plymouth gamemode mangohud)
 if [[ ${1:-} == --uninstall ]]; then
   head_ "dmon · uninstall"
   rm -f "$HOME/.local/bin/dmon"
+  rm -f "$HOME/.local/bin/dmon-jarvis" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Jarvis.desktop"
+  rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-jarvis.png"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-gaming.png"
   rm -rf "$DATA" "$CFG/dmon/theme"
@@ -252,6 +254,12 @@ put "$REPO/files/icons/scalable/apps/dmon-files.svg" "${XDG_DATA_HOME:-$HOME/.lo
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
 put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
 put "$REPO/applications/org.dmon.FormatWheel.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.FormatWheel.desktop"
+put "$REPO/apps/dmon-jarvis/dmon-jarvis" "$HOME/.local/bin/dmon-jarvis" 755
+put "$REPO/applications/org.dmon.Jarvis.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Jarvis.desktop"
+for file in "$REPO/apps/dmon-jarvis/orb/"*; do
+  put "$file" "$DATA/jarvis/orb/${file##*/}"
+done
+put "$REPO/apps/dmon-jarvis/orb/dmon-jarvis.png" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-jarvis.png"
 python3 "$REPO/scripts/install-format-wheel-action.py"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
@@ -318,7 +326,7 @@ for s in 16 24 32 48 64 128 256 512; do
 done
 put "$REPO/assets/brand/svg/dmon-app-icon.svg" "$ICONS/scalable/apps/dmon.svg"
 put "$REPO/assets/brand/svg/dmon-symbolic.svg" "$ICONS/symbolic/apps/dmon-symbolic.svg"
-gtk-update-icon-cache -q -t "$ICONS" 2>/dev/null || true
+gtk-update-icon-cache -q -f -t "$ICONS" 2>/dev/null || true
 say "dmon -> ~/.local/bin, data -> $DATA, icons -> hicolor"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) note "add ~/.local/bin to PATH to use the dmon command" ;; esac
 grep -qs 'site-functions' "$HOME/.zshrc" || note "zsh completion: add  fpath=(~/.local/share/zsh/site-functions \$fpath)  before compinit"

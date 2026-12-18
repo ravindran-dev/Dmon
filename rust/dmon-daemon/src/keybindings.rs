@@ -22,9 +22,9 @@ const POPUPS: [(&str, &str); 14] = [
     ("netspeed", "Network speed test"), ("wifi", "Wi-Fi"), ("bluetooth", "Bluetooth"), ("volume", "Volume"),
     ("calendar", "Calendar"), ("media", "Now playing"), ("clipboard", "Clipboard history"),
 ];
-const SCRIPTS: [(&str, &str); 4] = [
+const SCRIPTS: [(&str, &str); 5] = [
     ("power-menu.sh", "Power menu"), ("lock.sh", "Lock the screen"), ("show_keybindings.sh", "Show these shortcuts"),
-    ("clipboard-popup.sh", "Clipboard history"),
+    ("clipboard-popup.sh", "Clipboard history"), ("dmon-jarvis", "Open Dmon Jarvis"),
 ];
 const SCREENSHOTS: [(&str, &str); 4] = [
     ("full", "Screenshot: whole screen"), ("area", "Screenshot: select an area"),

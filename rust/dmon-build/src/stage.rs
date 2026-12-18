@@ -174,6 +174,9 @@ impl Stager {
         let module = self.target(p, "/usr/lib/dmon/libdmon-files.so")?;
         tools::run("bash", &[self.repo.join("files/build.sh"), module], &[])?;
         self.put(p, "files/dmon-files", "/usr/bin/dmon-files", Some(0o755))?;
+        self.put(p, "apps/dmon-jarvis/dmon-jarvis", "/usr/bin/dmon-jarvis", Some(0o755))?;
+        self.tree(p, "apps/dmon-jarvis/orb", "/usr/share/dmon/jarvis/orb")?;
+        self.put(p, "apps/dmon-jarvis/orb/dmon-jarvis.png", "/usr/share/icons/hicolor/256x256/apps/dmon-jarvis.png", Some(0o644))?;
         for file in ["main.py", "files_model.py", "style.css"] {
             self.put(p, format!("files/{file}"), &format!("/usr/share/dmon/files/{file}"), Some(0o644))?;
         }
@@ -216,6 +219,7 @@ impl Stager {
             ("applications/thunar.desktop", "/usr/share/dmon/desktop/data/applications/thunar.desktop"),
             ("applications/org.dmon.Gaming.desktop", "/usr/share/applications/org.dmon.Gaming.desktop"),
             ("applications/org.dmon.FormatWheel.desktop", "/usr/share/applications/org.dmon.FormatWheel.desktop"),
+            ("applications/org.dmon.Jarvis.desktop", "/usr/share/applications/org.dmon.Jarvis.desktop"),
             ("assets/gaming/dmon-gaming.png", "/usr/share/icons/hicolor/256x256/apps/dmon-gaming.png"),
         ], None)?;
         sanitize(&self.out.join(p).join(CONFIG.trim_start_matches('/')))?;

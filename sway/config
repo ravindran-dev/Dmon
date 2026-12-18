@@ -113,6 +113,7 @@ bindsym --release --no-repeat Super_L exec "${XDG_CONFIG_HOME:-$HOME/.config}/sw
 bindsym $mod+space exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
 bindsym $mod+Tab exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub --section workspaces
 bindsym $mod+d exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" launcher
+bindsym $mod+j exec sh -c 'PATH="$HOME/.local/bin:$PATH" exec dmon-jarvis'
 
 ### CLOSE WINDOW
 bindsym $mod+q kill
