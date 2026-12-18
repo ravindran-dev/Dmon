@@ -52,6 +52,8 @@ fn firefox_follows_the_active_theme() {
     let home = Home::new();
     home.write("config/mozilla/firefox/test.default/prefs.js", "");
     home.dmon(&["theme", "set", "mono", "--no-reload"]);
+    let swayfx = read(home.path("config/sway/dmon-theme-fx.conf"));
+    assert!(swayfx.lines().any(|line| line == r#"for_window [app_id="firefox"] opacity 1"#));
     let css = read(home.path("config/mozilla/firefox/test.default/chrome/userChrome.css"));
     for wanted in ["--dmon-bg0: #0A0A0B;", ":root[lwtheme]", "--dmon-bg0: var(--lwt-accent-color, #0A0A0B);",
                    "--dmon-bg1: var(--toolbar-background-color, #111112);", "#urlbar-input::placeholder",
@@ -195,6 +197,7 @@ fn a_light_theme_reaches_the_other_apps() {
     home.write("config/sway/dmon-run.sh", "");
     home.dmon(&["theme", "set", "frost"]);
     assert!(home.calls().contains("color-scheme prefer-light"));
+    assert!(home.calls().lines().any(|line| line == r#"swaymsg [app_id="firefox"] opacity 1"#));
     assert_eq!(read(ini), "[Settings]\ngtk-theme-name=Adwaita\ngtk-application-prefer-dark-theme=false\n");
     assert_eq!(read(cli), "{\n  \"colorScheme\": \"GitHub Light\"\n}\n");
     let sway = read(repo().join("sway/config"));

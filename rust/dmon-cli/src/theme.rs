@@ -206,7 +206,6 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
         ("term_opacity", pick("0.88", "0.90")),
         ("foot_alpha", pick("0.90", "0.92")),
         ("term_contrast", pick("4.5 ratio", "0")),
-        ("browser_opacity", pick("0.93", "0.82")),
         // Light themes frame the focused window in black with a soft dark glow; dark
         // themes use the accent, as black would vanish there.
         ("win_border", pick("#000000", accent)),
@@ -605,7 +604,7 @@ pub fn match_apps(mode: &str, quiet: bool) {
     }
     apptheme::follow_system_in_browsers(&util::config_home());
     match_firefox();
-    run(&["swaymsg", &format!("[app_id=\"firefox\"] opacity {}", if dark { "0.82" } else { "0.93" })]);
+    run(&["swaymsg", "[app_id=\"firefox\"] opacity 1"]);
     if !quiet {
         ok(format!("apps: {mode}"));
     }
