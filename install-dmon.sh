@@ -179,7 +179,7 @@ put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for i in "$REPO"/waybar/icons/*.svg; do put "$i" "$W/icons/$(basename "$i")"; done
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup profile-popup)
+POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup profile-popup battery-popup)
 for d in "${POPUPS[@]}"; do
   put "$REPO/waybar/$d/styles.css" "$W/$d/styles.css"
 done

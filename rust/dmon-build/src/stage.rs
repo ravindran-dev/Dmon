@@ -31,8 +31,8 @@ const CONFIG: &str = "/usr/share/dmon/desktop/config";
 const SWAY_DROP: &str = r"open-?whispr|ai-usage|openwhispr|/nvidia\.conf|dotfiles/hotspot|popup\.sh hotspot";
 const WAYBAR_DROP_MODULES: [&str; 2] = ["group/ai-usage", "custom/hotspot"];
 const WAYBAR_SCRIPTS_SKIP: &str = "openwhispr|hotspot|ai-usage";
-const POPUPS: [&str; 14] = ["wifi", "bluetooth", "volume", "calendar", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
-                            "launcher", "gpu", "clipboard", "profile"];
+const POPUPS: [&str; 15] = ["wifi", "bluetooth", "volume", "calendar", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
+                            "launcher", "gpu", "clipboard", "profile", "battery"];
 const ALL: [&str; 13] = ["core", "shell", "wallpapers", "grub_theme", "plymouth", "sddm_theme", "branding", "installer", "recovery", "sdk",
                          "docs", "keyring", "mirrorlist"];
 

@@ -12,6 +12,7 @@ mod anchor;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/audio_levels.rs"]
 mod audio_levels;
+mod batterypanel;
 mod bluetooth;
 mod calendar;
 mod clipboard;
@@ -63,8 +64,8 @@ mod wifi;
 mod wallpaper;
 
 /// Names as used in `<name>_popup` / `<name>-popup.pid`.
-pub const PORTED: [&str; 16] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
-    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile"];
+pub const PORTED: [&str; 17] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
+    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile", "battery"];
 
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("format-wheel")) {

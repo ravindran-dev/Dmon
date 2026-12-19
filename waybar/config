@@ -201,7 +201,8 @@
       "l100": 100
     },
     "format": "{capacity}%",
-    "tooltip-format": "{timeTo} · {capacity}%"
+    "tooltip-format": "{timeTo} · {capacity}% · click for details",
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh battery"
   },
 
   "clock": {

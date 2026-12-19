@@ -213,6 +213,9 @@ fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> 
         return Some(rx - power_width / 2.0);
     }
     rx -= power_width + group_edge + group_gap;
+    if key == "battery" {
+        return Some(rx - group_edge - battery_width() / 2.0);
+    }
     if key == "profile" {
         // left of the battery, at the end of the system group
         return Some(rx - group_edge - battery_width() - icon_only / 2.0);

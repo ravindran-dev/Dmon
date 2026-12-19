@@ -217,6 +217,7 @@ fn show(name: &'static str, args: Vec<String>) {
         "ai-usage" => aiusage::build(handle),
         "power" => power::build(handle),
         "profile" => profilepanel::build(handle),
+        "battery" => crate::batterypanel::build(handle),
         "volume" => volume::build(handle),
         "calendar" => calendar::build(handle),
         "clipboard" => clipboard::build(handle),
