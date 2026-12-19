@@ -9,10 +9,12 @@ use gtk::prelude::*;
 use gtk_layer_shell::KeyboardMode;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
 
 const BAR_HEIGHT: i32 = 34 + 8 + 6;
 const GAP: i32 = 10;
+const POWER_PROFILES: &str = "net.hadess.PowerProfiles";
+const POWER_PATH: &str = "/net/hadess/PowerProfiles";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// id, glyph, title, what the Dmon power daemon does under it
 const PROFILES: [(&str, &str, &str, &str); 3] = [
@@ -29,25 +31,6 @@ struct Power {
     degraded: Option<String>,
     battery: String,
     call: bool,
-}
-
-/// Profile names and any performance limit from `powerprofilesctl list`.
-fn parse_list(list: &str) -> (Vec<String>, Option<String>) {
-    let mut offered = Vec::new();
-    let mut degraded = None;
-    for line in list.lines() {
-        let line = line.trim();
-        let name = line.strip_prefix('*').unwrap_or(line).trim();
-        if let Some(id) = name.strip_suffix(':').filter(|id| PROFILES.iter().any(|p| p.0 == *id)) {
-            offered.push(id.to_string());
-        }
-        if let Some(value) = line.strip_prefix("Degraded:").map(str::trim) {
-            if !value.is_empty() && value != "no" {
-                degraded = Some(value.to_string());
-            }
-        }
-    }
-    (offered, degraded)
 }
 
 fn describe_battery(status: &str, capacity: &str) -> String {
@@ -70,23 +53,36 @@ fn battery() -> String {
 }
 
 fn read() -> Result<Power, String> {
-    let ask = |what| util::run(&["powerprofilesctl", what], Duration::from_secs(3));
-    let (got, current) = ask("get");
-    let (listed, list) = ask("list");
-    if !got || !listed {
-        return Err("Power profiles are unavailable. Is power-profiles-daemon running?".into());
-    }
-    let (offered, degraded) = parse_list(&list);
-    let call = util::runtime_dir().join("dmon-call-mode").exists();
-    Ok(Power { current: current.trim().to_string(), offered, degraded, battery: battery(), call })
+    let unavailable = "Power profiles are unavailable. Is power-profiles-daemon running?";
+    let bus = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE).map_err(|_| unavailable)?;
+    let reply = bus.call_sync(
+        Some(POWER_PROFILES), POWER_PATH, PROPERTIES, "GetAll", Some(&(POWER_PROFILES,).to_variant()),
+        None, gio::DBusCallFlags::NONE, 1_500, gio::Cancellable::NONE,
+    ).map_err(|_| unavailable)?;
+    let mut power = parse_properties(&reply.child_value(0)).ok_or(unavailable)?;
+    power.battery = battery();
+    power.call = util::runtime_dir().join("dmon-call-mode").exists();
+    Ok(power)
+}
+
+fn parse_properties(properties: &glib::Variant) -> Option<Power> {
+    let properties = glib::VariantDict::new(Some(properties));
+    let current = properties.lookup::<String>("ActiveProfile").ok()??;
+    let profiles = properties.lookup_value("Profiles", None)?;
+    let offered = profiles.iter()
+        .filter_map(|profile| glib::VariantDict::new(Some(&profile)).lookup::<String>("Profile").ok().flatten())
+        .filter(|id| PROFILES.iter().any(|p| p.0 == id))
+        .collect();
+    let degraded = properties.lookup::<String>("PerformanceDegraded").ok().flatten().filter(|why| !why.is_empty());
+    Some(Power { current, offered, degraded, ..Power::default() })
 }
 
 fn choose(profile: &str) -> Result<Power, String> {
-    let (ok, out) = util::run(&["powerprofilesctl", "set", profile], Duration::from_secs(5));
-    if !ok {
-        let why = out.trim();
-        return Err(if why.is_empty() { "The profile could not be changed.".into() } else { why.to_string() });
-    }
+    let bus = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE).map_err(|error| error.to_string())?;
+    let args = (POWER_PROFILES, "ActiveProfile", profile.to_variant()).to_variant();
+    bus.call_sync(Some(POWER_PROFILES), POWER_PATH, PROPERTIES, "Set", Some(&args), None,
+        gio::DBusCallFlags::ALLOW_INTERACTIVE_AUTHORIZATION, 5_000, gio::Cancellable::NONE,
+    ).map_err(|error| error.to_string())?;
     read()
 }
 
@@ -94,6 +90,8 @@ struct View {
     handle: Handle,
     power: RefCell<Power>,
     busy: Cell<bool>,
+    refreshing: Cell<bool>,
+    selection: Cell<u64>,
     subtitle: gtk::Label,
     rows: Vec<(gtk::Button, gtk::Label, gtk::Label)>,
     note: gtk::Label,
@@ -104,10 +102,14 @@ impl View {
     fn show_result(&self, result: Result<Power, String>) {
         match result {
             Ok(power) => {
+                self.error.hide();
                 self.power.replace(power);
                 self.render();
             }
             Err(message) => {
+                if self.power.borrow().current.is_empty() {
+                    self.subtitle.set_text("");
+                }
                 self.error.set_text(&message);
                 self.error.show();
             }
@@ -120,6 +122,7 @@ impl View {
         for ((id, _, _, detail), (button, mark, line)) in PROFILES.iter().zip(&self.rows) {
             let selected = power.current == *id;
             button.set_visible(power.offered.iter().any(|p| p == id));
+            button.set_sensitive(!self.busy.get());
             set_class(button, "selected", selected);
             mark.set_text(if selected { "\u{F012C}" } else { "" });
             match &power.degraded {
@@ -136,14 +139,16 @@ impl View {
     }
 
     fn refresh(self: &Rc<Self>) {
-        if self.busy.get() {
+        if self.busy.get() || self.refreshing.replace(true) {
             return;
         }
         let view = self.clone();
+        let selection = self.selection.get();
         glib::spawn_future_local(async move {
-            let Ok(result) = gio::spawn_blocking(read).await else { return };
-            if view.handle.is_open() && !view.busy.get() {
-                view.show_result(result);
+            let result = gio::spawn_blocking(read).await;
+            view.refreshing.set(false);
+            if view.handle.is_open() && !view.busy.get() && view.selection.get() == selection {
+                view.show_result(result.unwrap_or_else(|_| Err("The profiles could not be loaded.".into())));
             }
         });
     }
@@ -154,6 +159,7 @@ impl View {
         if !offered || self.power.borrow().current == id || self.busy.replace(true) {
             return;
         }
+        self.selection.set(self.selection.get() + 1);
         self.error.hide();
         let view = self.clone();
         glib::spawn_future_local(async move {
@@ -178,7 +184,7 @@ pub fn build(handle: Handle) -> Popup {
 
     let head = boxed(Horizontal, 8, &["profile-header"]);
     head.pack_start(&text("Power profile", &["title"], 0.0, None), false, false, 0);
-    let subtitle = text("", &["subtitle"], 1.0, None);
+    let subtitle = text("Loading…", &["subtitle"], 1.0, None);
     subtitle.set_hexpand(true);
     head.pack_end(&subtitle, true, true, 0);
     root.pack_start(&head, false, false, 0);
@@ -190,6 +196,8 @@ pub fn build(handle: Handle) -> Popup {
         let button = gtk::Button::new();
         button.set_can_focus(false);
         button.set_no_show_all(true);
+        button.set_sensitive(false);
+        button.show();
         button.style_context().add_class("profile-row");
         button.set_tooltip_text(Some(&format!("Key {}", at + 1)));
         ui::accessible_name(&button, title);
@@ -215,7 +223,10 @@ pub fn build(handle: Handle) -> Popup {
     body.pack_start(&error, false, false, 0);
     root.pack_start(&body, false, false, 0);
 
-    let view = Rc::new(View { handle, power: RefCell::default(), busy: Cell::new(false), subtitle, rows, note, error });
+    let view = Rc::new(View {
+        handle, power: RefCell::default(), busy: Cell::new(false), refreshing: Cell::new(false),
+        selection: Cell::new(0), subtitle, rows, note, error,
+    });
     for (at, (button, _, _)) in view.rows.iter().enumerate() {
         let v = view.clone();
         button.connect_clicked(move |_| v.set(at));
@@ -232,8 +243,6 @@ pub fn build(handle: Handle) -> Popup {
         }
         glib::Propagation::Stop
     });
-    // filled before it is shown, so the panel opens at its full size
-    view.show_result(read());
     let v = view.clone();
     let poll = glib::timeout_add_seconds_local(2, move || {
         v.refresh();
@@ -243,7 +252,10 @@ pub fn build(handle: Handle) -> Popup {
     let (shown, panel) = (window.clone(), root.clone());
     Popup {
         window,
-        show: Box::new(move || motion::show_at_button(&shown, &panel, "profile", BAR_HEIGHT, GAP)),
+        show: Box::new(move || {
+            motion::show_at_button(&shown, &panel, "profile", BAR_HEIGHT, GAP);
+            view.refresh();
+        }),
         cleanup: Box::new(move || poll.remove()),
     }
 }
@@ -253,10 +265,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_profile_list() {
-        let list = "  performance:\n    CpuDriver:\tintel_pstate\n    Degraded:   no\n\n* balanced:\n    CpuDriver:\tintel_pstate\n\n  power-saver:\n";
-        assert_eq!(parse_list(list), (vec!["performance".into(), "balanced".into(), "power-saver".into()], None));
-        assert_eq!(parse_list("  performance:\n    Degraded:   yes (lap-detected)\n").1.unwrap(), "yes (lap-detected)");
+    fn reads_available_and_active_profiles() {
+        let profiles = ["performance", "balanced", "power-saver"].map(|id| {
+            let profile = glib::VariantDict::new(None);
+            profile.insert("Profile", id);
+            profile.end()
+        });
+        let properties = glib::VariantDict::new(None);
+        properties.insert("ActiveProfile", "balanced");
+        properties.insert("PerformanceDegraded", "lap-detected");
+        properties.insert_value("Profiles", &glib::Variant::array_from_iter_with_type(
+            glib::VariantTy::VARDICT, profiles,
+        ));
+        let power = parse_properties(&properties.end()).unwrap();
+        assert_eq!(power.current, "balanced");
+        assert_eq!(power.offered, ["performance", "balanced", "power-saver"]);
+        assert_eq!(power.degraded.as_deref(), Some("lap-detected"));
     }
 
     #[test]

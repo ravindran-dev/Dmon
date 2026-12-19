@@ -9,7 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const OPEN_DURATION_MS: u64 = 180;
-const RIGHT_ENTRY_OFFSET: i32 = 32;
+const SLIDE_DURATION_MS: u64 = 220;
+const RIGHT_ENTRY_OFFSET: i32 = 48;
 pub const SLIDE_IN_RIGHT: &str = "slide-in-right";
 const BAR_GAP: i32 = 6;
 
@@ -136,16 +137,10 @@ fn reveal(panel: &gtk::Widget, top: i32) {
         panel.set_opacity(1.0);
         return;
     }
-    let slide_right = panel.style_context().has_class(SLIDE_IN_RIGHT);
-    let end = panel.margin_end();
     // Start at the bar's lower edge and settle into the gap below it.
-    let slide = if !slide_right && panel.valign() == gtk::Align::Start { BAR_GAP.min(top) } else { 0 };
+    let slide = if panel.valign() == gtk::Align::Start { BAR_GAP.min(top) } else { 0 };
     panel.set_margin_top(top - slide);
-    let start_opacity = if slide_right { 0.4 } else { 0.0 };
-    panel.set_opacity(start_opacity);
-    if slide_right {
-        panel.set_margin_end(end + RIGHT_ENTRY_OFFSET);
-    }
+    panel.set_opacity(0.0);
     let duration_us = (OPEN_DURATION_MS * 1000) as f64;
     let start = Cell::new(None);
     let done = Rc::new(Cell::new(false));
@@ -156,16 +151,10 @@ fn reveal(panel: &gtk::Widget, top: i32) {
         start.set(Some(begin));
         let t = ((now - begin) as f64 / duration_us).min(1.0);
         let remaining = 1.0 - t;
-        widget.set_opacity(1.0 - (1.0 - start_opacity) * remaining.powi(2));
+        widget.set_opacity(1.0 - remaining.powi(2));
         let margin = top - (slide as f64 * remaining.powi(3)).round_ties_even() as i32;
         if widget.margin_top() != margin {
             widget.set_margin_top(margin);
-        }
-        if slide_right {
-            let margin = end + (f64::from(RIGHT_ENTRY_OFFSET) * remaining.powi(3)).round_ties_even() as i32;
-            if widget.margin_end() != margin {
-                widget.set_margin_end(margin);
-            }
         }
         if t < 1.0 {
             return glib::ControlFlow::Continue;
@@ -181,10 +170,75 @@ fn reveal(panel: &gtk::Widget, top: i32) {
                 id.remove();
             }
             panel.set_margin_top(top);
-            if slide_right {
-                panel.set_margin_end(end);
-            }
             panel.set_opacity(1.0);
+        }
+    });
+}
+
+fn reveal_attached(
+    panel: &gtk::Widget,
+    top: i32,
+    target_margin_end: i32,
+    from_margin_end: Option<i32>,
+    sliding: Rc<Cell<bool>>,
+) {
+    let Some(start_margin) = from_margin_end.filter(|_| motion_enabled()) else {
+        sliding.set(false);
+        panel.set_margin_end(target_margin_end);
+        reveal(panel, top);
+        return;
+    };
+    sliding.set(true);
+    panel.set_margin_top(top);
+    panel.set_margin_end(start_margin);
+    panel.set_opacity(0.45);
+    let duration_us = (SLIDE_DURATION_MS * 1000) as f64;
+    let delta = (target_margin_end - start_margin) as f64;
+    let start = Cell::new(None);
+    let done = Rc::new(Cell::new(false));
+    let finished = done.clone();
+    let slide_flag = sliding.clone();
+    let tick = panel.add_tick_callback(move |widget, clock| {
+        let now = clock.frame_time();
+        let begin = start.get().unwrap_or(now);
+        start.set(Some(begin));
+        let t = ((now - begin) as f64 / duration_us).min(1.0);
+        let remaining = 1.0 - t;
+        let eased = 1.0 - remaining.powi(3);
+        let margin = start_margin + (delta * eased).round_ties_even() as i32;
+        if widget.margin_end() != margin {
+            widget.set_margin_end(margin);
+        }
+        let fade_t = (t * 2.2).min(1.0);
+        widget.set_opacity(0.45 + 0.55 * fade_t);
+        if let Some(parent) = widget.toplevel() {
+            parent.queue_draw();
+        }
+        if t < 1.0 {
+            return glib::ControlFlow::Continue;
+        }
+        finished.set(true);
+        slide_flag.set(false);
+        widget.set_margin_end(target_margin_end);
+        widget.set_opacity(1.0);
+        if let Some(parent) = widget.toplevel() {
+            parent.queue_draw();
+        }
+        glib::ControlFlow::Break
+    });
+    let tick = RefCell::new(Some(tick));
+    let panel = panel.clone();
+    glib::timeout_add_local_once(Duration::from_millis(SLIDE_DURATION_MS + 250), move || {
+        if !done.get() && panel.is_mapped() {
+            if let Some(id) = tick.take() {
+                id.remove();
+            }
+            sliding.set(false);
+            panel.set_margin_end(target_margin_end);
+            panel.set_opacity(1.0);
+            if let Some(parent) = panel.toplevel() {
+                parent.queue_draw();
+            }
         }
     });
 }
@@ -206,29 +260,32 @@ pub fn show_at_button(
     let center = anchor::button_center_x(key, width, extent);
     let natural = panel.preferred_width().1;
     let panel_width = natural - panel.margin_start() - panel.margin_end();
-    match center {
-        None => panel.set_margin_end(fallback_gap.min((width - panel_width).max(0))),
-        Some(center) => {
-            panel.set_margin_end(margin_end(width, center, panel_width, EDGE));
-            let window = window.clone();
-            panel.connect_size_allocate(move |widget, allocation| {
-                if allocation.width() <= 1
-                    || (widget.style_context().has_class(SLIDE_IN_RIGHT) && widget.opacity() < 1.0)
-                {
-                    return;
-                }
-                let current = if window.is_mapped() { window.allocated_width() } else { width };
-                let center = center + (current - width) as f64;
-                let margin = margin_end(current, center, allocation.width(), EDGE);
-                if widget.margin_end() != margin {
-                    widget.set_margin_end(margin);
-                }
-            });
-        }
+    let target_margin = match center {
+        None => fallback_gap.min((width - panel_width).max(0)),
+        Some(center) => margin_end(width, center, panel_width, EDGE),
+    };
+    let sliding = Rc::new(Cell::new(false));
+    if let Some(center) = center {
+        let window = window.clone();
+        let sliding = sliding.clone();
+        panel.connect_size_allocate(move |widget, allocation| {
+            if sliding.get() || allocation.width() <= 1 {
+                return;
+            }
+            let current = if window.is_mapped() { window.allocated_width() } else { width };
+            let center = center + (current - width) as f64;
+            let margin = margin_end(current, center, allocation.width(), EDGE);
+            if widget.margin_end() != margin {
+                widget.set_margin_end(margin);
+            }
+        });
     }
     let top = extent.map_or(bar_height, |e| (e.y + e.height) as i32 + BAR_GAP);
     leave_bar_clickable(window, (top - BAR_GAP).max(0));
-    reveal(&panel, top);
+    let start = panel.style_context().has_class(SLIDE_IN_RIGHT)
+        .then_some((target_margin + RIGHT_ENTRY_OFFSET).min((width - panel_width).max(target_margin)))
+        .filter(|start| *start != target_margin);
+    reveal_attached(&panel, top, target_margin, start, sliding);
     window.show();
 }
 
