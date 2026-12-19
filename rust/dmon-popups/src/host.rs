@@ -281,7 +281,7 @@ pub fn serve(args: &[String]) -> i32 {
     let held: Vec<_> = crate::PORTED
         .iter()
         .filter(|n| args.iter().any(|a| a.strip_suffix("_popup") == Some(n)))
-        .filter_map(|n| listen(n))
+        .filter_map(|n| listen(n).map(|listener| (*n, listener)))
         .collect();
     if held.is_empty() {
         return 0; // another warm instance is already waiting
@@ -297,6 +297,9 @@ pub fn serve(args: &[String]) -> i32 {
     }
     motion::watch_session();
     let _palette = watch_palette();
+    if held.iter().any(|(name, _)| *name == "hub") {
+        crate::desktop_widgets::start();
+    }
     gtk::main();
     drop(held);
     0

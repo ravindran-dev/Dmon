@@ -51,7 +51,7 @@ pub fn css(name: &str, extra: &str, colors: &BTreeMap<String, String>) -> String
     resolve_colors(&sheet, colors)
 }
 
-fn resolve_colors(sheet: &str, colors: &BTreeMap<String, String>) -> String {
+pub(crate) fn resolve_colors(sheet: &str, colors: &BTreeMap<String, String>) -> String {
     // GTK's user stylesheet can keep an earlier palette loaded in the warm
     // popup host. Resolve these names here so it cannot override the colors.
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([\w-]+)").unwrap());

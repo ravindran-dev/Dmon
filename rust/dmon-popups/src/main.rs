@@ -16,6 +16,7 @@ mod bluetooth;
 mod calendar;
 mod clipboard;
 mod convert;
+mod desktop_widgets;
 mod fileprogress;
 mod formatwheel;
 #[allow(dead_code)]

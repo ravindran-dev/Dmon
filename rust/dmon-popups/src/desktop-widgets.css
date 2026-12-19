@@ -1,0 +1,57 @@
+window.dmon-desktop-widgets {
+    background: transparent;
+    color: @fg;
+    font-family: "Inter", "Noto Sans", sans-serif;
+    font-size: 13px;
+}
+
+.dmon-desktop-widgets .widgets { margin: 8px 12px 16px 8px; }
+
+.dmon-desktop-widgets .widget-card {
+    background: linear-gradient(155deg, alpha(mix(@surface, @accent, 0.065), 0.97), alpha(@bg1, 0.92));
+    border: 1px solid alpha(mix(@border, @fg, 0.18), 0.9);
+    border-radius: 19px;
+    box-shadow: 0 4px 11px alpha(@shadow, 0.24);
+    padding: 14px 16px;
+}
+
+.dmon-desktop-widgets .clock { padding: 13px 16px 15px; }
+.dmon-desktop-widgets .time {
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 43px;
+    font-weight: 700;
+}
+.dmon-desktop-widgets .period {
+    color: @accent;
+    font-size: 12px;
+    font-weight: 700;
+}
+.dmon-desktop-widgets .muted { color: @fg2; }
+.dmon-desktop-widgets .date { font-weight: 500; }
+.dmon-desktop-widgets .widget-heading { font-size: 15px; font-weight: 700; }
+.dmon-desktop-widgets .day {
+    border-radius: 7px;
+    font-size: 12px;
+    min-height: 23px;
+    min-width: 24px;
+}
+.dmon-desktop-widgets .day.outside-month { color: alpha(@fg2, 0.67); }
+.dmon-desktop-widgets .day.today {
+    background: @accent;
+    color: @on_accent;
+    font-weight: 700;
+}
+.dmon-desktop-widgets .meter-value {
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 12px;
+}
+.dmon-desktop-widgets progressbar trough,
+.dmon-desktop-widgets progressbar progress {
+    border: none;
+    border-radius: 99px;
+    min-height: 5px;
+    box-shadow: none;
+    transition: none;
+}
+.dmon-desktop-widgets progressbar trough { background: alpha(@fg, 0.15); }
+.dmon-desktop-widgets progressbar progress { background: @accent; }

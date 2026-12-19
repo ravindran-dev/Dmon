@@ -3,7 +3,7 @@ use crate::host::{self, Handle, Popup};
 use crate::search::{self, Item, normalized};
 use crate::theme::{self, rgb};
 use crate::ui::{self, Card, boxed, empty, set_class};
-use crate::{anchor, hub_workspaces, launch, motion, symbols, util};
+use crate::{anchor, desktop_widgets, hub_workspaces, launch, motion, symbols, util};
 use cairo::{Filter, Format, ImageSurface};
 use gtk::gdk::{self, keys::constants as key, prelude::*};
 use gtk::gdk_pixbuf::{InterpType, Pixbuf};
@@ -69,7 +69,8 @@ const INTERNAL: [Tool; 5] = [
     ("@screenshot-sound", "Screenshot sound", "Toggle camera shutter sound", "camera-photo-symbolic", "blue",
         "capture photo click shutter audio"),
 ];
-const SETTINGS: [Tool; 4] = [
+const SETTINGS: [Tool; 5] = [
+    ("@desktop-widgets", "Desktop widgets", "Clock, calendar and system usage on the wallpaper", "dmon-screen", "lime", "desktop widget clock calendar system wallpaper"),
     ("@wifi-settings", "Wi-Fi", "Join networks and manage connections", "network-wireless-symbolic", "blue", "wifi network settings"),
     ("@hotspot-settings", "Hotspot", "Sharing, password and connected devices", "network-wireless-hotspot-symbolic", "lime", "hotspot wifi settings"),
     ("@sound-settings", "Sound", "Output, category volumes and capture", "audio-volume-high-symbolic", "violet", "audio volume settings"),
@@ -242,14 +243,14 @@ fn data_dir() -> PathBuf {
 }
 
 /// (busy, total) jiffies from the first line of /proc/stat.
-fn cpu_times(stat: &str) -> Option<(u64, u64)> {
+pub(crate) fn cpu_times(stat: &str) -> Option<(u64, u64)> {
     let values: Vec<u64> = stat.lines().next()?.split_whitespace().skip(1).take(8).map_while(|v| v.parse().ok()).collect();
     let total: u64 = values.iter().sum();
     Some((total - values.get(3)? - values.get(4)?, total))
 }
 
 /// (used, total) bytes from /proc/meminfo.
-fn memory(meminfo: &str) -> Option<(u64, u64)> {
+pub(crate) fn memory(meminfo: &str) -> Option<(u64, u64)> {
     let field = |name: &str| -> Option<u64> {
         let line = meminfo.lines().find_map(|l| l.strip_prefix(name))?;
         Some(line.trim_start_matches(':').split_whitespace().next()?.parse::<u64>().ok()? * 1024)
@@ -667,6 +668,7 @@ impl Hub {
         let dmon = dmon();
         match item.id.as_str() {
             "@settings" => self.show_preferences(),
+            "@desktop-widgets" => self.show_desktop_widgets(),
             "@wifi-settings" => self.show_wifi_settings(),
             "@hotspot-settings" => self.show_hotspot_settings(None, false),
             "@sound-settings" => self.show_sound_settings(),
@@ -766,7 +768,7 @@ impl Hub {
     fn update_nav(&self) {
         let active = match self.page.get() {
             "search" | "apps" | "pins" => "home",
-            "themes" | "about" | "account" | "wifi-settings" | "hotspot-settings" | "sound-settings" | "notification-settings" => "preferences",
+            "themes" | "about" | "account" | "wifi-settings" | "hotspot-settings" | "sound-settings" | "notification-settings" | "desktop-widgets-settings" => "preferences",
             page => page,
         };
         for entry in self.nav.borrow().iter() {
@@ -1187,6 +1189,40 @@ impl Hub {
         });
         row.pack_end(&toggle, false, false, 0);
         card.pack_start(&row, false, false, 0);
+        self.add(&card);
+    }
+
+    fn show_desktop_widgets(self: &Rc<Self>) {
+        self.reset("desktop-widgets-settings");
+        self.page_header("Desktop widgets");
+        let card = column(14, "card");
+        let enabled = desktop_widgets::enabled();
+        for (widget, title, detail) in desktop_widgets::CHOICES {
+            let row = row_box(12, "");
+            let titles = column(3, "");
+            titles.pack_start(&text(title, "card-title"), false, false, 0);
+            titles.pack_start(&text(detail, "secondary"), false, false, 0);
+            row.pack_start(&titles, true, true, 0);
+            let toggle = middle(gtk::Switch::new());
+            toggle.set_active(enabled.contains(widget.key()));
+            ui::accessible_name(&toggle, title);
+            let hub = Rc::downgrade(self);
+            toggle.connect_state_set(move |toggle, on| {
+                if on == toggle.state() {
+                    return glib::Propagation::Proceed;
+                }
+                if let Err(error) = desktop_widgets::set(widget, on) {
+                    toggle.set_active(toggle.state());
+                    if let Some(hub) = hub.upgrade() {
+                        hub.error(&format!("Could not save desktop widgets. {error}"));
+                    }
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            });
+            row.pack_end(&toggle, false, false, 0);
+            card.pack_start(&row, false, false, 0);
+        }
         self.add(&card);
     }
 
@@ -2130,6 +2166,7 @@ pub fn build(handle: Handle) -> Popup {
                 Some("hotspot-password") => opened.show_hotspot_settings(Some(true), false),
                 Some("sound") => opened.show_sound_settings(),
                 Some("notifications") => opened.show_notification_settings(),
+                Some("desktop-widgets") => opened.show_desktop_widgets(),
                 Some(_) => opened.show_preferences(),
                 None if workspaces => opened.show_section("workspaces"),
                 None => {

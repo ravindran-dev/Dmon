@@ -20,7 +20,7 @@ fn noon(year: i32, month: i32, day: i32) -> DateTime {
 }
 
 /// Six Monday-first weeks, so the height never changes while paging.
-fn weeks(year: i32, month: i32) -> Vec<Vec<DateTime>> {
+pub(crate) fn weeks(year: i32, month: i32) -> Vec<Vec<DateTime>> {
     let first = noon(year, month, 1);
     let start = first.add_days(1 - first.day_of_week()).expect("in range");
     (0..6).map(|w| (0..7).map(|d| start.add_days(w * 7 + d).expect("in range")).collect()).collect()
