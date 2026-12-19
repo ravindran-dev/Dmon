@@ -27,7 +27,6 @@ impl Power {
             (_, false, false) => 15,
         }
     }
-
 }
 
 pub async fn battery_proxy() -> Option<gio::DBusProxy> {
@@ -61,10 +60,16 @@ fn display_state(outputs: &[Value], tree: impl FnOnce() -> Option<Value>) -> Dis
         if !lit.iter().any(|output| output["current_workspace"] == name) {
             return;
         }
-        sway::walk(node, |window, _| match window["fullscreen_mode"].as_u64() {
-            Some(2) => global_fullscreen = true,
-            Some(1) => { covered.insert(name); }
-            _ => {}
+        sway::walk(node, |window, _| {
+            // Sway reports fullscreen_mode 1 on workspace nodes even with no fullscreen window.
+            if !matches!(window["type"].as_str(), Some("con" | "floating_con")) {
+                return;
+            }
+            match window["fullscreen_mode"].as_u64() {
+                Some(2) => global_fullscreen = true,
+                Some(1) => { covered.insert(name); }
+                _ => {}
+            }
         });
     });
     if global_fullscreen || lit.iter().all(|output| {
@@ -122,9 +127,9 @@ mod tests {
             json!({"active": true, "power": true, "current_workspace": "2"}),
         ];
         let tree = || Some(json!({"nodes": [
-            {"type":"workspace","name":"1","nodes":[{"fullscreen_mode":1}]},
-            {"type":"workspace","name":"2","nodes":[{"fullscreen_mode":0}]},
-            {"type":"workspace","name":"3","nodes":[{"fullscreen_mode":2}]}
+            {"type":"workspace","name":"1","fullscreen_mode":1,"nodes":[{"type":"con","fullscreen_mode":1}]},
+            {"type":"workspace","name":"2","fullscreen_mode":1,"nodes":[{"type":"con","fullscreen_mode":0}]},
+            {"type":"workspace","name":"3","fullscreen_mode":1,"nodes":[{"type":"con","fullscreen_mode":2}]}
         ]}));
         assert_eq!(display_state(&outputs, tree), DisplayState::Visible);
         outputs[1]["power"] = json!(false);
