@@ -2,9 +2,12 @@
 use crate::account::{self, format};
 use crate::ui::{self, boxed, label, set_class};
 use gtk::Orientation::{Horizontal, Vertical};
-use gtk::glib::DateTime;
+use gtk::cairo::{Context, LinearGradient};
+use gtk::gdk::RGBA;
+use gtk::glib::{self, DateTime};
 use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
+use std::f64::consts::{FRAC_PI_2, PI};
 use std::time::SystemTime;
 
 pub struct DateCard {
@@ -58,7 +61,16 @@ impl DateCard {
 
         let summary = label("", &["desktop-date-agenda"], 0.0);
         summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        root.pack_start(&summary, false, false, 0);
+        let footer = boxed(Vertical, 0, &["desktop-date-footer"]);
+        footer.pack_start(&summary, false, false, 0);
+        root.pack_start(&footer, false, false, 0);
+        let footer_ref = footer.downgrade();
+        root.connect_draw(move |card, cr| {
+            if let Some(footer) = footer_ref.upgrade() {
+                draw_sheet(card, &footer, cr);
+            }
+            glib::Propagation::Proceed
+        });
         Self { root, month, year, day, weekday, week, date: Cell::new(None), summary }
     }
 
@@ -85,6 +97,61 @@ impl DateCard {
         }
         set_class(&self.summary, "has-events", has_events);
     }
+}
+
+fn draw_sheet(card: &gtk::Box, footer: &gtk::Box, cr: &Context) {
+    let Some((_, seam)) = footer.translate_coordinates(card, 0, 0) else { return };
+    let style = card.style_context();
+    let (Some(paper), Some(surface), Some(agenda), Some(outline), Some(rule)) = (
+        style.lookup_color("date_paper"),
+        style.lookup_color("date_surface"),
+        style.lookup_color("date_footer"),
+        style.lookup_color("date_outline"),
+        style.lookup_color("date_rule"),
+    ) else { return };
+    let w = f64::from(card.allocated_width());
+    let h = f64::from(card.allocated_height());
+    let (left, top, right, bottom) = (2.5, 2.5, w - 2.5, h - 2.5);
+    let seam = f64::from(seam) + 0.5;
+    let (shoulder_left, shoulder_right, base, notch) = (29.0, 21.0, 15.0, 5.5);
+
+    cr.new_path();
+    cr.arc(left + shoulder_left, top + shoulder_left, shoulder_left, PI, 1.5 * PI);
+    cr.arc(right - shoulder_right, top + shoulder_right, shoulder_right, 1.5 * PI, 2.0 * PI);
+    cr.arc_negative(right, seam, notch, -FRAC_PI_2, -1.5 * PI);
+    cr.arc(right - base, bottom - base, base, 0.0, FRAC_PI_2);
+    cr.arc(left + base, bottom - base, base, FRAC_PI_2, PI);
+    cr.arc_negative(left, seam, notch, FRAC_PI_2, -FRAC_PI_2);
+    cr.close_path();
+
+    let Ok(edge) = cr.copy_path() else { return };
+    let _ = cr.save();
+    cr.clip();
+    let gradient = LinearGradient::new(left, top, right, seam);
+    gradient.add_color_stop_rgb(0.0, paper.red(), paper.green(), paper.blue());
+    gradient.add_color_stop_rgb(1.0, surface.red(), surface.green(), surface.blue());
+    let _ = cr.set_source(&gradient);
+    let _ = cr.paint();
+    source_color(cr, agenda);
+    cr.rectangle(left, seam, right - left, bottom - seam);
+    let _ = cr.fill();
+    let _ = cr.restore();
+
+    let _ = cr.save();
+    cr.append_path(&edge);
+    source_color(cr, outline);
+    cr.set_line_width(1.0);
+    let _ = cr.stroke();
+    source_color(cr, rule);
+    cr.set_dash(&[2.0, 3.0], 0.0);
+    cr.move_to(left + notch + 3.0, seam);
+    cr.line_to(right - notch - 3.0, seam);
+    let _ = cr.stroke();
+    let _ = cr.restore();
+}
+
+fn source_color(cr: &Context, color: RGBA) {
+    cr.set_source_rgba(color.red(), color.green(), color.blue(), color.alpha());
 }
 
 struct Agenda {
