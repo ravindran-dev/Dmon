@@ -170,7 +170,7 @@ pub fn build(handle: Handle) -> Popup {
     use gtk::Orientation::{Horizontal, Vertical};
     let window = ui::overlay("wifi-popup", "profile", KeyboardMode::OnDemand);
     window.style_context().add_class("wifi-popup");
-    let root = boxed(Vertical, 0, &["wifi-popup-panel", "profile-panel"]);
+    let root = boxed(Vertical, 0, &["wifi-popup-panel", "profile-panel", motion::SLIDE_IN_RIGHT]);
     root.set_halign(gtk::Align::End);
     root.set_valign(gtk::Align::Start);
     root.set_margin_end(GAP);

@@ -9,6 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const OPEN_DURATION_MS: u64 = 180;
+const RIGHT_ENTRY_OFFSET: i32 = 32;
+pub const SLIDE_IN_RIGHT: &str = "slide-in-right";
 const BAR_GAP: i32 = 6;
 
 /// Leave with the sway session.
@@ -134,10 +136,16 @@ fn reveal(panel: &gtk::Widget, top: i32) {
         panel.set_opacity(1.0);
         return;
     }
-    // start at the bar's lower edge and settle into the gap below it
-    let slide = if panel.valign() == gtk::Align::Start { BAR_GAP.min(top) } else { 0 };
+    let slide_right = panel.style_context().has_class(SLIDE_IN_RIGHT);
+    let end = panel.margin_end();
+    // Start at the bar's lower edge and settle into the gap below it.
+    let slide = if !slide_right && panel.valign() == gtk::Align::Start { BAR_GAP.min(top) } else { 0 };
     panel.set_margin_top(top - slide);
-    panel.set_opacity(0.0);
+    let start_opacity = if slide_right { 0.4 } else { 0.0 };
+    panel.set_opacity(start_opacity);
+    if slide_right {
+        panel.set_margin_end(end + RIGHT_ENTRY_OFFSET);
+    }
     let duration_us = (OPEN_DURATION_MS * 1000) as f64;
     let start = Cell::new(None);
     let done = Rc::new(Cell::new(false));
@@ -148,10 +156,16 @@ fn reveal(panel: &gtk::Widget, top: i32) {
         start.set(Some(begin));
         let t = ((now - begin) as f64 / duration_us).min(1.0);
         let remaining = 1.0 - t;
-        widget.set_opacity(1.0 - remaining.powi(2));
+        widget.set_opacity(1.0 - (1.0 - start_opacity) * remaining.powi(2));
         let margin = top - (slide as f64 * remaining.powi(3)).round_ties_even() as i32;
         if widget.margin_top() != margin {
             widget.set_margin_top(margin);
+        }
+        if slide_right {
+            let margin = end + (f64::from(RIGHT_ENTRY_OFFSET) * remaining.powi(3)).round_ties_even() as i32;
+            if widget.margin_end() != margin {
+                widget.set_margin_end(margin);
+            }
         }
         if t < 1.0 {
             return glib::ControlFlow::Continue;
@@ -167,6 +181,9 @@ fn reveal(panel: &gtk::Widget, top: i32) {
                 id.remove();
             }
             panel.set_margin_top(top);
+            if slide_right {
+                panel.set_margin_end(end);
+            }
             panel.set_opacity(1.0);
         }
     });
@@ -195,7 +212,9 @@ pub fn show_at_button(
             panel.set_margin_end(margin_end(width, center, panel_width, EDGE));
             let window = window.clone();
             panel.connect_size_allocate(move |widget, allocation| {
-                if allocation.width() <= 1 {
+                if allocation.width() <= 1
+                    || (widget.style_context().has_class(SLIDE_IN_RIGHT) && widget.opacity() < 1.0)
+                {
                     return;
                 }
                 let current = if window.is_mapped() { window.allocated_width() } else { width };
