@@ -1,4 +1,7 @@
 //! Ambient desktop cards on Sway's bottom layer, above the wallpaper.
+#[path = "desktop_date.rs"]
+mod desktop_date;
+
 use crate::account::{format, now};
 use crate::hub::{cpu_times, memory};
 use crate::ui::{boxed, empty, label, set_class};
@@ -19,6 +22,7 @@ use std::rc::Rc;
 pub enum Widget {
     Clock,
     Calendar,
+    CalendarMonth,
     System,
 }
 
@@ -27,6 +31,7 @@ impl Widget {
         match self {
             Self::Clock => "clock",
             Self::Calendar => "calendar",
+            Self::CalendarMonth => "calendar-month",
             Self::System => "system",
         }
     }
@@ -36,9 +41,10 @@ impl Widget {
     }
 }
 
-pub const CHOICES: [(Widget, &str, &str); 3] = [
+pub const CHOICES: [(Widget, &str, &str); 4] = [
     (Widget::Clock, "Clock", "Local time and date"),
-    (Widget::Calendar, "Calendar", "Month view with today highlighted"),
+    (Widget::Calendar, "Calendar", "Date and today's agenda"),
+    (Widget::CalendarMonth, "Month calendar", "Month view with today highlighted"),
     (Widget::System, "System usage", "CPU and memory, sampled every 15 seconds"),
 ];
 
@@ -192,6 +198,7 @@ impl System {
 struct Shelf {
     window: gtk::Window,
     clock: Option<Clock>,
+    date: Option<desktop_date::DateCard>,
     calendar: Option<Calendar>,
     system: Option<System>,
 }
@@ -213,17 +220,19 @@ impl Shelf {
         let column = boxed(Vertical, 12, &["widgets"]);
         column.set_width_request(242);
         let clock = Widget::Clock.enabled(enabled).then(Clock::new);
-        let calendar = Widget::Calendar.enabled(enabled).then(Calendar::new);
+        let date = Widget::Calendar.enabled(enabled).then(desktop_date::DateCard::new);
+        let calendar = Widget::CalendarMonth.enabled(enabled).then(Calendar::new);
         let system = Widget::System.enabled(enabled).then(System::new);
         for card in [
             clock.as_ref().map(|widget| &widget.card),
+            date.as_ref().map(|widget| &widget.root),
             calendar.as_ref().map(|widget| &widget.card),
             system.as_ref().map(|widget| &widget.card),
         ].into_iter().flatten() {
             column.pack_start(card, false, false, 0);
         }
         window.add(&column);
-        Self { window, clock, calendar, system }
+        Self { window, clock, date, calendar, system }
     }
 }
 
@@ -256,7 +265,7 @@ impl Desktop {
         if self.shelves.borrow().is_empty() {
             return;
         }
-        if Widget::Clock.enabled(enabled) || Widget::Calendar.enabled(enabled) {
+        if Widget::Clock.enabled(enabled) || Widget::Calendar.enabled(enabled) || Widget::CalendarMonth.enabled(enabled) {
             self.tick_clock();
         }
         if Widget::System.enabled(enabled) {
@@ -279,6 +288,9 @@ impl Desktop {
         for shelf in self.shelves.borrow().iter() {
             if let Some(clock) = &shelf.clock {
                 clock.update(&now);
+            }
+            if let Some(date) = &shelf.date {
+                date.update(&now);
             }
             if let Some(calendar) = &shelf.calendar {
                 calendar.update(&now);
@@ -322,7 +334,7 @@ pub fn start() {
     let provider = gtk::CssProvider::new();
     gtk::StyleContext::add_provider_for_screen(&screen, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     let load_style = move || {
-        let css = theme::resolve_colors(include_str!("desktop-widgets.css"), &theme::tokens());
+        let css = theme::resolve_colors(concat!(include_str!("desktop-widgets.css"), "\n", include_str!("desktop-date.css")), &theme::tokens());
         if let Err(error) = provider.load_from_data(css.as_bytes()) {
             eprintln!("Dmon desktop widgets: {error}");
         }
