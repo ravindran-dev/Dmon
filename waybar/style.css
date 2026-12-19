@@ -476,11 +476,12 @@ tooltip, tooltip decoration {
 }
 
 tooltip > box {
+  /* Fade the surface color to zero alpha to avoid dark corner pixels. */
   background-image:
-    radial-gradient(circle at left bottom, transparent 13px, @bg1 14px),
-    radial-gradient(circle at right bottom, transparent 13px, @bg1 14px),
-    radial-gradient(circle at right top, @bg1 13px, transparent 14px),
-    radial-gradient(circle at left top, @bg1 13px, transparent 14px),
+    radial-gradient(circle at left bottom, alpha(@bg1, 0) 13px, @bg1 14px),
+    radial-gradient(circle at right bottom, alpha(@bg1, 0) 13px, @bg1 14px),
+    radial-gradient(circle at right top, @bg1 13px, alpha(@bg1, 0) 14px),
+    radial-gradient(circle at left top, @bg1 13px, alpha(@bg1, 0) 14px),
     linear-gradient(@bg1, @bg1),
     linear-gradient(@bg1, @bg1);
   background-repeat: no-repeat;
