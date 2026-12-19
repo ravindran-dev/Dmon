@@ -4,7 +4,8 @@ use crate::ui::{self, boxed, label, set_class};
 use gtk::Orientation::{Horizontal, Vertical};
 use gtk::glib::DateTime;
 use gtk::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::time::SystemTime;
 
 pub struct DateCard {
     pub root: gtk::Box,
@@ -86,10 +87,33 @@ impl DateCard {
     }
 }
 
+struct Agenda {
+    day: i64,
+    modified: Option<SystemTime>,
+    summary: (String, bool),
+}
+
+thread_local! {
+    static AGENDA: RefCell<Option<Agenda>> = const { RefCell::new(None) };
+}
+
 pub fn event_summary(now: &DateTime) -> (String, bool) {
+    let day = account::day_number(now);
+    let modified = std::fs::metadata(account::cache_dir().join("account.json"))
+        .and_then(|metadata| metadata.modified()).ok();
+    AGENDA.with_borrow_mut(|memo| {
+        if let Some(agenda) = memo.as_ref().filter(|agenda| agenda.day == day && agenda.modified == modified) {
+            return agenda.summary.clone();
+        }
+        let summary = read_agenda(day);
+        *memo = Some(Agenda { day, modified, summary: summary.clone() });
+        summary
+    })
+}
+
+fn read_agenda(today: i64) -> (String, bool) {
     let Some(account) = account::cached() else { return ("No events".into(), false) };
     let events = account::events(&account);
-    let today = account::day_number(now);
     let mut todays_events = events.iter()
         .filter(|event| account::day_number(&event.start) <= today && today <= account::day_number(&event.end));
     match todays_events.next() {

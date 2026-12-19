@@ -1,6 +1,10 @@
 //! Ambient desktop cards on Sway's bottom layer, above the wallpaper.
 #[path = "desktop_date.rs"]
 mod desktop_date;
+#[path = "desktop_power.rs"]
+mod desktop_power;
+
+use desktop_power::{DisplayState, Power};
 
 use crate::account::{format, now};
 use crate::hub::{cpu_times, memory};
@@ -174,8 +178,13 @@ impl Meter {
     }
 
     fn update(&self, fraction: f64, text: &str) {
-        self.value.set_text(text);
-        self.bar.set_fraction(fraction.clamp(0.0, 1.0));
+        if self.value.text() != text {
+            self.value.set_text(text);
+        }
+        let fraction = (fraction.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+        if self.bar.fraction() != fraction {
+            self.bar.set_fraction(fraction);
+        }
     }
 }
 
@@ -242,44 +251,100 @@ struct Desktop {
     clock_timer: RefCell<Option<glib::SourceId>>,
     usage_timer: RefCell<Option<glib::SourceId>>,
     cpu: Cell<Option<(u64, u64)>>,
+    power: Cell<Power>,
+    watching_power: Cell<bool>,
+    power_proxy: RefCell<Option<gio::DBusProxy>>,
     _theme_monitor: Option<gio::FileMonitor>,
 }
 
 impl Desktop {
     fn rebuild(self: &Rc<Self>, enabled: &BTreeSet<String>) {
+        for shelf in self.shelves.take() {
+            shelf.window.close();
+        }
+        if CHOICES.iter().any(|(widget, _, _)| widget.enabled(enabled)) {
+            self.shelves.replace((0..self.display.n_monitors())
+                .filter_map(|index| self.display.monitor(index))
+                .map(|monitor| Shelf::new(&monitor, enabled))
+                .collect());
+        }
+        for shelf in self.shelves.borrow().iter() {
+            shelf.window.show_all();
+        }
+        if !self.shelves.borrow().is_empty() && !self.watching_power.replace(true) {
+            self.watch_power();
+        }
+        self.schedule(true);
+    }
+
+    fn schedule(self: &Rc<Self>, refresh: bool) {
         for timer in [&self.clock_timer, &self.usage_timer] {
             if let Some(timer) = timer.take() {
                 timer.remove();
             }
         }
-        for shelf in self.shelves.take() {
-            shelf.window.close();
-        }
-        if !CHOICES.iter().any(|(widget, _, _)| widget.enabled(enabled)) {
+        if self.power.get().display == DisplayState::Off {
+            self.cpu.set(None);
             return;
         }
-        self.shelves.replace((0..self.display.n_monitors())
-            .filter_map(|index| self.display.monitor(index))
-            .map(|monitor| Shelf::new(&monitor, enabled))
-            .collect());
-        if self.shelves.borrow().is_empty() {
-            return;
-        }
-        if Widget::Clock.enabled(enabled) || Widget::Calendar.enabled(enabled) || Widget::CalendarMonth.enabled(enabled) {
+        let shelves = self.shelves.borrow();
+        let clock = shelves.iter().any(|s| s.clock.is_some() || s.date.is_some() || s.calendar.is_some());
+        let system = shelves.iter().any(|s| s.system.is_some());
+        drop(shelves);
+        if clock {
             self.tick_clock();
         }
-        if Widget::System.enabled(enabled) {
-            self.cpu.set(None);
-            self.sample_usage();
-            let desktop = Rc::downgrade(self);
-            self.usage_timer.replace(Some(glib::timeout_add_seconds_local(15, move || {
-                let Some(desktop) = desktop.upgrade() else { return glib::ControlFlow::Break };
-                desktop.sample_usage();
-                glib::ControlFlow::Continue
-            })));
+        if system {
+            self.schedule_usage(refresh);
         }
-        for shelf in self.shelves.borrow().iter() {
-            shelf.window.show_all();
+    }
+
+    fn schedule_usage(self: &Rc<Self>, refresh: bool) {
+        let seed = self.cpu.get().is_none();
+        if refresh {
+            self.sample_usage();
+        }
+        let desktop = Rc::downgrade(self);
+        let interval = if seed { 2 } else { self.power.get().usage_seconds(false) };
+        self.usage_timer.replace(Some(glib::timeout_add_seconds_local_once(interval, move || {
+            if let Some(desktop) = desktop.upgrade() {
+                desktop.usage_timer.take();
+                desktop.schedule_usage(true);
+            }
+        })));
+    }
+
+    fn watch_power(self: &Rc<Self>) {
+        let desktop = Rc::downgrade(self);
+        desktop_power::watch_displays(move |display| {
+            let Some(desktop) = desktop.upgrade() else { return };
+            let old = desktop.power.get();
+            if old.display != display {
+                desktop.power.set(Power { display, ..old });
+                desktop.schedule(display == DisplayState::Visible || old.display == DisplayState::Off);
+            }
+        });
+        let desktop = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let Some(proxy) = desktop_power::battery_proxy().await else { return };
+            let Some(view) = desktop.upgrade() else { return };
+            view.set_battery(proxy.cached_property("OnBattery").and_then(|value| value.get()).unwrap_or(false));
+            proxy.connect_local("g-properties-changed", false, move |args| {
+                let view = desktop.upgrade()?;
+                let proxy = args.first()?.get::<gio::DBusProxy>().ok()?;
+                let on_battery = proxy.cached_property("OnBattery")?.get::<bool>()?;
+                view.set_battery(on_battery);
+                None
+            });
+            view.power_proxy.replace(Some(proxy));
+        });
+    }
+
+    fn set_battery(self: &Rc<Self>, on_battery: bool) {
+        let old = self.power.get();
+        if old.on_battery != on_battery {
+            self.power.set(Power { on_battery, ..old });
+            self.schedule(false);
         }
     }
 
@@ -352,6 +417,9 @@ pub fn start() {
         clock_timer: RefCell::default(),
         usage_timer: RefCell::default(),
         cpu: Cell::default(),
+        power: Cell::default(),
+        watching_power: Cell::default(),
+        power_proxy: RefCell::default(),
         _theme_monitor: monitor,
     });
     let added = Rc::downgrade(&desktop);
