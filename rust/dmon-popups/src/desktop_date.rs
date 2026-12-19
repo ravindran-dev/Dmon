@@ -1,15 +1,19 @@
 //! The desktop date card and the agenda line shared by calendar shapes.
 use crate::account::{self, format};
-use crate::ui::{boxed, label, set_class};
+use crate::ui::{self, boxed, label, set_class};
 use gtk::Orientation::{Horizontal, Vertical};
 use gtk::glib::DateTime;
 use gtk::prelude::*;
+use std::cell::Cell;
 
 pub struct DateCard {
     pub root: gtk::Box,
     month: gtk::Label,
+    year: gtk::Label,
     day: gtk::Label,
     weekday: gtk::Label,
+    week: [gtk::Label; 7],
+    date: Cell<Option<(i32, i32, i32)>>,
     summary: gtk::Label,
 }
 
@@ -20,42 +24,58 @@ impl DateCard {
         root.set_halign(gtk::Align::Center);
         root.set_valign(gtk::Align::Center);
 
-        let header = boxed(Horizontal, 7, &["desktop-date-header"]);
+        let header = boxed(Horizontal, 6, &["desktop-date-header"]);
         let icon = gtk::Image::from_icon_name(Some("x-office-calendar-symbolic"), gtk::IconSize::Menu);
-        icon.set_pixel_size(14);
+        icon.set_pixel_size(12);
+        icon.style_context().add_class("desktop-date-icon");
         header.pack_start(&icon, false, false, 0);
         let month = label("", &["desktop-date-month"], 0.0);
         month.set_ellipsize(gtk::pango::EllipsizeMode::End);
         header.pack_start(&month, true, true, 0);
+        let year = label("", &["desktop-date-year"], 1.0);
+        header.pack_end(&year, false, false, 0);
         root.pack_start(&header, false, false, 0);
 
-        let date = boxed(Vertical, 0, &["desktop-date-main"]);
-        date.set_valign(gtk::Align::Center);
+        let main = boxed(Horizontal, 5, &["desktop-date-main"]);
+        main.set_baseline_position(gtk::BaselinePosition::Center);
         let day = label("", &["desktop-date-day"], 0.0);
-        let weekday = label("", &["desktop-date-weekday"], 0.0);
+        main.pack_start(&day, false, false, 0);
+        let weekday = label("", &["desktop-date-weekday"], 1.0);
+        weekday.set_valign(gtk::Align::Center);
         weekday.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        date.pack_start(&day, false, false, 0);
-        date.pack_start(&weekday, false, false, 0);
-        root.pack_start(&date, true, true, 0);
+        main.pack_end(&weekday, true, true, 0);
+        root.pack_start(&main, true, true, 0);
+
+        let week_row = boxed(Horizontal, 2, &["desktop-date-week"]);
+        week_row.set_homogeneous(true);
+        let week = std::array::from_fn(|_| {
+            let cell = label("", &["desktop-date-week-day"], 0.5);
+            week_row.pack_start(&cell, true, true, 0);
+            cell
+        });
+        root.pack_start(&week_row, false, false, 0);
 
         let summary = label("", &["desktop-date-agenda"], 0.0);
         summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
         root.pack_start(&summary, false, false, 0);
-        Self { root, month, day, weekday, summary }
+        Self { root, month, year, day, weekday, week, date: Cell::new(None), summary }
     }
 
     pub fn update(&self, now: &DateTime) {
-        let title = format(now, "%B %Y");
-        if self.month.text() != title {
-            self.month.set_text(&title);
-        }
-        let day = now.day_of_month().to_string();
-        if self.day.text() != day {
-            self.day.set_text(&day);
-        }
-        let weekday = format(now, "%A");
-        if self.weekday.text() != weekday {
-            self.weekday.set_text(&weekday);
+        let date = (now.year(), now.month(), now.day_of_month());
+        if self.date.replace(Some(date)) != Some(date) {
+            self.month.set_text(&format(now, "%B"));
+            self.year.set_text(&now.year().to_string());
+            self.day.set_text(&now.day_of_month().to_string());
+            self.weekday.set_text(&format(now, "%A"));
+            let weekday = now.day_of_week() - 1;
+            for (index, cell) in self.week.iter().enumerate() {
+                if let Ok(day) = now.add_days(index as i32 - weekday) {
+                    cell.set_text(&day.day_of_month().to_string());
+                    ui::accessible_name(cell, &format(&day, "%A %-d %B"));
+                    set_class(cell, "today", index as i32 == weekday);
+                }
+            }
         }
         let (summary, has_events) = event_summary(now);
         if self.summary.text() != summary {

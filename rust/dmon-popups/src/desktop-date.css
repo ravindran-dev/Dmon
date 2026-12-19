@@ -1,17 +1,22 @@
 .dmon-desktop-widgets .desktop-date {
     min-width: 150px;
     min-height: 148px;
-    background: linear-gradient(150deg, mix(@surface, @accent, 0.055), @bg1);
+    background: linear-gradient(155deg, mix(@surface, @accent, 0.06), @bg1);
     color: @fg;
-    border: 1px solid mix(@border, @fg, 0.14);
-    border-radius: 22px;
-    box-shadow: inset 0 1px alpha(@fg, 0.10), 0 3px 5px alpha(@shadow, 0.25);
+    border: 1px solid mix(@border, @fg, 0.20);
+    border-radius: 20px;
+    box-shadow: inset 0 1px alpha(@fg, 0.12), 0 3px 5px alpha(@shadow, 0.25);
 }
 
 .dmon-desktop-widgets .desktop-date-header {
-    margin: 13px 12px 0;
-    padding-bottom: 7px;
-    border-bottom: 1px solid alpha(@fg, 0.14);
+    margin: 10px 11px 0;
+    color: @fg;
+}
+
+.dmon-desktop-widgets .desktop-date-icon {
+    padding: 4px;
+    border-radius: 6px;
+    background-color: alpha(@accent, 0.12);
     color: @accent;
 }
 
@@ -21,32 +26,54 @@
     color: @fg;
 }
 
+.dmon-desktop-widgets .desktop-date-year {
+    font-size: 10px;
+    color: @fg2;
+}
+
 .dmon-desktop-widgets .desktop-date-main {
-    margin: 0 12px;
+    margin: 0 11px;
 }
 
 .dmon-desktop-widgets .desktop-date-day {
-    font-size: 40px;
+    font-size: 42px;
     font-weight: 800;
     color: @fg;
 }
 
 .dmon-desktop-widgets .desktop-date-weekday {
-    font-size: 12.5px;
+    font-size: 11.5px;
     font-weight: 600;
     color: @fg2;
 }
 
-.dmon-desktop-widgets .desktop-date-agenda {
-    margin: 4px 10px 10px;
-    padding: 4px 8px;
+.dmon-desktop-widgets .desktop-date-week {
+    margin: 0 9px;
+    padding: 3px 2px;
     border-radius: 8px;
-    background-color: alpha(@fg, 0.07);
+    background-color: alpha(@fg, 0.06);
+}
+
+.dmon-desktop-widgets .desktop-date-week-day {
+    min-height: 17px;
+    border-radius: 5px;
+    font-size: 9.5px;
+    color: @fg2;
+}
+
+.dmon-desktop-widgets .desktop-date-week-day.today {
+    background: @accent;
+    color: @on_accent;
+    font-weight: 700;
+}
+
+.dmon-desktop-widgets .desktop-date-agenda {
+    margin: 5px 11px 10px;
     color: @fg2;
     font-size: 10.5px;
 }
 
 .dmon-desktop-widgets .desktop-date-agenda.has-events {
-    background-color: alpha(@accent, 0.14);
-    color: @fg;
+    color: @accent;
+    font-weight: 600;
 }
