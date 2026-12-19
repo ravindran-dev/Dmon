@@ -248,6 +248,22 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.flow.set_valign(Gtk.Align.START)
         self.flow.connect("child-activated", lambda _flow, child: self.open_entry(child.entry))
         self.flow.connect("selected-children-changed", lambda *_: self.update_selection())
+        self.drag_files = []
+        self.drag_started = False
+        self.drag_targets = Gtk.TargetList.new([])
+        self.drag_targets.add_uri_targets(0)
+        self.flow.connect("drag-data-get", lambda _w, _c, data, _i, _t: data.set_uris(self.drag_files))
+        self.file_drag = Gtk.GestureDrag.new(self)
+        self.file_drag.set_button(Gdk.BUTTON_PRIMARY)
+        self.file_drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.file_drag.connect("drag-begin", self.prepare_file_drag)
+        self.file_drag.connect("drag-update", self.start_file_drag)
+        self.drop_item = None
+        # GtkFlowBox owns the pointer window for its tiles and rows.
+        self.flow.connect("button-press-event", self.browser_press)
+        self.drop_target(self.flow, self.drop_folder)
+        self.flow.connect("drag-motion", self.highlight_drop_folder)
+        self.flow.connect("drag-leave", lambda *_: self.set_drop_item(None))
         self.hovered_item = None
         self.flow.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
                              Gdk.EventMask.LEAVE_NOTIFY_MASK)
@@ -267,8 +283,73 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.flow.set_vadjustment(adjustment)
         adjustment.connect("value-changed", self.refresh_item_hover)
         self.flow.connect_after("size-allocate", self.refresh_item_hover)
-        content.pack_start(self.file_scroll, True, True, 0)
-        self.drop_target(self.file_scroll, lambda: self.location)
+        browser = Gtk.EventBox(visible_window=False)
+        browser.add(self.file_scroll)
+        content.pack_start(browser, True, True, 0)
+        browser.connect("button-press-event", self.browser_press)
+        self.drop_target(browser, lambda _x, _y: self.location)
+        self.connect("button-press-event", self.background_press)
+
+    def browser_press(self, widget, event):
+        if event.button != Gdk.BUTTON_SECONDARY:
+            return False
+        child = self.flow.get_child_at_pos(int(event.x), int(event.y)) if widget == self.flow else None
+        if child is not None:
+            self.card_menu(child, event)
+        else:
+            self.folder_menu_at(widget, event)
+        return True
+
+    def prepare_file_drag(self, _gesture, x, y):
+        self.drag_files = []
+        self.drag_started = False
+        position = self.translate_coordinates(self.flow, int(x), int(y))
+        if position is not None:
+            child = self.flow.get_child_at_pos(*position)
+            if child is not None:
+                self.drag_files = ([entry.uri for entry in self.selected()] if child.is_selected()
+                                   else [child.entry.uri])
+
+    def start_file_drag(self, gesture, dx, dy):
+        if self.drag_started or not self.drag_files:
+            return
+        started, x, y = gesture.get_start_point()
+        if started and self.drag_check_threshold(int(x), int(y), int(x + dx), int(y + dy)):
+            event = gesture.get_last_event(gesture.get_current_sequence())
+            self.drag_started = True
+            self.flow.drag_begin_with_coordinates(self.drag_targets, Gdk.DragAction.COPY | Gdk.DragAction.MOVE,
+                                                  Gdk.BUTTON_PRIMARY, event, -1, -1)
+
+    def background_press(self, _widget, event):
+        if event.button != Gdk.BUTTON_SECONDARY or event.window != self.get_window():
+            return False
+        position = self.translate_coordinates(self.file_scroll, int(event.x), int(event.y))
+        if position is None:
+            return False
+        x, y = position
+        size = self.file_scroll.get_allocation()
+        if 0 <= x < size.width and 0 <= y < size.height:
+            self.folder_menu_at(self.file_scroll, event)
+            return True
+        return False
+
+    def drop_folder(self, x, y):
+        child = self.flow.get_child_at_pos(x, y)
+        return child.entry.file if child is not None and child.entry.folder else self.location
+
+    def highlight_drop_folder(self, _widget, _context, x, y, _time):
+        child = self.flow.get_child_at_pos(x, y)
+        self.set_drop_item(child if child is not None and child.entry.folder else None)
+        return False
+
+    def set_drop_item(self, item):
+        if self.drop_item is item:
+            return
+        if self.drop_item is not None:
+            self.drop_item.get_style_context().remove_class("drag-highlight")
+        self.drop_item = item
+        if item is not None:
+            classes(item, "drag-highlight")
 
     def hover_at(self, _controller, x, y):
         self.set_item_hover(self.flow.get_child_at_pos(int(x), int(y)))
@@ -577,7 +658,7 @@ class FilesWindow(Gtk.ApplicationWindow):
                                       selected=destination.equal(self.location))
             self.sidebar.pack_start(row, False, False, 0)
             if destination.is_native():
-                self.drop_target(row, lambda: destination)
+                self.drop_target(row, lambda _x, _y: destination)
             return row
 
         place("Home", "home", HOME)
@@ -640,7 +721,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         control = self.sidebar_button(title, glyph, lambda: self.navigate(destination),
                                       selected=destination.equal(self.location))
         row.pack_start(control, True, True, 0)
-        self.drop_target(control, lambda: destination)
+        self.drop_target(control, lambda _x, _y: destination)
         if mount and mount.can_unmount():
             eject = self.sidebar_button("Unmount " + title, "eject", lambda: self.unmount(mount), image_only=True)
             row.pack_end(eject, False, False, 0)
@@ -720,13 +801,17 @@ class FilesWindow(Gtk.ApplicationWindow):
               (None, None), ("Open in Thunar", self.classic)], self.more_button)
 
     def folder_menu(self):
+        self.folder_menu_at(self.location_menu)
+
+    def folder_menu_at(self, anchor, event=None):
         actions = [("Edit location · Ctrl+L", self.edit_location)]
         if self.location.get_parent():
             actions.append(("Parent folder · Alt+Up", self.up_folder))
+        actions.extend([("Select all · Ctrl+A", self.flow.select_all), ("Refresh · F5", self.reload)])
         if self.is_writable_location():
             actions.extend([(None, None), ("New folder…", lambda: self.create(True)),
                             ("New text file…", lambda: self.create(False)), ("Paste · Ctrl+V", self.paste)])
-        menu(actions, self.location_menu)
+        menu(actions, anchor, event)
 
     def toggle_sidebar(self):
         self.sidebar_open = not self.sidebar_open
@@ -764,6 +849,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.view_button.get_accessible().set_name(view_name)
         button_state(self.info_button, self.details_open)
         self.set_item_hover(None)
+        self.set_drop_item(None)
         page = visible[:self.limit]
         items = {}
         if reuse:
@@ -819,11 +905,6 @@ class FilesWindow(Gtk.ApplicationWindow):
         card, picture = self.file_card(entry, grid, relative)
         item.add(card)
         item.preview = picture if grid and not entry.folder else None
-        item.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-        item.connect("button-press-event", self.card_menu)
-        model.drag_source(item, lambda: [selected.uri for selected in self.selected()] or [entry.uri])
-        if entry.folder:
-            self.drop_target(item, lambda: entry.file)
         self.flow.insert(item, index)
         item.show_all()
         return item
@@ -1000,9 +1081,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.save()
         self.update_selection()
 
-    def card_menu(self, child, event):
-        if event.button != 3:
-            return False
+    def card_menu(self, child, event=None):
         if not child.is_selected():
             self.flow.unselect_all()
             self.flow.select_child(child)
@@ -1014,6 +1093,8 @@ class FilesWindow(Gtk.ApplicationWindow):
         ]
         if entry.folder:
             actions.append(("Open in new window", lambda: self.get_application().show_location(entry.file)))
+            if not self.location.equal(TRASH) and self.is_writable_location(entry.file):
+                actions.append(("Paste into folder", lambda: self.paste(entry.file)))
         parent = entry.file.get_parent()
         if self.search.get_text().strip() and parent and not parent.equal(self.location):
             actions.append(("Open containing folder", lambda: self.navigate(parent)))
@@ -1030,7 +1111,6 @@ class FilesWindow(Gtk.ApplicationWindow):
         if not self.location.equal(TRASH):
             actions.append(("Move to Trash", self.trash_selection))
         menu(actions, child, event)
-        return True
 
     def star_from_menu(self, entry):
         self.set_star(entry, entry.uri not in self.state.stars)
@@ -1089,21 +1169,40 @@ class FilesWindow(Gtk.ApplicationWindow):
         Gio.File.new_for_uri(address).mount_enclosing_volume(
             Gio.MountMountFlags.NONE, Gtk.MountOperation.new(self), None, ready)
 
-    def is_writable_location(self):
-        return self.location.get_uri_scheme() not in ("trash", "recent", "starred", "computer", "network")
+    def is_writable_location(self, location=None):
+        return (location or self.location).get_uri_scheme() not in ("trash", "recent", "starred", "computer", "network")
 
     def drop_target(self, widget, destination):
-        widget.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
+        # We finish the drop ourselves, since Thunar also handles moves.
+        widget.drag_dest_set(Gtk.DestDefaults.MOTION | Gtk.DestDefaults.HIGHLIGHT, [],
+                             Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
         widget.drag_dest_add_uri_targets()
+        pending = None
+
+        def drop(widget, context, x, y, time):
+            nonlocal pending
+            offered = widget.drag_dest_find_target(context, None)
+            target = destination(x, y)
+            if offered is None or not self.is_writable_location(target):
+                return False
+            pending = (context, target)
+            widget.drag_get_data(context, offered, time)
+            return True
 
         def dropped(_widget, context, _x, _y, data, _info, time):
-            uris = data.get_uris()
-            target = destination()
-            valid = bool(uris and target.get_uri_scheme() not in ("trash", "recent", "starred", "computer", "network"))
+            nonlocal pending
+            if pending is None or pending[0] != context:
+                return
+            _, target = pending
+            pending = None
+            uris = data.get_uris() if data.get_length() > 0 else []
+            sources = [Gio.File.new_for_uri(uri) for uri in uris] if uris else []
+            valid = bool(sources and not any(target.equal(source) or target.has_prefix(source) for source in sources))
             if valid:
                 model.transfer(uris, target, context.get_selected_action() == Gdk.DragAction.MOVE, self.alert)
             Gtk.drag_finish(context, valid, False, time)
 
+        widget.connect("drag-drop", drop)
         widget.connect("drag-data-received", dropped)
 
     def create(self, folder):
@@ -1175,10 +1274,10 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.get_application().clipboard = None
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(entry.file.get_parse_name(), -1)
 
-    def paste(self):
-        if not self.is_writable_location():
+    def paste(self, destination=None):
+        destination = destination or self.location
+        if not self.is_writable_location(destination):
             return
-        destination = self.location
         if self.get_display().get_name().startswith("wayland") and shutil.which("wl-paste"):
             def received(payload, error):
                 if not error and payload and not self.closed:

@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
+from gi.repository import GdkPixbuf, Gio, GLib, Gtk
 
 CONFIG = Path(GLib.get_user_config_dir())
 DATA = Path(GLib.get_user_data_dir())
@@ -453,9 +453,3 @@ def remember(entry):
 
 def display_date(value):
     return value.to_local().format("%b %d, %Y, %I:%M %p") if value else "—"
-
-
-def drag_source(widget, files):
-    widget.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
-    widget.drag_source_add_uri_targets()
-    widget.connect("drag-data-get", lambda _w, _c, data, _i, _t: data.set_uris(files()))
