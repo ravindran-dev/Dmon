@@ -207,11 +207,12 @@ fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> 
     // Match the horizontal padding and margins in waybar/style.css.
     let (group_edge, inset, group_gap) = (3.0, 35.0, 4.0);
     let icon_only = 32.0;
+    let power_width = 40.0;
     rx -= 4.0 + group_edge;
     if key == "power" {
-        return Some(rx - icon_only / 2.0);
+        return Some(rx - power_width / 2.0);
     }
-    rx -= icon_only + group_edge + group_gap;
+    rx -= power_width + group_edge + group_gap;
     if key == "profile" {
         // left of the battery, at the end of the system group
         return Some(rx - group_edge - battery_width() - icon_only / 2.0);

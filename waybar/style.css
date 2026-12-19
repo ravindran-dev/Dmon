@@ -299,7 +299,12 @@ window#waybar {
 #custom-profile { background-image: -gtk-recolor(url("icons/status-profile-balanced-symbolic.svg")); }
 #custom-profile.performance { background-image: -gtk-recolor(url("icons/status-profile-performance-symbolic.svg")); }
 #custom-profile.power-saver { background-image: -gtk-recolor(url("icons/status-profile-saver-symbolic.svg")); }
-#custom-power { background-image: -gtk-recolor(url("icons/status-power-symbolic.svg")); }
+#custom-power {
+  min-width: 38px;
+  margin-top: 1px;
+  margin-bottom: 1px;
+  background-image: -gtk-recolor(url("icons/status-power-symbolic.svg"));
+}
 
 #pulseaudio.muted,
 #bluetooth.disabled,
