@@ -470,17 +470,16 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 }
 
 #tray {
-  padding: 0 6px;
+  padding: 0 4px;
 }
 
 #tray > widget {
-  border-radius: 999px;
+  min-width: 28px;
+  min-height: 24px;
+  padding: 0 3px;
+  border-radius: 8px;
   margin: 2px 0;
   transition: background-color 145ms ease-out, box-shadow 145ms ease-out;
-}
-
-#tray > widget > image {
-  margin: 0 2px;
 }
 
 #tray > .passive {
@@ -491,8 +490,7 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
   background-color: alpha(@warning, 0.18);
 }
 
-/* Compact Waybar drawers use the same flush top edge and rounded
- * shoulders as the click-open panels. */
+/* GTK positions tray tooltips and menus in their own popup surfaces. */
 tooltip, tooltip decoration {
   color: @fg;
   background: transparent;
@@ -503,52 +501,40 @@ tooltip, tooltip decoration {
 }
 
 tooltip > box {
-  /* Fade the surface color to zero alpha to avoid dark corner pixels. */
-  background-image:
-    radial-gradient(circle at left bottom, alpha(@bg1, 0) 13px, @bg1 14px),
-    radial-gradient(circle at right bottom, alpha(@bg1, 0) 13px, @bg1 14px),
-    radial-gradient(circle at right top, @bg1 13px, alpha(@bg1, 0) 14px),
-    radial-gradient(circle at left top, @bg1 13px, alpha(@bg1, 0) 14px),
-    linear-gradient(@bg1, @bg1),
-    linear-gradient(@bg1, @bg1);
-  background-repeat: no-repeat;
-  background-size:
-    14px 14px, 14px 14px, 14px 14px, 14px 14px,
-    calc(100% - 28px) calc(100% - 14px),
-    calc(100% - 56px) 14px;
-  background-position:
-    0% 0%, 100% 0%, 14px 100%, calc(100% - 14px) 100%,
-    50% 0%, 50% 100%;
-  background-color: transparent;
-  margin-top: -6px;
-  padding: 0 14px;
+  background-color: @bg1;
+  border: 1px solid @border;
+  border-radius: 11px;
+  margin-top: 3px;
+  padding: 2px 4px;
 }
 
 tooltip label {
   color: @fg;
-  padding: 10px 12px;
+  padding: 7px 10px;
 }
 
 menu {
   background-color: @bg1;
   color: @fg;
   border: 1px solid @border;
-  border-radius: 10px;
-  padding: 4px;
+  border-radius: 12px;
+  padding: 6px;
 }
 
-menuitem {
-  padding: 4px 8px;
+menu > menuitem {
+  min-height: 26px;
+  padding: 5px 12px;
   border-radius: 8px;
 }
 
-menuitem:hover,
-menuitem:selected {
-  background-color: @elevated;
+menu > menuitem:hover,
+menu > menuitem:selected {
+  background-color: @right_hover;
   color: @fg;
+  box-shadow: inset 0 0 0 1px @right_hover_border;
 }
 
-menuitem:disabled {
+menu > menuitem:disabled {
   color: @fg3;
 }
 

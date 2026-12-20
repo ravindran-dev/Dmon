@@ -1,8 +1,8 @@
-//! On-screen displays: the volume pill and the power-profile card.
+//! On-screen displays for volume, brightness and power profiles.
 use crate::theme::{self, rounded_rect};
 use crate::{overlay, symbols, util};
 use gtk::cairo::{self, Context, FontSlant, FontWeight};
-use gtk::glib;
+use gtk::{gdk, glib};
 use gtk::prelude::*;
 use gtk_layer_shell::{Edge, LayerShell};
 use std::cell::{Cell, RefCell};
@@ -20,7 +20,7 @@ fn set(cr: &Context, colours: &Colours, name: &str, alpha: f64) {
     cr.set_source_rgba(r, g, b, alpha);
 }
 
-// ---- volume -----------------------------------------------------------------
+// ---- level indicators -------------------------------------------------------
 
 const PILL: (f64, f64) = (300.0, 56.0);
 /// Transparent margin the drawn shadow lives in.
@@ -28,6 +28,23 @@ const PILL_SHADOW: f64 = 18.0;
 const PILL_BOTTOM: i32 = 72;
 const PILL_SHOWN: Duration = Duration::from_millis(1300);
 const PILL_FADE: f64 = 0.14;
+const TRACK_X: f64 = PILL_SHADOW + 56.0;
+const TRACK_WIDTH: f64 = PILL.0 - 56.0 - 64.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LevelKind {
+    Volume,
+    Brightness,
+}
+
+impl LevelKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Volume => "volume-osd",
+            Self::Brightness => "brightness-osd",
+        }
+    }
+}
 
 /// What is drawn: the level, the opacity and how far the pill is slid down.
 #[derive(Clone, Copy, Default)]
@@ -46,6 +63,7 @@ impl Frame {
 }
 
 struct Pill {
+    kind: LevelKind,
     window: gtk::Window,
     area: gtk::DrawingArea,
     colours: RefCell<Colours>,
@@ -55,6 +73,9 @@ struct Pill {
     leaving: Cell<bool>,
     animation: RefCell<Option<glib::SourceId>>,
     hide: RefCell<Option<glib::SourceId>>,
+    hovered: Cell<bool>,
+    dragging: Cell<bool>,
+    pending_brightness: Cell<Option<u8>>,
 }
 
 fn volume_symbol(level: f64, muted: bool) -> &'static str {
@@ -73,17 +94,39 @@ fn parse_level(line: &str) -> Option<(f64, bool)> {
     Some((f64::from(percent.min(100)), parts.next() == Some("1")))
 }
 
+fn brightness_at(x: f64) -> u8 {
+    ((x - TRACK_X) * 100.0 / TRACK_WIDTH).round().clamp(1.0, 100.0) as u8
+}
+
+fn brightness_percent(output: &str) -> Option<f64> {
+    let percent = output.lines().next()?.split(',').nth(3)?.strip_suffix('%')?;
+    Some(f64::from(percent.parse::<u8>().ok()?.min(100)))
+}
+
 impl Pill {
-    fn new() -> Rc<Self> {
-        let window = overlay::window("volume-osd", "");
+    fn new(kind: LevelKind) -> Rc<Self> {
+        let window = overlay::window(kind.name(), "");
         window.set_resizable(false);
         window.set_anchor(Edge::Bottom, true);
         window.set_layer_shell_margin(Edge::Bottom, PILL_BOTTOM - PILL_SHADOW as i32);
-        overlay::click_through(&window);
+        if kind == LevelKind::Volume {
+            overlay::click_through(&window);
+        } else {
+            window.connect_realize(|window| {
+                if let Some(surface) = window.window() {
+                    let hitbox = cairo::RectangleInt::new((TRACK_X - 8.0) as i32, 29, (TRACK_WIDTH + 16.0) as i32, 34);
+                    surface.input_shape_combine_region(&cairo::Region::create_rectangle(&hitbox), 0, 0);
+                    if let Some(cursor) = gdk::Cursor::from_name(&surface.display(), "pointer") {
+                        surface.set_cursor(Some(&cursor));
+                    }
+                }
+            });
+        }
         let area = gtk::DrawingArea::new();
         area.set_size_request((PILL.0 + 2.0 * PILL_SHADOW) as i32, (PILL.1 + 2.0 * PILL_SHADOW) as i32);
         window.add(&area);
         let pill = Rc::new(Pill {
+            kind,
             window,
             area: area.clone(),
             colours: RefCell::new(theme::tokens()),
@@ -93,12 +136,18 @@ impl Pill {
             leaving: Cell::default(),
             animation: RefCell::default(),
             hide: RefCell::default(),
+            hovered: Cell::default(),
+            dragging: Cell::default(),
+            pending_brightness: Cell::default(),
         });
         let view = pill.clone();
         area.connect_draw(move |_, cr| {
             view.draw(cr);
             glib::Propagation::Proceed
         });
+        if kind == LevelKind::Brightness {
+            pill.connect_slider();
+        }
         pill
     }
 
@@ -112,15 +161,95 @@ impl Pill {
             self.window.show_all();
         }
         self.animate();
+        self.schedule_hide();
+    }
+
+    fn schedule_hide(self: &Rc<Self>) {
+        if let Some(old) = self.hide.take() {
+            old.remove();
+        }
+        if self.hovered.get() || self.dragging.get() {
+            return;
+        }
+        let duration = match self.kind {
+            LevelKind::Volume => PILL_SHOWN,
+            LevelKind::Brightness => Duration::from_secs(3),
+        };
         let view = self.clone();
-        let hide = glib::timeout_add_local_once(PILL_SHOWN, move || {
+        let hide = glib::timeout_add_local_once(duration, move || {
             view.hide.take();
             view.leaving.set(true);
             view.animate();
         });
-        if let Some(old) = self.hide.replace(Some(hide)) {
-            old.remove();
+        self.hide.replace(Some(hide));
+    }
+
+    fn connect_slider(self: &Rc<Self>) {
+        use gdk::EventMask;
+        self.area.add_events(EventMask::ENTER_NOTIFY_MASK | EventMask::LEAVE_NOTIFY_MASK
+            | EventMask::BUTTON_PRESS_MASK | EventMask::BUTTON_RELEASE_MASK | EventMask::POINTER_MOTION_MASK);
+
+        let view = self.clone();
+        self.area.connect_enter_notify_event(move |_, _| {
+            view.hovered.set(true);
+            if view.leaving.replace(false) {
+                view.animate();
+            }
+            view.schedule_hide();
+            glib::Propagation::Proceed
+        });
+        let view = self.clone();
+        self.area.connect_leave_notify_event(move |_, _| {
+            view.hovered.set(false);
+            view.schedule_hide();
+            glib::Propagation::Proceed
+        });
+        let view = self.clone();
+        self.area.connect_button_press_event(move |_, event| {
+            if event.button() != 1 {
+                return glib::Propagation::Proceed;
+            }
+            view.dragging.set(true);
+            view.schedule_hide();
+            view.queue_brightness(event.position().0);
+            glib::Propagation::Stop
+        });
+        let view = self.clone();
+        self.area.connect_motion_notify_event(move |_, event| {
+            if view.dragging.get() {
+                view.queue_brightness(event.position().0);
+            }
+            glib::Propagation::Proceed
+        });
+        let view = self.clone();
+        self.area.connect_button_release_event(move |_, event| {
+            if event.button() != 1 || !view.dragging.replace(false) {
+                return glib::Propagation::Proceed;
+            }
+            view.queue_brightness(event.position().0);
+            view.schedule_hide();
+            glib::Propagation::Stop
+        });
+    }
+
+    fn queue_brightness(self: &Rc<Self>, x: f64) {
+        let level = brightness_at(x);
+        if self.pending_brightness.replace(Some(level)).is_some() {
+            return;
         }
+        let view = self.clone();
+        // Coalesce pointer motion and serialize backlight writes on this loop.
+        glib::timeout_add_local_once(Duration::from_millis(28), move || {
+            let Some(level) = view.pending_brightness.take() else { return };
+            if view.target.get() == f64::from(level) {
+                return;
+            }
+            let value = format!("{level}%");
+            let (ok, output) = util::run(&["brightnessctl", "-c", "backlight", "-m", "set", &value], Duration::from_millis(200));
+            if let Some(level) = ok.then(|| brightness_percent(&output)).flatten() {
+                view.show(level, false);
+            }
+        });
     }
 
     fn animate(self: &Rc<Self>) {
@@ -174,7 +303,11 @@ impl Pill {
         let muted = self.muted.get();
         let tone = if muted { "fg3" } else { "fg" };
         let scale = self.area.scale_factor().max(1);
-        if let Some(surface) = symbols::surface(volume_symbol(self.target.get(), muted), 20, &colours, tone, scale) {
+        let icon = match self.kind {
+            LevelKind::Volume => volume_symbol(self.target.get(), muted),
+            LevelKind::Brightness => "display-brightness-symbolic",
+        };
+        if let Some(surface) = symbols::surface(icon, 20, &colours, tone, scale) {
             let _ = cr.save();
             cr.translate(x + 20.0, y + h / 2.0 - 10.0);
             let _ = cr.set_source_surface(&surface, 0.0, 0.0);
@@ -190,10 +323,14 @@ impl Pill {
             cr.move_to(start, y + h / 2.0 - e.y_bearing() - e.height() / 2.0);
             let _ = cr.show_text(text);
         };
-        let level = if muted { "mute".to_string() } else { format!("{value:.0}") };
+        let level = match self.kind {
+            LevelKind::Brightness => format!("{value:.0}%"),
+            LevelKind::Volume if muted => "mute".to_string(),
+            LevelKind::Volume => format!("{value:.0}"),
+        };
         text(&level, 14.0, None);
 
-        let (tx, tw, th) = (x + 56.0, w - 56.0 - 64.0, 6.0);
+        let (tx, tw, th) = (TRACK_X, TRACK_WIDTH, 6.0);
         let ty = y + h / 2.0 - th / 2.0;
         rounded_rect(cr, tx, ty, tw, th, th / 2.0);
         set(cr, &colours, "fg", 0.10 * alpha);
@@ -204,13 +341,26 @@ impl Pill {
             set(cr, &colours, if muted { "faint" } else { "accent" }, alpha);
             let _ = cr.fill();
         }
+        if self.kind == LevelKind::Brightness {
+            cr.arc(tx + filled, ty + th / 2.0, 4.5, 0.0, 2.0 * PI);
+            set(cr, &colours, "fg", alpha);
+            let _ = cr.fill();
+        }
     }
 }
 
-/// Reads levels from the FIFO volume-osd.sh writes to; one process per session.
 pub fn volume() -> i32 {
-    let Some(_lock) = util::single_instance(&util::runtime_dir().join("volume-osd-daemon.lock")) else { return 0 };
-    let path = util::runtime_dir().join("volume-osd.sock");
+    level_osd(LevelKind::Volume)
+}
+
+pub fn brightness() -> i32 {
+    level_osd(LevelKind::Brightness)
+}
+
+/// Read levels reported by the keybinding helper; one process per indicator.
+fn level_osd(kind: LevelKind) -> i32 {
+    let Some(_lock) = util::single_instance(&util::runtime_dir().join(format!("{}-daemon.lock", kind.name()))) else { return 0 };
+    let path = util::runtime_dir().join(format!("{}.sock", kind.name()));
     if !std::fs::metadata(&path).is_ok_and(|m| m.file_type().is_fifo()) {
         let _ = std::fs::remove_file(&path);
         let Ok(name) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else { return 1 };
@@ -227,7 +377,7 @@ pub fn volume() -> i32 {
         eprintln!("cannot read {}", path.display());
         return 1;
     };
-    let pill = Pill::new();
+    let pill = Pill::new(kind);
     use std::os::fd::AsRawFd;
     let mut pending = String::new();
     glib::source::unix_fd_add_local(fifo.as_raw_fd(), glib::IOCondition::IN, move |_, _| {
@@ -407,6 +557,15 @@ mod tests {
             ]
         );
         assert_eq!(volume_symbol(80.0, true), "audio-volume-muted-symbolic");
+    }
+
+    #[test]
+    fn brightness_track_and_device_output() {
+        assert_eq!(brightness_at(TRACK_X - 5.0), 1);
+        assert_eq!(brightness_at(TRACK_X + TRACK_WIDTH / 2.0), 50);
+        assert_eq!(brightness_at(TRACK_X + TRACK_WIDTH + 5.0), 100);
+        assert_eq!(brightness_percent("intel_backlight,backlight,40320,42%,96000\n"), Some(42.0));
+        assert_eq!(brightness_percent("no backlight device"), None);
     }
 
     #[test]

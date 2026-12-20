@@ -112,6 +112,7 @@ const SYMBOLS: &[(&str, &str)] = &[
     ("image-x-generic-symbolic", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M4 16l5-5 4 4 3-3 4 4 M15.5 8h.01"),
     ("input-keyboard-symbolic", "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z M6 10h.01 M10 10h.01 M14 10h.01 M18 10h.01 M7 14h10"),
     ("dialog-information-symbolic", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z M12 10.5v6 M12 7.5h.01"),
+    ("display-brightness-symbolic", "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"),
     ("dialog-warning-symbolic", "M10.3 4.6a2 2 0 0 1 3.4 0l8 13.4a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z M12 9v4.5 M12 17h.01"),
     ("computer-symbolic", "M9 3v2 M15 3v2 M9 19v2 M15 19v2 M3 9h2 M3 15h2 M19 9h2 M19 15h2 M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M9 9h6v6H9Z"),
     ("system-lock-screen-symbolic", "M7 11V8a5 5 0 0 1 10 0v3 M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z M12 15v2"),

@@ -81,13 +81,14 @@ fn main() {
         Some("launch-toast") => std::process::exit(toast::main(&args[1..])),
         Some("screenshot-toast") => std::process::exit(shottoast::main(&args[1..])),
         Some("volume-osd") => std::process::exit(osd::volume()),
+        Some("brightness-osd") => std::process::exit(osd::brightness()),
         Some("power-osd") => std::process::exit(osd::power(&args[1..])),
         Some("file-progress") => std::process::exit(fileprogress::main()),
         Some("share-picker") => std::process::exit(sharepicker::main()),
         _ => {
             eprintln!(
                 "usage: dmon-popups list | serve <name_popup>... | hotspot-toggle | launch-toast NAME ... | \
-                 screenshot-toast FILE | volume-osd | power-osd PROFILE | file-progress | share-picker | format-wheel [FILE...]"
+                 screenshot-toast FILE | volume-osd | brightness-osd | power-osd PROFILE | file-progress | share-picker | format-wheel [FILE...]"
             );
             std::process::exit(2);
         }

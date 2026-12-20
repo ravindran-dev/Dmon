@@ -387,7 +387,7 @@ head_ "Dmon theme"
 # lines here start the new programs. Only this user's Dmon processes match.
 old_sway='autotiling|device-monitor|exam-focus-log|file-progress|keybindings-list|launch-toast|open-watch|power-mode|power-osd|screenshot-toast|sni-watcher|volume-osd-gtk|wifi-smart-switch|workspace-renumber'
 old_bar='gpu-status|hub-button|media_island|media-visualizer|openwhispr-ctl|window-title|animations|bar_anchor|popup_motion|popup_warm|[a-z]*_popup'
-for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|file-progress)|/dmon-daemon (power-mode|power-status|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr|audio-mixer watch)|/bin/dmon account watch)" || true); do
+for p in $(pgrep -u "$(id -u)" -f -- "(/\.config/sway/([^ ]*/)?($old_sway|$old_bar)\.py( |\$)|/dmon-popups (serve|volume-osd|brightness-osd|file-progress)|/dmon-daemon (power-mode|power-status|sni-watcher|wifi-smart-switch|device-monitor|open-watch|workspace-renumber|autotiling|openwhispr|audio-mixer watch)|/bin/dmon account watch)" || true); do
   case "$(cat "/proc/$p/comm" 2>/dev/null)" in python3|dmon*) kill "$p" 2>/dev/null || true ;; esac
 done
 # The Python programs they replace; scripts of your own stay.
