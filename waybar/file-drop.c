@@ -3,9 +3,109 @@
 #include <gdk/gdkwayland.h>
 #include <glib/gstdio.h>
 #include <json-c/json.h>
+#include <signal.h>
 #include <string.h>
 #include <unistd.h>
 #include <wayland-client.h>
+
+static GFileMonitor *popup_monitor;
+static GFileMonitor *theme_monitor;
+static gboolean appearance_pending;
+
+static gboolean popup_is_open(void)
+{
+    g_autoptr(GDir) runtime = g_dir_open(g_get_user_runtime_dir(), 0, NULL);
+    if (!runtime)
+        return FALSE;
+
+    const char *name;
+    while ((name = g_dir_read_name(runtime))) {
+        if (!g_str_has_suffix(name, "-popup.pid"))
+            continue;
+        g_autofree char *path = g_build_filename(g_get_user_runtime_dir(), name, NULL);
+        g_autofree char *contents = NULL;
+        if (!g_file_test(path, G_FILE_TEST_IS_REGULAR) ||
+            !g_file_get_contents(path, &contents, NULL, NULL))
+            continue;
+        char *end = NULL;
+        gint64 pid = g_ascii_strtoll(contents, &end, 10);
+        if (pid > 1 && pid <= G_MAXINT && end != contents && !*g_strstrip(end) &&
+            kill((pid_t)pid, 0) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean sync_bar_appearance(gpointer unused)
+{
+    appearance_pending = FALSE;
+    gboolean open = popup_is_open();
+    g_autofree char *path = g_build_filename(g_get_user_config_dir(), "dmon", "theme", "tokens.json", NULL);
+    struct json_object *theme = json_object_from_file(path);
+    struct json_object *id = NULL;
+    const char *name = theme && json_object_object_get_ex(theme, "id", &id)
+        ? json_object_get_string(id) : NULL;
+    const char *palettes[] = { "mono", "frost", "amoled" };
+    GList *windows = gtk_window_list_toplevels();
+    for (GList *entry = windows; entry; entry = entry->next) {
+        GtkWidget *widget = GTK_WIDGET(entry->data);
+        if (g_strcmp0(gtk_widget_get_name(widget), "waybar") != 0)
+            continue;
+        GtkStyleContext *style = gtk_widget_get_style_context(widget);
+        if (open)
+            gtk_style_context_add_class(style, "dmon-popup-open");
+        else
+            gtk_style_context_remove_class(style, "dmon-popup-open");
+        for (size_t i = 0; i < G_N_ELEMENTS(palettes); ++i) {
+            g_autofree char *css_class = g_strconcat("dmon-theme-", palettes[i], NULL);
+            if (g_strcmp0(name, palettes[i]) == 0)
+                gtk_style_context_add_class(style, css_class);
+            else
+                gtk_style_context_remove_class(style, css_class);
+        }
+    }
+    g_list_free(windows);
+    json_object_put(theme);
+    return G_SOURCE_REMOVE;
+}
+
+static void queue_bar_appearance(void)
+{
+    if (!appearance_pending) {
+        appearance_pending = TRUE;
+        g_idle_add(sync_bar_appearance, NULL);
+    }
+}
+
+static void bar_appearance_changed(GFileMonitor *monitor, GFile *file, GFile *other,
+                                   GFileMonitorEvent event, gpointer unused)
+{
+    g_autofree char *name = file ? g_file_get_basename(file) : NULL;
+    g_autofree char *destination = other ? g_file_get_basename(other) : NULL;
+    if ((name && (g_str_has_suffix(name, "-popup.pid") || g_str_equal(name, "tokens.json"))) ||
+        (destination && (g_str_has_suffix(destination, "-popup.pid") || g_str_equal(destination, "tokens.json"))))
+        queue_bar_appearance();
+}
+
+static GFileMonitor *monitor_appearance_dir(const char *path)
+{
+    g_autoptr(GFile) directory = g_file_new_for_path(path);
+    GFileMonitor *monitor = g_file_monitor_directory(directory, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+    if (monitor)
+        g_signal_connect(monitor, "changed", G_CALLBACK(bar_appearance_changed), NULL);
+    return monitor;
+}
+
+static void watch_bar_appearance(void)
+{
+    if (!popup_monitor)
+        popup_monitor = monitor_appearance_dir(g_get_user_runtime_dir());
+    if (!theme_monitor) {
+        g_autofree char *path = g_build_filename(g_get_user_config_dir(), "dmon", "theme", NULL);
+        theme_monitor = monitor_appearance_dir(path);
+    }
+    queue_bar_appearance();
+}
 
 static gboolean publish_workspaces(gpointer data)
 {
@@ -104,6 +204,8 @@ static gboolean attach_drop_target(GSignalInvocationHint *hint,
                                    guint n_values, const GValue *values, gpointer data)
 {
     GtkWidget *button = g_value_get_object(values);
+    if (GTK_IS_WINDOW(button) && g_strcmp0(gtk_widget_get_name(button), "waybar") == 0)
+        watch_bar_appearance();
     if (GTK_IS_BOX(button) && g_strcmp0(gtk_widget_get_name(button), "workspaces") == 0) {
         if (!g_object_get_data(G_OBJECT(button), "dmon-workspace-hook")) {
             g_object_set_data(G_OBJECT(button), "dmon-workspace-hook", GINT_TO_POINTER(1));
