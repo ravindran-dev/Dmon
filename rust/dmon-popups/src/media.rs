@@ -1,5 +1,6 @@
 //! Media player card for any MPRIS player.
 use crate::host::{Handle, Popup};
+use crate::symbols;
 use crate::theme::{rgb, tokens};
 use crate::ui::{self, boxed, label};
 use crate::{motion, util};
@@ -13,6 +14,10 @@ use gtk_layer_shell::KeyboardMode;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 const BAR_HEIGHT: i32 = 34 + 8 + 6;
@@ -24,26 +29,26 @@ const COVER_LIMIT: usize = 2_000_000;
 type Props = HashMap<String, Variant>;
 
 #[derive(Clone, Debug, PartialEq, Default)]
-struct Player {
-    instance: String,
-    players: Vec<String>,
-    status: String,
-    title: String,
-    artist: String,
-    album: String,
-    name: String,
-    art_url: String,
-    position: Option<f64>,
-    length: Option<f64>,
-    volume: Option<f64>,
-    can_play: bool,
-    can_next: bool,
-    can_previous: bool,
-    can_seek: bool,
+pub(crate) struct Player {
+    pub(crate) instance: String,
+    pub(crate) players: Vec<String>,
+    pub(crate) status: String,
+    pub(crate) title: String,
+    pub(crate) artist: String,
+    pub(crate) album: String,
+    pub(crate) name: String,
+    pub(crate) art_url: String,
+    pub(crate) position: Option<f64>,
+    pub(crate) length: Option<f64>,
+    pub(crate) volume: Option<f64>,
+    pub(crate) can_play: bool,
+    pub(crate) can_next: bool,
+    pub(crate) can_previous: bool,
+    pub(crate) can_seek: bool,
 }
 
 impl Player {
-    fn playing(&self) -> bool {
+    pub(crate) fn playing(&self) -> bool {
         self.status == "Playing"
     }
 }
@@ -114,7 +119,7 @@ fn select(players: &BTreeMap<String, Props>, preferred: Option<&str>) -> Option<
 }
 
 /// Runs off the UI thread: a hung player must not freeze the popup.
-fn query(preferred: Option<String>) -> Option<Player> {
+pub(crate) fn query(preferred: Option<String>) -> Option<Player> {
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok()?;
     let call = |name: &str, path: &str, iface: &str, method: &str, args: Option<&Variant>, timeout| {
         let flags = gio::DBusCallFlags::NO_AUTO_START;
@@ -206,9 +211,9 @@ fn read_cover(url: &str, size: i32) -> Option<Cover> {
 }
 
 /// Rounded cover art, or a waveform in the theme's accent.
-struct Art {
+pub(crate) struct Art {
     size: i32,
-    area: gtk::DrawingArea,
+    pub(crate) area: gtk::DrawingArea,
     pixbuf: RefCell<Option<Pixbuf>>,
     cover_request: RefCell<(String, i32)>,
     playing: Cell<bool>,
@@ -217,7 +222,7 @@ struct Art {
 }
 
 impl Art {
-    fn new(size: i32) -> Rc<Self> {
+    pub(crate) fn new(size: i32) -> Rc<Self> {
         let art = Rc::new(Self {
             size,
             area: gtk::DrawingArea::new(),
@@ -238,7 +243,7 @@ impl Art {
         art
     }
 
-    fn set_state(self: &Rc<Self>, url: &str, playing: bool) {
+    pub(crate) fn set_state(self: &Rc<Self>, url: &str, playing: bool) {
         let playing_changed = self.playing.replace(playing) != playing;
         let size = self.size * self.area.scale_factor();
         let reload = {
@@ -274,9 +279,9 @@ impl Art {
         }
     }
 
-    fn step(&self) {
+    pub(crate) fn step(&self) {
         if self.playing.get() && self.pixbuf.borrow().is_none() {
-            self.phase.set(self.phase.get() + 0.35);
+            self.phase.set(self.phase.get() + 0.15);
             self.area.queue_draw();
         }
     }
@@ -316,6 +321,294 @@ impl Art {
     }
 }
 
+const VIS_BARS: usize = 42;
+
+/// Live `cava` feed for the music popup visualizer (runs only while the popup is open).
+struct CavaFeed {
+    bars: Arc<Mutex<[f64; VIS_BARS]>>,
+    child: RefCell<Option<Child>>,
+    active: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CavaFeed {
+    fn new() -> Self {
+        Self {
+            bars: Arc::new(Mutex::new([0.0; VIS_BARS])),
+            child: RefCell::new(None),
+            active: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
+
+    fn start(&self) {
+        if self.child.borrow().is_some() {
+            return;
+        }
+        let cfg = format!(
+            "[general]\nbars = {VIS_BARS}\nframerate = 30\nautosens = 1\n\
+             [input]\nmethod = pulse\nsource = auto\n\
+             [output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\n\
+             ascii_max_range = 100\nbar_delimiter = 59\n\
+             [smoothing]\nintegral = 65\nmonstercat = 1\ngravity = 110\n"
+        );
+        let cfg_path = util::runtime_dir().join("dmon-media-cava.conf");
+        if let Ok(mut f) = std::fs::File::create(&cfg_path) {
+            let _ = f.write_all(cfg.as_bytes());
+        } else {
+            return;
+        }
+        let mut child = match Command::new("cava")
+            .args(["-p", &cfg_path.to_string_lossy()])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(_) => return,
+        };
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            return;
+        };
+        self.active.store(true, std::sync::atomic::Ordering::Relaxed);
+        let bars = self.bars.clone();
+        let active = self.active.clone();
+        thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if !active.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                let mut next = [0.0f64; VIS_BARS];
+                for (i, part) in line.split(';').take(VIS_BARS).enumerate() {
+                    if let Ok(v) = part.trim().parse::<f64>() {
+                        next[i] = (v / 100.0).clamp(0.0, 1.0);
+                    }
+                }
+                if let Ok(mut guard) = bars.lock() {
+                    *guard = next;
+                }
+            }
+        });
+        self.child.replace(Some(child));
+    }
+
+    fn stop(&self) {
+        self.active.store(false, std::sync::atomic::Ordering::Relaxed);
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn snapshot(&self) -> Option<[f64; VIS_BARS]> {
+        if self.child.borrow().is_none() {
+            return None;
+        }
+        self.bars.lock().ok().map(|g| *g)
+    }
+}
+
+impl Drop for CavaFeed {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Bar-style equalizer visualizer drawn directly on top of the playback progress line.
+struct WaveProgress {
+    area: gtk::DrawingArea,
+    fraction: Cell<f64>,
+    playing: Cell<bool>,
+    phase: Cell<f64>,
+    bars: RefCell<[f64; VIS_BARS]>,
+    peaks: RefCell<[f64; VIS_BARS]>,
+    cava: CavaFeed,
+    accent: (f64, f64, f64),
+    fg: (f64, f64, f64),
+    overlay: (f64, f64, f64),
+}
+
+impl WaveProgress {
+    fn new() -> Rc<Self> {
+        let colors = tokens();
+        let wave = Rc::new(Self {
+            area: gtk::DrawingArea::new(),
+            fraction: Cell::new(0.0),
+            playing: Cell::new(false),
+            phase: Cell::new(0.0),
+            bars: RefCell::new([0.0; VIS_BARS]),
+            peaks: RefCell::new([0.0; VIS_BARS]),
+            cava: CavaFeed::new(),
+            accent: rgb(&colors, "accent"),
+            fg: rgb(&colors, "fg"),
+            overlay: rgb(&colors, "overlay"),
+        });
+        wave.area.set_size_request(-1, 46);
+        wave.area.set_hexpand(true);
+        let weak = Rc::downgrade(&wave);
+        wave.area.connect_draw(move |_, cr| {
+            if let Some(wave) = weak.upgrade() {
+                let _ = wave.draw(cr);
+            }
+            glib::Propagation::Proceed
+        });
+        wave
+    }
+
+    fn start_audio(&self) {
+        self.cava.start();
+    }
+
+    fn stop_audio(&self) {
+        self.cava.stop();
+    }
+
+    fn set_state(&self, fraction: f64, playing: bool) {
+        let f = fraction.clamp(0.0, 1.0);
+        let changed = (self.fraction.get() - f).abs() > 0.0005 || self.playing.get() != playing;
+        self.fraction.set(f);
+        self.playing.set(playing);
+        if playing {
+            self.cava.start();
+        }
+        if changed {
+            self.area.queue_draw();
+        }
+    }
+
+    fn step(&self) {
+        let playing = self.playing.get();
+        let mut bars = self.bars.borrow_mut();
+        let mut peaks = self.peaks.borrow_mut();
+        let mut moving = false;
+
+        if playing {
+            let phase = (self.phase.get() + 0.18) % (std::f64::consts::TAU * 100.0);
+            self.phase.set(phase);
+            let live = self.cava.snapshot();
+            let has_signal = live.as_ref().is_some_and(|arr| arr.iter().any(|&v| v > 0.01));
+            for i in 0..VIS_BARS {
+                let target = if has_signal {
+                    live.unwrap()[i]
+                } else {
+                    // Subtle idle wave fallback before cava emits audio energy.
+                    let x = i as f64;
+                    (0.22 + 0.20 * (x * 0.42 - phase).sin().abs() + 0.10 * (x * 0.9 + phase * 0.7).cos().abs()).clamp(0.05, 0.75)
+                };
+                bars[i] += (target - bars[i]) * if target > bars[i] { 0.55 } else { 0.24 };
+                if bars[i] > peaks[i] {
+                    peaks[i] = bars[i];
+                } else {
+                    peaks[i] = (peaks[i] - 0.018).max(bars[i]);
+                }
+            }
+            moving = true;
+        } else {
+            for i in 0..VIS_BARS {
+                bars[i] *= 0.80;
+                peaks[i] *= 0.82;
+                if bars[i] > 0.01 || peaks[i] > 0.01 {
+                    moving = true;
+                } else {
+                    bars[i] = 0.0;
+                    peaks[i] = 0.0;
+                }
+            }
+        }
+        if moving {
+            self.area.queue_draw();
+        }
+    }
+
+    fn draw(&self, cr: &gtk::cairo::Context) -> Result<(), gtk::cairo::Error> {
+        use std::f64::consts::{PI, TAU};
+        let w = self.area.allocated_width() as f64;
+        let h = self.area.allocated_height() as f64;
+        if w <= 12.0 || h <= 0.0 {
+            return Ok(());
+        }
+        let knob_r = 5.5;
+        let pad = 6.0;
+        let span = (w - 2.0 * pad).max(1.0);
+        let track_y = h - 8.0;
+        let knob_x = pad + self.fraction.get().clamp(0.0, 1.0) * span;
+
+        // Equalizer bars sitting right on top of the progress line.
+        let bars_bottom = track_y - 6.0;
+        let bars_max_h = (bars_bottom - 2.0).max(8.0);
+        let step = span / VIS_BARS as f64;
+        let bar_w = (step * 0.52).clamp(2.0, 4.2);
+        let bars = self.bars.borrow();
+        let peaks = self.peaks.borrow();
+        let (ar, ag, ab) = self.accent;
+        let (or, og, ob) = self.overlay;
+
+        for i in 0..VIS_BARS {
+            let cx = pad + (i as f64 + 0.5) * step;
+            let x = cx - bar_w / 2.0;
+            let played = cx <= knob_x;
+            let val = bars[i].clamp(0.0, 1.0);
+            let peak = peaks[i].clamp(0.0, 1.0);
+            let bh = (2.5 + val * (bars_max_h - 2.5)).min(bars_max_h);
+            let y = bars_bottom - bh;
+            let r = (bar_w / 2.0).min(1.4);
+
+            // Subtle peak/tail bar (matches Hertix's visualizer look).
+            if peak > val + 0.03 {
+                let ph = (2.5 + peak * (bars_max_h - 2.5)).min(bars_max_h);
+                let py = bars_bottom - ph;
+                let tail_h = (y - py).max(0.0);
+                if tail_h > 0.5 {
+                    if played {
+                        cr.set_source_rgba(ar, ag, ab, 0.28);
+                    } else {
+                        cr.set_source_rgba(or, og, ob, 0.10);
+                    }
+                    cr.rectangle(x, py, bar_w, tail_h);
+                    cr.fill()?;
+                }
+            }
+
+            // Main solid bar with rounded top.
+            if played {
+                cr.set_source_rgba(ar, ag, ab, 0.92);
+            } else {
+                cr.set_source_rgba(or, og, ob, 0.22);
+            }
+            cr.new_sub_path();
+            cr.arc(x + r, y + r, r, PI, 1.5 * PI);
+            cr.arc(x + bar_w - r, y + r, r, 1.5 * PI, TAU);
+            cr.line_to(x + bar_w, bars_bottom);
+            cr.line_to(x, bars_bottom);
+            cr.close_path();
+            cr.fill()?;
+        }
+
+        // Progress baseline track.
+        cr.set_line_width(3.4);
+        cr.set_line_cap(gtk::cairo::LineCap::Round);
+        if knob_x < w - pad {
+            cr.set_source_rgba(or, og, ob, 0.16);
+            cr.move_to(knob_x, track_y);
+            cr.line_to(w - pad, track_y);
+            cr.stroke()?;
+        }
+        if knob_x > pad {
+            cr.set_source_rgba(ar, ag, ab, 1.0);
+            cr.move_to(pad, track_y);
+            cr.line_to(knob_x, track_y);
+            cr.stroke()?;
+        }
+
+        // Thumb knob.
+        let (fr, fg, fb) = self.fg;
+        cr.set_source_rgba(fr, fg, fb, 1.0);
+        cr.arc(knob_x, track_y, knob_r, 0.0, TAU);
+        cr.fill()?;
+        Ok(())
+    }
+}
+
 /// The player card, the same in its own popup and docked in the notification
 /// centre, where it has its own frame and disappears while nothing plays.
 pub struct Island {
@@ -331,6 +624,7 @@ pub struct Island {
     preferred: RefCell<Option<String>>,
     sources: RefCell<Vec<String>>,
     art: Rc<Art>,
+    wave: Rc<WaveProgress>,
     kicker: gtk::Box,
     dot: gtk::Label,
     player: gtk::Label,
@@ -348,6 +642,7 @@ pub struct Island {
     volume: gtk::VolumeButton,
     volume_handler: RefCell<Option<glib::SignalHandlerId>>,
     volume_pending: RefCell<Option<glib::SourceId>>,
+    colors: BTreeMap<String, String>,
 }
 
 fn name_widget(widget: &impl IsA<gtk::Widget>, name: &str) {
@@ -357,13 +652,90 @@ fn name_widget(widget: &impl IsA<gtk::Widget>, name: &str) {
     }
 }
 
-fn control(glyph: &str, tip: &str, classes: &[&str]) -> gtk::Button {
-    let button = gtk::Button::with_label(glyph);
+fn hex_color(colors: &BTreeMap<String, String>, key: &str, fallback: &str) -> String {
+    colors.get(key).cloned().unwrap_or_else(|| fallback.to_owned())
+}
+
+fn svg_image(body: &str, size: i32, scale: i32) -> gtk::Image {
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">{body}</svg>"
+    );
+    gtk::Image::from_surface(symbols::svg_surface(&svg, size, scale).as_ref())
+}
+
+fn icon_image(kind: &str, size: i32, colors: &BTreeMap<String, String>, scale: i32) -> gtk::Image {
+    let fg = hex_color(colors, "fg2", "#A4ADB8");
+    let on = hex_color(colors, "on_accent", "#0B1003");
+    let body = match kind {
+        "prev" => format!(
+            "<path d=\"M18 6v12l-9-6 9-6Z\" fill=\"{fg}\" stroke=\"{fg}\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/>\
+             <path d=\"M6 6v12\" fill=\"none\" stroke=\"{fg}\" stroke-width=\"2\" stroke-linecap=\"round\"/>"
+        ),
+        "next" => format!(
+            "<path d=\"M6 6v12l9-6-9-6Z\" fill=\"{fg}\" stroke=\"{fg}\" stroke-width=\"1.6\" stroke-linejoin=\"round\"/>\
+             <path d=\"M18 6v12\" fill=\"none\" stroke=\"{fg}\" stroke-width=\"2\" stroke-linecap=\"round\"/>"
+        ),
+        "play" => format!(
+            "<path d=\"M8 5.5v13l10.5-6.5L8 5.5Z\" fill=\"{on}\" stroke=\"{on}\" stroke-width=\"1.8\" stroke-linejoin=\"round\"/>"
+        ),
+        "pause" => format!(
+            "<rect x=\"6.5\" y=\"5\" width=\"4\" height=\"14\" rx=\"1.6\" fill=\"{on}\"/>\
+             <rect x=\"13.5\" y=\"5\" width=\"4\" height=\"14\" rx=\"1.6\" fill=\"{on}\"/>"
+        ),
+        "focus" => format!(
+            "<path d=\"M14 4h6v6M10 14L20 4M19 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5\" \
+             fill=\"none\" stroke=\"{fg}\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+        ),
+        "sources" => format!(
+            "<path d=\"M4 7h12M4 12h12M4 17h8M17 15l3 2-3 2\" \
+             fill=\"none\" stroke=\"{fg}\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+        ),
+        _ => return gtk::Image::new(),
+    };
+    svg_image(&body, size, scale)
+}
+
+fn volume_icon_image(level: f64, colors: &BTreeMap<String, String>, scale: i32) -> gtk::Image {
+    let name = if level <= 0.001 {
+        "audio-volume-muted-symbolic"
+    } else if level < 0.34 {
+        "audio-volume-low-symbolic"
+    } else if level < 0.67 {
+        "audio-volume-medium-symbolic"
+    } else {
+        "audio-volume-high-symbolic"
+    };
+    let fg = hex_color(colors, "fg2", "#A4ADB8");
+    let surface = symbols::volume_svg(name, &fg).and_then(|svg| symbols::svg_surface(&svg, 18, scale));
+    gtk::Image::from_surface(surface.as_ref())
+}
+
+fn set_button_icon(button: &gtk::Button, kind: &str, size: i32, colors: &BTreeMap<String, String>) {
+    let img = icon_image(kind, size, colors, button.scale_factor());
+    img.show();
+    button.set_image(Some(&img));
+    button.set_always_show_image(true);
+}
+
+fn control_icon(kind: &str, size: i32, tip: &str, classes: &[&str], colors: &BTreeMap<String, String>) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.set_relief(gtk::ReliefStyle::None);
+    button.set_halign(gtk::Align::Center);
+    button.set_valign(gtk::Align::Center);
+    let dim = if classes.contains(&"media-play-btn") { 48 } else { 36 };
+    button.set_size_request(dim, dim);
+    set_button_icon(&button, kind, size, colors);
     name_widget(&button, tip);
     for class in classes {
         button.style_context().add_class(class);
     }
     button
+}
+
+pub(crate) fn run_playerctl(instance: &str, args: &[&str]) {
+    let mut command = vec!["playerctl", "-p", instance];
+    command.extend_from_slice(args);
+    ui::spawn(&command);
 }
 
 impl Island {
@@ -373,9 +745,7 @@ impl Island {
 
     fn playerctl(&self, args: &[&str]) {
         if let Some(instance) = self.instance() {
-            let mut command = vec!["playerctl", "-p", &instance];
-            command.extend_from_slice(args);
-            ui::spawn(&command);
+            run_playerctl(&instance, args);
         }
     }
 
@@ -435,6 +805,7 @@ impl Island {
 
     pub fn tick(&self) {
         self.art.step();
+        self.wave.step();
         if self.seeking.get() || !self.progress.is_visible() {
             return;
         }
@@ -443,6 +814,7 @@ impl Island {
                 let now = length.min(position + self.observed.get().elapsed().as_secs_f64());
                 self.scale.set_value(now);
                 self.elapsed.set_text(&format_time(now));
+                self.wave.set_state(now / length, true);
             }
         }
     }
@@ -536,6 +908,9 @@ impl Island {
             self.volume.block_signal(handler);
             self.volume.set_value(volume);
             self.volume.unblock_signal(handler);
+            let img = volume_icon_image(volume, &self.colors, self.volume.scale_factor());
+            img.show();
+            self.volume.set_image(Some(&img));
         }
         if self.docked {
             self.widget.set_visible(state.is_some());
@@ -549,7 +924,7 @@ impl Island {
             self.artist.set_text("Play audio or video in any app.");
             self.title.set_tooltip_text(None);
             self.artist.set_tooltip_text(None);
-            self.play.set_label("\u{F040A}");
+            set_button_icon(&self.play, "play", 20, &self.colors);
             self.art.set_state("", false);
             self.progress.set_visible(false);
             for button in [&self.previous, &self.play, &self.next, &self.focus] {
@@ -565,7 +940,7 @@ impl Island {
         let byline = [s.artist.as_str(), s.album.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         self.artist.set_text(&byline);
         self.artist.set_tooltip_text(Some(&byline));
-        self.play.set_label(if playing { "\u{F03E4}" } else { "\u{F040A}" });
+        set_button_icon(&self.play, if playing { "pause" } else { "play" }, 20, &self.colors);
         name_widget(&self.play, if playing { "Pause" } else { "Play" });
         self.art.set_state(&s.art_url, playing);
         let hertix = self.hertix_pid().is_some();
@@ -581,10 +956,16 @@ impl Island {
                     self.scale.set_range(0.0, length);
                     self.scale.set_value(position);
                     self.elapsed.set_text(&format_time(position));
+                    self.wave.set_state(position / length, playing);
+                } else {
+                    self.wave.set_state(self.scale.value() / length, playing);
                 }
                 self.total.set_text(&format_time(length));
             }
-            _ => self.progress.set_visible(false),
+            _ => {
+                self.progress.set_visible(false);
+                self.wave.set_state(0.0, false);
+            }
         }
     }
 }
@@ -622,12 +1003,13 @@ impl Island {
         info.pack_start(&artist, false, false, 0);
         top.pack_start(&info, true, true, 0);
 
+        let colors = tokens();
         let controls = boxed(Horizontal, 10, &[]);
         controls.set_valign(gtk::Align::Center);
-        let previous = control("\u{F04AE}", "Previous song", &["media-ctrl-btn"]);
-        let play = control("\u{F040A}", "Play / Pause", &["media-ctrl-btn", "media-play-btn"]);
-        let next = control("\u{F04AD}", "Next song", &["media-ctrl-btn"]);
-        let focus = control("\u{F05AF}", "Focus player window", &["media-ctrl-btn"]);
+        let previous = control_icon("prev", 18, "Previous song", &["media-ctrl-btn"], &colors);
+        let play = control_icon("play", 20, "Play / Pause", &["media-ctrl-btn", "media-play-btn"], &colors);
+        let next = control_icon("next", 18, "Next song", &["media-ctrl-btn"], &colors);
+        let focus = control_icon("focus", 16, "Focus player window", &["media-ctrl-btn"], &colors);
         for button in [&previous, &play, &next] {
             controls.pack_start(button, false, false, 0);
         }
@@ -635,18 +1017,91 @@ impl Island {
 
         let progress = boxed(Vertical, 0, &[]);
         let (elapsed, total) = (label("0:00", &["media-time"], 0.5), label("0:00", &["media-time"], 0.5));
+        let wave = WaveProgress::new();
         let scale = gtk::Scale::with_range(Horizontal, 0.0, 100.0, 1.0);
         scale.set_draw_value(false);
         scale.set_hexpand(true);
         if let Some(accessible) = scale.accessible() {
             accessible.set_property("accessible-name", "Playback position");
         }
-        scale.set_valign(gtk::Align::Center);
+        scale.set_valign(gtk::Align::End);
         scale.style_context().add_class("media-scale");
+        let transparent_scale = gtk::CssProvider::new();
+        let _ = transparent_scale.load_from_data(
+            b"scale.media-scale { padding: 0; min-height: 18px; margin-bottom: 0; }
+              scale.media-scale trough,
+              scale.media-scale highlight,
+              scale.media-scale slider {
+                background-color: transparent;
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                min-height: 4px;
+              }
+              scale.media-scale slider { min-width: 12px; min-height: 12px; margin: -4px 0; }",
+        );
+        scale.style_context().add_provider(&transparent_scale, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        let colors = tokens();
+        let accent_hex = hex_color(&colors, "accent", "#B8F53D");
+        let accent_hover_hex = hex_color(&colors, "accent_hover", &accent_hex);
+        let btn_css = gtk::CssProvider::new();
+        let css_text = format!(
+            ".wifi-popup .media-expanded button.media-ctrl-btn,
+             .media-expanded button.media-ctrl-btn {{
+                min-width: 36px;
+                min-height: 36px;
+                padding: 0;
+                margin: 0;
+                border-radius: 9999px;
+                border: none;
+                outline: none;
+                background-image: none;
+                background-color: transparent;
+                box-shadow: none;
+                transition: background-color 140ms ease;
+              }}
+              .wifi-popup .media-expanded button.media-ctrl-btn:hover,
+              .media-expanded button.media-ctrl-btn:hover {{
+                background-color: rgba(255, 255, 255, 0.14);
+                border: none;
+                border-radius: 9999px;
+              }}
+              .wifi-popup .media-expanded button.media-ctrl-btn:active,
+              .media-expanded button.media-ctrl-btn:active {{
+                background-color: rgba(255, 255, 255, 0.22);
+                border-radius: 9999px;
+              }}
+              .wifi-popup .media-expanded button.media-play-btn,
+              .media-expanded button.media-play-btn {{
+                min-width: 48px;
+                min-height: 48px;
+                border-radius: 9999px;
+                background-color: {accent_hex};
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30);
+              }}
+              .wifi-popup .media-expanded button.media-play-btn:hover,
+              .media-expanded button.media-play-btn:hover {{
+                background-color: {accent_hover_hex};
+                border-radius: 9999px;
+                box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.10), 0 6px 16px rgba(0, 0, 0, 0.35);
+              }}
+              .wifi-popup .media-expanded button.media-play-btn:active,
+              .media-expanded button.media-play-btn:active {{
+                background-color: {accent_hex};
+                border-radius: 9999px;
+              }}"
+        );
+        let _ = btn_css.load_from_data(css_text.as_bytes());
+        if let Some(screen) = gtk::gdk::Screen::default() {
+            gtk::StyleContext::add_provider_for_screen(&screen, &btn_css, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        }
+        let track_overlay = gtk::Overlay::new();
+        track_overlay.add(&wave.area);
+        track_overlay.add_overlay(&scale);
         let times = boxed(Horizontal, 0, &[]);
         times.pack_start(&elapsed, false, false, 0);
         times.pack_end(&total, false, false, 0);
-        progress.pack_start(&scale, false, false, 0);
+        progress.pack_start(&track_overlay, false, false, 0);
         progress.pack_start(&times, false, false, 0);
         progress.set_no_show_all(true);
         progress.children().iter().for_each(|c| c.show_all());
@@ -659,14 +1114,26 @@ impl Island {
         let source = gtk::MenuButton::new();
         let footer = boxed(Horizontal, 6, &["media-footer"]);
         footer.set_center_widget(Some(&controls));
-        let extras = boxed(Horizontal, 2, &[]);
+        let extras = boxed(Horizontal, 4, &[]);
+        extras.set_valign(gtk::Align::Center);
         name_widget(&volume, "Player volume");
+        volume.set_relief(gtk::ReliefStyle::None);
+        volume.set_halign(gtk::Align::Center);
+        volume.set_valign(gtk::Align::Center);
+        volume.set_size_request(36, 36);
         volume.style_context().add_class("media-ctrl-btn");
+        let vol_img = volume_icon_image(1.0, &colors, volume.scale_factor());
+        vol_img.show();
+        volume.set_image(Some(&vol_img));
         volume.set_no_show_all(true);
         extras.pack_start(&volume, false, false, 0);
         extras.pack_start(&focus, false, false, 0);
         footer.pack_end(&extras, false, false, 0);
-        let glyph = gtk::Image::from_icon_name(Some("media-playlist-consecutive-symbolic"), gtk::IconSize::Button);
+        let glyph = icon_image("sources", 16, &colors, source.scale_factor());
+        source.set_relief(gtk::ReliefStyle::None);
+        source.set_halign(gtk::Align::Center);
+        source.set_valign(gtk::Align::Center);
+        source.set_size_request(36, 36);
         source.set_image(Some(&glyph));
         glyph.show();
         name_widget(&source, "Choose playback source");
@@ -693,6 +1160,7 @@ impl Island {
             preferred: RefCell::default(),
             sources: RefCell::default(),
             art,
+            wave,
             kicker,
             dot,
             player,
@@ -710,6 +1178,7 @@ impl Island {
             volume: volume.clone(),
             volume_handler: RefCell::default(),
             volume_pending: RefCell::default(),
+            colors,
         });
 
         let v = view.clone();
@@ -739,10 +1208,11 @@ impl Island {
         });
         let v = view.clone();
         scale.connect_change_value(move |_, _, value| {
-            let length = v.state.borrow().as_ref().and_then(|s| s.length).filter(|l| *l > 0.0);
-            if let Some(length) = length {
+            let info = v.state.borrow().as_ref().and_then(|s| s.length.filter(|l| *l > 0.0).map(|l| (l, s.playing())));
+            if let Some((length, playing)) = info {
                 let value = value.clamp(0.0, length);
                 v.elapsed.set_text(&format_time(value));
+                v.wave.set_state(value / length, playing);
                 if !v.seeking.get() {
                     v.commit_seek(value);
                 }
@@ -750,12 +1220,17 @@ impl Island {
             glib::Propagation::Proceed
         });
         let v = view.clone();
-        let id = volume.connect_value_changed(move |_, value| v.change_volume(value));
+        let id = volume.connect_value_changed(move |btn, value| {
+            let img = volume_icon_image(value, &v.colors, btn.scale_factor());
+            img.show();
+            btn.set_image(Some(&img));
+            v.change_volume(value);
+        });
         view.volume_handler.replace(Some(id));
         view.show(None);
 
         let v = view.clone();
-        let animate = glib::timeout_add_local(Duration::from_millis(120), move || {
+        let animate = glib::timeout_add_local(Duration::from_millis(50), move || {
             v.tick();
             glib::ControlFlow::Continue
         });
@@ -770,6 +1245,7 @@ impl Island {
 
     /// Stop the timers; call from the popup's cleanup.
     pub fn stop(&self) {
+        self.wave.stop_audio();
         self.timers.take().into_iter().for_each(glib::SourceId::remove);
         if let Some(id) = self.volume_pending.take() {
             id.remove();
@@ -808,6 +1284,7 @@ pub fn build(handle: Handle) -> Popup {
         window,
         show: Box::new(move || {
             motion::show_at_button(&shown, &panel, "media", BAR_HEIGHT, GAP);
+            v.wave.start_audio();
             v.refresh();
         }),
         cleanup: Box::new(move || view.stop()),
