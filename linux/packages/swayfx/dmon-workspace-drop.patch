@@ -1,5 +1,5 @@
 diff --git a/include/sway/input/seat.h b/include/sway/input/seat.h
-index 0766e71..35a4f7c 100644
+index 0766e71..ae89828 100644
 --- a/include/sway/input/seat.h
 +++ b/include/sway/input/seat.h
 @@ -14,6 +14,7 @@
@@ -10,22 +10,24 @@ index 0766e71..35a4f7c 100644
  
  struct sway_seatop_impl {
  	void (*button)(struct sway_seat *seat, uint32_t time_msec,
-@@ -110,6 +111,9 @@ struct sway_seat {
+@@ -110,6 +111,11 @@ struct sway_seat {
  	// Seat operations (drag and resize)
  	const struct sway_seatop_impl *seatop_impl;
  	void *seatop_data;
 +	bool workspace_dragging;
 +	size_t workspace_drag_target;
 +	struct sway_workspace_drop *workspace_drop;
++	struct sway_workspace_drop *workspace_drop_feedback;
++	struct sway_container *workspace_dragged;
  
  	uint32_t last_button_serial;
  
 diff --git a/include/sway/input/workspace_drop.h b/include/sway/input/workspace_drop.h
 new file mode 100644
-index 0000000..ff5a823
+index 0000000..9d06b21
 --- /dev/null
 +++ b/include/sway/input/workspace_drop.h
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,17 @@
 +#ifndef _SWAY_INPUT_WORKSPACE_DROP_H
 +#define _SWAY_INPUT_WORKSPACE_DROP_H
 +
@@ -38,6 +40,7 @@ index 0000000..ff5a823
 +void workspace_preview_drop(struct sway_seat *seat, struct sway_container *con,
 +		struct wlr_surface *surface, double x, double y);
 +void workspace_clear_drop(struct sway_seat *seat);
++void workspace_clear_feedback(struct sway_seat *seat);
 +
 +bool workspace_finish_drop(struct sway_seat *seat, struct sway_container *con);
 +
@@ -70,21 +73,32 @@ index 8ea7c58..78da11d 100644
  	if (container->pending.workspace == workspace) {
  		return;
 diff --git a/sway/commands/workspace.c b/sway/commands/workspace.c
-index a14ebb2..863b50e 100644
+index a14ebb2..2d7cfeb 100644
 --- a/sway/commands/workspace.c
 +++ b/sway/commands/workspace.c
-@@ -234,6 +234,9 @@ struct cmd_results *cmd_workspace(int argc, char **argv) {
+@@ -5,6 +5,7 @@
+ #include "sway/commands.h"
+ #include "sway/config.h"
+ #include "sway/input/seat.h"
++#include "sway/input/workspace_drop.h"
+ #include "sway/tree/workspace.h"
+ #include "list.h"
+ #include "log.h"
+@@ -234,6 +235,12 @@ struct cmd_results *cmd_workspace(int argc, char **argv) {
  			return cmd_results_new(CMD_FAILURE, "No workspace to switch to");
  		}
  		workspace_switch(ws);
 +		if (seat->workspace_dragging) {
 +			seat->workspace_drag_target = ws->node.id;
++			if (seat->workspace_dragged) {
++				workspace_preview_drop(seat, seat->workspace_dragged, NULL, 0, 0);
++			}
 +		}
  		seat_consider_warp_to_focus(seat);
  	}
  	return cmd_results_new(CMD_SUCCESS, NULL);
 diff --git a/sway/input/seat.c b/sway/input/seat.c
-index 0434d63..c2e1720 100644
+index 0434d63..1134dbc 100644
 --- a/sway/input/seat.c
 +++ b/sway/input/seat.c
 @@ -25,6 +25,7 @@
@@ -95,20 +109,22 @@ index 0434d63..c2e1720 100644
  #include "sway/ipc-server.h"
  #include "sway/layers.h"
  #include "sway/output.h"
-@@ -72,6 +73,7 @@ void seat_destroy(struct sway_seat *seat) {
+@@ -72,6 +73,8 @@ void seat_destroy(struct sway_seat *seat) {
  
  static void handle_seat_destroy(struct wl_listener *listener, void *data) {
  	struct sway_seat *seat = wl_container_of(listener, seat, destroy);
 +	workspace_clear_drop(seat);
++	workspace_clear_feedback(seat);
  
  	if (seat == config->handler_context.seat) {
  		config->handler_context.seat = input_manager_get_default_seat();
-@@ -1686,6 +1688,9 @@ void seatop_end(struct sway_seat *seat) {
+@@ -1686,6 +1689,10 @@ void seatop_end(struct sway_seat *seat) {
  	free(seat->seatop_data);
  	seat->seatop_data = NULL;
  	seat->seatop_impl = NULL;
 +	workspace_clear_drop(seat);
 +	seat->workspace_dragging = false;
++	seat->workspace_dragged = NULL;
 +	seat->workspace_drag_target = 0;
  }
  
@@ -138,7 +154,7 @@ index df8232a..85c28dd 100644
  		// If a resize is triggered on a tabbed or stacked container, change
  		// focus to the tab which already had inactive focus -- otherwise, we'd
 diff --git a/sway/input/seatop_move_floating.c b/sway/input/seatop_move_floating.c
-index 37b7aad..f9748cb 100644
+index 37b7aad..18679dc 100644
 --- a/sway/input/seatop_move_floating.c
 +++ b/sway/input/seatop_move_floating.c
 @@ -2,6 +2,7 @@
@@ -171,16 +187,17 @@ index 37b7aad..f9748cb 100644
  	container_floating_move_to(e->con, cursor->x - e->dx, cursor->y - e->dy);
  	transaction_commit_dirty();
  }
-@@ -78,6 +85,7 @@ void seatop_begin_move_floating(struct sway_seat *seat,
+@@ -78,6 +85,8 @@ void seatop_begin_move_floating(struct sway_seat *seat,
  
  	seat->seatop_impl = &seatop_impl;
  	seat->seatop_data = e;
 +	seat->workspace_dragging = true;
++	seat->workspace_dragged = con;
  
  	container_raise_floating(con);
  	transaction_commit_dirty();
 diff --git a/sway/input/seatop_move_tiling.c b/sway/input/seatop_move_tiling.c
-index 69fbe6b..33f3919 100644
+index 69fbe6b..07bf912 100644
 --- a/sway/input/seatop_move_tiling.c
 +++ b/sway/input/seatop_move_tiling.c
 @@ -4,6 +4,7 @@
@@ -243,20 +260,22 @@ index 69fbe6b..33f3919 100644
  	if (!e->target_node) {
  		seatop_begin_default(seat);
  		return;
-@@ -499,6 +508,7 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
+@@ -499,6 +508,8 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
  
  	seat->seatop_impl = &seatop_impl;
  	seat->seatop_data = e;
 +	seat->workspace_dragging = true;
++	seat->workspace_dragged = con;
  
  	container_raise_floating(con);
  	transaction_commit_dirty();
 diff --git a/sway/input/workspace_drop.c b/sway/input/workspace_drop.c
 new file mode 100644
-index 0000000..fa79d20
+index 0000000..a8bfecb
 --- /dev/null
 +++ b/sway/input/workspace_drop.c
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,474 @@
++#include <glib.h>
 +#include <json-c/json.h>
 +#include <limits.h>
 +#include <math.h>
@@ -267,32 +286,86 @@ index 0000000..fa79d20
 +#include <wayland-server-core.h>
 +#include <wlr/types/wlr_cursor.h>
 +#include <wlr/types/wlr_layer_shell_v1.h>
++#include <wlr/types/wlr_output_layout.h>
 +#include "sway/config.h"
 +#include "sway/desktop/transaction.h"
 +#include "sway/input/cursor.h"
 +#include "sway/input/seat.h"
 +#include "sway/input/workspace_drop.h"
 +#include "sway/layers.h"
++#include "sway/server.h"
++#include "sway/sway_text_node.h"
++#include "sway/tree/root.h"
++#include "sway/tree/view.h"
++#include "util.h"
 +#include "sway/tree/arrange.h"
 +#include "sway/tree/workspace.h"
 +
++enum { CARD_WIDTH = 160, THUMB_HEIGHT = 88, LABEL_HEIGHT = 25 };
++
 +struct sway_workspace_drop {
-+	struct wlr_scene_rect *indicator;
++	struct sway_seat *seat;
++	struct wlr_scene_tree *card;
++	struct wlr_scene_rect *border, *face;
++	struct wlr_scene_buffer *thumbnail;
++	struct sway_text_node *label;
++	struct wlr_scene_rect *marker[4];
++	struct wl_event_source *timer;
 +	json_object *targets;
 +	struct stat map_stat;
++	struct wlr_box button;
++	int thumb_width, thumb_height;
++	int from_x, from_y, to_x, to_y;
++	int x, y, rendered_x, rendered_y;
++	size_t workspace_id;
++	uint32_t started;
++	bool dropping;
++	float accent[4], background[4];
 +};
 +
-+void workspace_clear_drop(struct sway_seat *seat) {
-+	struct sway_workspace_drop *drop = seat->workspace_drop;
++static void free_drop(struct sway_workspace_drop *drop) {
 +	if (!drop) {
 +		return;
 +	}
-+	if (drop->indicator) {
-+		wlr_scene_node_destroy(&drop->indicator->node);
++	if (drop->timer) {
++		wl_event_source_remove(drop->timer);
++	}
++	if (drop->card) {
++		wlr_scene_node_destroy(&drop->card->node);
++	}
++	for (size_t i = 0; i < 4; ++i) {
++		if (drop->marker[i]) {
++			wlr_scene_node_destroy(&drop->marker[i]->node);
++		}
 +	}
 +	json_object_put(drop->targets);
 +	free(drop);
++}
++
++void workspace_clear_drop(struct sway_seat *seat) {
++	free_drop(seat->workspace_drop);
 +	seat->workspace_drop = NULL;
++}
++
++void workspace_clear_feedback(struct sway_seat *seat) {
++	free_drop(seat->workspace_drop_feedback);
++	seat->workspace_drop_feedback = NULL;
++}
++
++static struct sway_workspace_drop *get_drop(struct sway_seat *seat) {
++	if (!seat->workspace_drop) {
++		workspace_clear_feedback(seat);
++		struct sway_workspace_drop *drop = calloc(1, sizeof(*drop));
++		if (drop) {
++			drop->seat = seat;
++			memcpy(drop->accent, config->border_colors.focused.indicator, sizeof(drop->accent));
++			memcpy(drop->background, config->border_colors.focused.background, sizeof(drop->background));
++			drop->accent[3] = 1;
++			drop->background[3] = 1;
++			seat->workspace_drop = drop;
++		}
++	}
++	return seat->workspace_drop;
 +}
 +
 +static json_object *waybar_targets(struct sway_seat *seat, struct wlr_surface *surface) {
@@ -316,13 +389,9 @@ index 0000000..fa79d20
 +	if (stat(path, &updated) < 0) {
 +		return NULL;
 +	}
-+	struct sway_workspace_drop *drop = seat->workspace_drop;
++	struct sway_workspace_drop *drop = get_drop(seat);
 +	if (!drop) {
-+		drop = calloc(1, sizeof(*drop));
-+		if (!drop) {
-+			return NULL;
-+		}
-+		seat->workspace_drop = drop;
++		return NULL;
 +	}
 +	// Waybar publishes by replacing this file. Parse only after replacement.
 +	const struct stat *cached = &drop->map_stat;
@@ -365,49 +434,278 @@ index 0000000..fa79d20
 +		!(container_is_sticky_or_child(con) && workspace->output == previous->output);
 +}
 +
++static int card_height(struct sway_workspace_drop *drop) {
++	return drop->thumbnail ? LABEL_HEIGHT + THUMB_HEIGHT : LABEL_HEIGHT;
++}
++
++static void create_card(struct sway_workspace_drop *drop, struct sway_container *con) {
++	drop->card = wlr_scene_tree_create(drop->seat->scene_tree);
++	if (!drop->card) {
++		return;
++	}
++	drop->border = wlr_scene_rect_create(drop->card, CARD_WIDTH, LABEL_HEIGHT, drop->accent);
++	drop->face = wlr_scene_rect_create(drop->card, CARD_WIDTH - 3, LABEL_HEIGHT - 3, drop->background);
++	if (!drop->border || !drop->face) {
++		wlr_scene_node_destroy(&drop->card->node);
++		drop->card = NULL;
++		return;
++	}
++
++	struct wlr_surface *surface = con->view ? con->view->surface : NULL;
++	if (surface && surface->buffer && surface->current.width > 0 && surface->current.height > 0) {
++		drop->thumbnail = wlr_scene_buffer_create(drop->card, &surface->buffer->base);
++		if (drop->thumbnail) {
++			double scale = fmin((CARD_WIDTH - 14.0) / surface->current.width,
++					(THUMB_HEIGHT - 7.0) / surface->current.height);
++			drop->thumb_width = fmax(1, lround(surface->current.width * scale));
++			drop->thumb_height = fmax(1, lround(surface->current.height * scale));
++			struct wlr_fbox source;
++			wlr_surface_get_buffer_source_box(surface, &source);
++			wlr_scene_buffer_set_source_box(drop->thumbnail, &source);
++			wlr_scene_buffer_set_transform(drop->thumbnail, surface->current.transform);
++		}
++	}
++	drop->label = sway_text_node_create(drop->card, "",
++			config->border_colors.focused.text, false);
++	if (drop->label) {
++		sway_text_node_set_max_width(drop->label, CARD_WIDTH - 20);
++	}
++}
++
++static void draw_card(struct sway_workspace_drop *drop, int x, int y, double scale, float opacity) {
++	int width = fmax(8, lround(CARD_WIDTH * scale));
++	int height = fmax(8, lround(card_height(drop) * scale));
++	int radius = fmax(3, lround(10 * scale));
++	float edge[4], face[4];
++	memcpy(edge, drop->accent, sizeof(edge));
++	memcpy(face, drop->background, sizeof(face));
++	edge[3] = opacity;
++	face[3] = opacity;
++	wlr_scene_node_set_position(&drop->card->node, x, y);
++	drop->rendered_x = x;
++	drop->rendered_y = y;
++	wlr_scene_rect_set_size(drop->border, width, height);
++	wlr_scene_rect_set_color(drop->border, edge);
++	wlr_scene_rect_set_corner_radii(drop->border, corner_radii_all(radius));
++	wlr_scene_node_set_position(&drop->face->node, 2, 2);
++	wlr_scene_rect_set_size(drop->face, width - 4, height - 4);
++	wlr_scene_rect_set_color(drop->face, face);
++	wlr_scene_rect_set_corner_radii(drop->face, corner_radii_all(radius - 2));
++	if (drop->thumbnail) {
++		int thumb_width = fmax(1, lround(drop->thumb_width * scale));
++		int thumb_height = fmax(1, lround(drop->thumb_height * scale));
++		wlr_scene_buffer_set_dest_size(drop->thumbnail, thumb_width, thumb_height);
++		wlr_scene_buffer_set_opacity(drop->thumbnail, opacity);
++		wlr_scene_buffer_set_corner_radii(drop->thumbnail, corner_radii_all(fmax(2, lround(6 * scale))));
++		wlr_scene_node_set_position(&drop->thumbnail->node, (width - thumb_width) / 2,
++				lround(LABEL_HEIGHT * scale) + (lround(THUMB_HEIGHT * scale) - thumb_height) / 2 - 1);
++	}
++	if (drop->label) {
++		wlr_scene_node_set_enabled(drop->label->node, !drop->dropping);
++		wlr_scene_node_set_position(drop->label->node, 10,
++				fmax(3, (LABEL_HEIGHT - drop->label->height) / 2));
++	}
++}
++
++static void draw_marker(struct sway_workspace_drop *drop, struct wlr_box button,
++		int spread, float opacity) {
++	float color[4];
++	memcpy(color, drop->accent, sizeof(color));
++	color[3] = opacity;
++	int side = 3;
++	struct wlr_box strokes[] = {
++		{ button.x - spread + 3, button.y - spread, button.width + spread * 2 - 6, side },
++		{ button.x - spread + 3, button.y + button.height + spread - side, button.width + spread * 2 - 6, side },
++		{ button.x - spread, button.y - spread + 4, side, button.height + spread * 2 - 8 },
++		{ button.x + button.width + spread - side, button.y - spread + 4, side, button.height + spread * 2 - 8 },
++	};
++	for (size_t i = 0; i < 4; ++i) {
++		struct wlr_scene_rect *rect = drop->marker[i];
++		if (button.width < 12 || button.height < 12) {
++			if (rect) {
++				wlr_scene_node_set_enabled(&rect->node, false);
++			}
++			continue;
++		}
++		if (!rect) {
++			rect = wlr_scene_rect_create(drop->seat->scene_tree, 3, 3, color);
++			if (!rect) {
++				continue;
++			}
++			drop->marker[i] = rect;
++			wlr_scene_rect_set_corner_radii(rect, corner_radii_all(1));
++		}
++		wlr_scene_rect_set_color(rect, color);
++		wlr_scene_rect_set_size(rect, strokes[i].width, strokes[i].height);
++		wlr_scene_node_set_position(&rect->node, strokes[i].x, strokes[i].y);
++		wlr_scene_node_set_enabled(&rect->node, true);
++	}
++}
++
++static int animate_drop(void *data) {
++	struct sway_workspace_drop *drop = data;
++	uint32_t elapsed = get_current_time_in_msec() - drop->started;
++	int duration = drop->dropping ? 250 : 130;
++	double progress = fmin(1.0, (double)elapsed / duration);
++	double eased = 1 - pow(1 - progress, 3);
++	if (drop->dropping && progress >= 1) {
++		workspace_clear_feedback(drop->seat);
++		return 0;
++	}
++	if (drop->card && drop->dropping) {
++		double scale = 1 - eased * 0.80;
++		int x = lround(drop->from_x + (drop->to_x - drop->from_x) * eased
++				- CARD_WIDTH * scale / 2);
++		int y = lround(drop->from_y + (drop->to_y - drop->from_y) * eased
++				- card_height(drop) * scale / 2);
++		draw_card(drop, x, y, scale, 1.0 - progress);
++	} else if (drop->card) {
++		int x = lround(drop->from_x + (drop->x - drop->from_x) * eased);
++		int y = lround(drop->from_y + (drop->y - drop->from_y) * eased);
++		draw_card(drop, x, y, 1, 0.9 + 0.1 * eased);
++	}
++	if (drop->dropping) {
++		draw_marker(drop, drop->button, lround(eased * 8), 1.0 - progress);
++	}
++	if (progress < 1) {
++		wl_event_source_timer_update(drop->timer, 16);
++	}
++	return 0;
++}
++
++static bool start_animation(struct sway_workspace_drop *drop) {
++	if (!config->animation_duration_ms) {
++		return false;
++	}
++	if (!drop->timer) {
++		drop->timer = wl_event_loop_add_timer(server.wl_event_loop, animate_drop, drop);
++	}
++	if (!drop->timer) {
++		return false;
++	}
++	drop->started = get_current_time_in_msec();
++	animate_drop(drop);
++	return true;
++}
++
 +void workspace_preview_drop(struct sway_seat *seat, struct sway_container *con,
 +		struct wlr_surface *surface, double x, double y) {
-+	struct wlr_box button;
++	struct wlr_box button = {0};
 +	struct sway_workspace *workspace = waybar_workspace_at(seat, surface, x, y, &button);
-+	struct sway_workspace_drop *drop = seat->workspace_drop;
-+	if (!can_drop(con, workspace) || button.width < 12 || button.height < 8 ||
-+			(workspace == con->pending.workspace && !container_is_floating(con))) {
-+		if (drop && drop->indicator) {
-+			wlr_scene_node_set_enabled(&drop->indicator->node, false);
++	bool over_button = can_drop(con, workspace) &&
++		(workspace != con->pending.workspace || container_is_floating(con));
++	if (!over_button) {
++		button = (struct wlr_box){0};
++		workspace = seat_get_focused_workspace(seat);
++		if (!workspace || workspace->node.id != seat->workspace_drag_target || !can_drop(con, workspace)) {
++			workspace = NULL;
++		}
++	}
++	bool show_card = workspace || !container_is_floating(con);
++	struct sway_workspace_drop *drop = show_card ? get_drop(seat) : seat->workspace_drop;
++	if (!drop) {
++		return;
++	}
++
++	struct wlr_cursor *cursor = seat->cursor->cursor;
++	if (over_button) {
++		button.x += lround(cursor->x - x);
++		button.y += lround(cursor->y - y);
++		button = (struct wlr_box){ button.x + 1, button.y + 1, button.width - 2, button.height - 2 };
++	}
++	drop->button = button;
++	draw_marker(drop, button, 0, 0.92);
++	if (!show_card) {
++		if (drop->card) {
++			wlr_scene_node_set_enabled(&drop->card->node, false);
 +		}
 +		return;
 +	}
 +
-+	const float *accent = config->border_colors.focused.indicator;
-+	// Use an inverse accent if the bar already fills the focused button.
-+	float contrast = (accent[0] * 0.2126f + accent[1] * 0.7152f + accent[2] * 0.0722f)
-+		> 0.55f ? 0.06f : 0.96f;
-+	float inverse[4] = { contrast, contrast, contrast, 1.0f };
-+	const float *color = workspace == seat_get_focused_workspace(seat) ? inverse : accent;
-+	struct wlr_cursor *cursor = seat->cursor->cursor;
-+	if (!drop->indicator) {
-+		drop->indicator = wlr_scene_rect_create(seat->scene_tree, button.width - 8, 3, color);
-+		if (!drop->indicator) {
++	bool entering = !drop->card || !drop->card->node.enabled;
++	size_t workspace_id = workspace ? workspace->node.id : 0;
++	bool changing_target = drop->workspace_id != workspace_id;
++	drop->workspace_id = workspace_id;
++	if (!drop->card) {
++		create_card(drop, con);
++	}
++	if (!drop->card) {
++		return;
++	}
++	if (drop->label) {
++		char title[160];
++		if (workspace) {
++			snprintf(title, sizeof(title), "Workspace %s", workspace->name);
++		} else {
++			const char *window_title = con->view ? view_get_title(con->view) : NULL;
++			snprintf(title, sizeof(title), "%s", window_title ? window_title : "Window group");
++		}
++		// Clip at Unicode boundaries before passing the label to Pango.
++		const char *invalid;
++		if (!g_utf8_validate(title, -1, &invalid)) {
++			title[invalid - title] = '\0';
++		}
++		sway_text_node_set_text(drop->label, title);
++	}
++
++	struct wlr_output *output = wlr_output_layout_output_at(root->output_layout, cursor->x, cursor->y);
++	struct wlr_box layout;
++	wlr_output_layout_get_box(root->output_layout, output, &layout);
++	int width = CARD_WIDTH, height = card_height(drop);
++	int px = over_button ? button.x + (button.width - width) / 2 : lround(cursor->x) + 18;
++	int py = over_button ? button.y + button.height + 9 : lround(cursor->y) + 20;
++	if (!over_button && py + height > layout.y + layout.height - 8) {
++		py = lround(cursor->y) - height - 16;
++	}
++	drop->x = fmax(layout.x + 8, fmin(px, layout.x + layout.width - width - 8));
++	drop->y = fmax(layout.y + 8, fmin(py, layout.y + layout.height - height - 8));
++	wlr_scene_node_set_enabled(&drop->card->node, true);
++	if (entering || changing_target) {
++		drop->from_x = entering ? drop->x : drop->rendered_x;
++		drop->from_y = entering ? drop->y + 8 : drop->rendered_y;
++		if (start_animation(drop)) {
 +			return;
 +		}
-+		wlr_scene_rect_set_corner_radii(drop->indicator, corner_radii_all(1));
 +	}
-+	wlr_scene_rect_set_color(drop->indicator, color);
-+	wlr_scene_rect_set_size(drop->indicator, button.width - 8, 3);
-+	wlr_scene_node_set_position(&drop->indicator->node,
-+		lround(cursor->x - x) + button.x + 4,
-+		lround(cursor->y - y) + button.y + button.height - 5);
-+	wlr_scene_node_set_enabled(&drop->indicator->node, true);
++	if (!drop->timer || get_current_time_in_msec() - drop->started >= 130) {
++		draw_card(drop, drop->x, drop->y, 1, 1);
++	}
++}
++
++static void confirm_drop(struct sway_seat *seat, struct sway_container *con,
++		struct wlr_box button) {
++	struct sway_workspace_drop *drop = seat->workspace_drop;
++	if (!drop || !config->animation_duration_ms) {
++		return;
++	}
++	workspace_clear_feedback(seat);
++	seat->workspace_drop = NULL;
++	seat->workspace_drop_feedback = drop;
++	drop->dropping = true;
++	drop->button = button;
++	drop->from_x = drop->rendered_x + CARD_WIDTH / 2;
++	drop->from_y = drop->rendered_y + card_height(drop) / 2;
++	drop->to_x = button.width ? button.x + button.width / 2 : con->pending.x + con->pending.width / 2;
++	drop->to_y = button.height ? button.y + button.height / 2 : con->pending.y + con->pending.height / 2;
++	if (!start_animation(drop)) {
++		workspace_clear_feedback(seat);
++	}
 +}
 +
 +bool workspace_finish_drop(struct sway_seat *seat, struct sway_container *con) {
 +	struct wlr_cursor *cursor = seat->cursor->cursor;
 +	struct wlr_surface *surface = NULL;
 +	double x = 0, y = 0;
-+	struct wlr_box button;
++	struct wlr_box button = {0};
 +	node_at_coords(seat, cursor->x, cursor->y, &surface, &x, &y);
 +	struct sway_workspace *workspace = waybar_workspace_at(seat, surface, x, y, &button);
 +	bool center_on_drop = workspace && container_is_floating(con);
++	if (workspace) {
++		button.x += lround(cursor->x - x);
++		button.y += lround(cursor->y - y);
++	} else {
++		button = (struct wlr_box){0};
++	}
 +	struct sway_workspace *focused = seat_get_focused_workspace(seat);
 +	if (!workspace && focused && focused->node.id == seat->workspace_drag_target) {
 +		workspace = focused;
@@ -420,6 +718,7 @@ index 0000000..fa79d20
 +		if (center_on_drop) {
 +			container_floating_move_to_center(con);
 +			transaction_commit_dirty();
++			confirm_drop(seat, con, button);
 +		}
 +		return center_on_drop;
 +	}
@@ -447,6 +746,7 @@ index 0000000..fa79d20
 +	}
 +	arrange_workspace(workspace);
 +	transaction_commit_dirty();
++	confirm_drop(seat, con, button);
 +	return true;
 +}
 diff --git a/sway/meson.build b/sway/meson.build
