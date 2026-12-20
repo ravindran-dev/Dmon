@@ -191,6 +191,7 @@ stale=0
 for pair in hotspot/graphite-hotspot-helper:graphite-hotspot-helper hotspot/graphite-hotspot-helper:graphite-hotspot-ap rust/dmon-root/target/release/graphite-powerd:graphite-powerd; do
   cmp -s "$REPO/${pair%:*}" "/usr/local/bin/${pair#*:}" || stale=1
 done
+cmp -s "$REPO/hotspot/90-graphite-hotspot.conf" /etc/NetworkManager/conf.d/90-graphite-hotspot.conf || stale=1
 if ((stale)); then
   note "root pieces (hotspot helpers, power daemon) missing or outdated - install with:"
   note "  sudo $REPO/install-root.sh"
