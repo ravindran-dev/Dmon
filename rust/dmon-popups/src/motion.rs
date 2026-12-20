@@ -1,5 +1,9 @@
 //! Place popups before mapping and reveal them with frame-clock motion.
+#[path = "attached_drawer.rs"]
+mod attached_drawer;
+
 use crate::{anchor, sway, util};
+use attached_drawer::Style;
 use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
@@ -243,6 +247,18 @@ fn reveal_attached(
     });
 }
 
+fn attach_bar_outline(window: &gtk::Window, panel: &gtk::Widget, bar: Extent) {
+    panel.style_context().add_class("bar-attached");
+    let style = Style::new(window);
+    let panel = panel.downgrade();
+    window.connect_draw(move |window, cr| {
+        if let Some(panel) = panel.upgrade() {
+            style.draw(window, &panel, cr, bar);
+        }
+        glib::Propagation::Proceed
+    });
+}
+
 /// Show a panel centred under its bar button.
 pub fn show_at_button(
     window: &gtk::Window,
@@ -251,18 +267,21 @@ pub fn show_at_button(
     bar_height: i32,
     fallback_gap: i32,
 ) {
-    const EDGE: i32 = 10;
+    let inset = (attached_drawer::BAR_CORNER_R + attached_drawer::FILLET_R) as i32;
     let panel: gtk::Widget = panel.clone().upcast();
     window.set_exclusive_zone(-1);
     let (width, extent) = placement(window);
+    let edge = extent.map_or(10, |bar| {
+        ((width as f64 - (bar.x + bar.width)).max(bar.x).round() as i32) + inset
+    });
     ensure_transparent(window, &panel);
     panel.show_all();
     let center = anchor::button_center_x(key, width, extent);
     let natural = panel.preferred_width().1;
     let panel_width = natural - panel.margin_start() - panel.margin_end();
     let target_margin = match center {
-        None => fallback_gap.min((width - panel_width).max(0)),
-        Some(center) => margin_end(width, center, panel_width, EDGE),
+        None => fallback_gap.max(edge).min((width - panel_width).max(0)),
+        Some(center) => margin_end(width, center, panel_width, edge),
     };
     let sliding = Rc::new(Cell::new(false));
     if let Some(center) = center {
@@ -274,14 +293,17 @@ pub fn show_at_button(
             }
             let current = if window.is_mapped() { window.allocated_width() } else { width };
             let center = center + (current - width) as f64;
-            let margin = margin_end(current, center, allocation.width(), EDGE);
+            let margin = margin_end(current, center, allocation.width(), edge);
             if widget.margin_end() != margin {
                 widget.set_margin_end(margin);
             }
         });
     }
-    let top = extent.map_or(bar_height, |e| (e.y + e.height) as i32 + BAR_GAP);
-    leave_bar_clickable(window, (top - BAR_GAP).max(0));
+    let top = extent.map_or(bar_height, |e| (e.y + e.height) as i32);
+    if let Some(bar) = extent {
+        attach_bar_outline(window, &panel, bar);
+    }
+    leave_bar_clickable(window, top);
     let start = panel.style_context().has_class(SLIDE_IN_RIGHT)
         .then_some((target_margin + RIGHT_ENTRY_OFFSET).min((width - panel_width).max(target_margin)))
         .filter(|start| *start != target_margin);
@@ -297,8 +319,14 @@ pub fn show_below_bar(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
     ensure_transparent(window, &panel);
     panel.show_all();
     let bar_bottom = extent.map_or(42, |e| (e.y + e.height) as i32);
+    let top = if let Some(bar) = extent {
+        attach_bar_outline(window, &panel, bar);
+        bar_bottom
+    } else {
+        bar_bottom + BAR_GAP
+    };
     leave_bar_clickable(window, bar_bottom);
-    reveal(&panel, bar_bottom + BAR_GAP);
+    reveal(&panel, top);
     window.show();
 }
 

@@ -25,18 +25,21 @@ window#waybar {
   box-shadow: inset 0 1px alpha(@overlay, 0.05);
 }
 
-/* An inset stroke keeps the bar and its attached drawers at the same size. */
+/* Match the drawer's one-pixel stroke and soft inner glow. */
+@define-color dmon_drawer_default mix(@accent, @fg, 0.26);
+
 window#waybar.dmon-popup-open {
-  box-shadow: inset 0 0 0 1.5px mix(@accent, @fg, 0.26);
+  background-color: @bg1;
+  box-shadow: inset 0 0 0 1px alpha(@dmon_drawer_default, 0.56), inset 0 0 4px alpha(@dmon_drawer_default, 0.13);
 }
 window#waybar.dmon-popup-open.dmon-theme-mono {
-  box-shadow: inset 0 0 0 1.5px #E4E4E6;
+  box-shadow: inset 0 0 0 1px alpha(#E4E4E6, 0.56), inset 0 0 4px alpha(#E4E4E6, 0.13);
 }
 window#waybar.dmon-popup-open.dmon-theme-frost {
-  box-shadow: inset 0 0 0 1.5px #141414;
+  box-shadow: inset 0 0 0 1px alpha(#141414, 0.56), inset 0 0 4px alpha(#141414, 0.13);
 }
 window#waybar.dmon-popup-open.dmon-theme-amoled {
-  box-shadow: inset 0 0 0 1.5px #FFE457;
+  box-shadow: inset 0 0 0 1px alpha(#FFE457, 0.56), inset 0 0 4px alpha(#FFE457, 0.13);
 }
 
 #workspaces,

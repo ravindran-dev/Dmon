@@ -16,6 +16,14 @@ box.media-island.media-card {
   box-shadow: 0 14px 30px alpha(@shadow, 0.48), inset 0 1px alpha(@overlay, 0.09);
 }
 
+box.wifi-popup-panel.media-panel.bar-attached {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .media-expanded label {
   font-family: "Inter", sans-serif;
 }

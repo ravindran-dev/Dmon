@@ -13,6 +13,16 @@ box.wifi-popup-panel {
   box-shadow: 0 12px 28px alpha(@shadow, 0.48), inset 0 1px alpha(@overlay, 0.08);
 }
 
+/* Attached continuation dropping straight out of Waybar; unified surface and
+ * concave fillets are painted by attached_drawer.rs so there is no seam. */
+box.wifi-popup-panel.bar-attached {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .wifi-popup * {
   font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 13px;
