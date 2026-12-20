@@ -62,7 +62,7 @@ pub struct Handle(u64);
 impl Handle {
     pub fn close(self) {
         if STATE.with(|s| s.borrow().open.as_ref().is_some_and(|o| o.generation == self.0)) {
-            close_current();
+            close_current(false);
         }
     }
 
@@ -173,13 +173,18 @@ fn publish(name: &str, show: impl FnOnce()) {
     show();
 }
 
-fn close_current() {
+fn close_current(switching: bool) {
     // take everything out first: cleanup and destroy may call back into us
     let (open, provider) = STATE.with(|s| {
         let mut s = s.borrow_mut();
         (s.open.take(), s.provider.take())
     });
     let Some(open) = open else { return };
+    if switching {
+        motion::record_closing(&open.window);
+    } else {
+        motion::clear_closing();
+    }
     (open.cleanup)();
     let _ = std::fs::remove_file(pid_path(open.name));
     // SAFETY: the window is a toplevel we created and no longer reference.
@@ -202,7 +207,8 @@ fn show(name: &'static str, args: Vec<String>) {
             }
         })
     });
-    close_current();
+    let bar_popup = !matches!(name, "hub" | "launcher" | "clipboard" | "wallpaper");
+    close_current(!same && bar_popup);
     if same {
         return;
     }
@@ -289,7 +295,7 @@ pub fn serve(args: &[String]) -> i32 {
     }
     for signal in [libc::SIGUSR1, libc::SIGTERM] {
         gtk::glib::unix_signal_add_local(signal, move || {
-            close_current();
+            close_current(false);
             if signal == libc::SIGTERM {
                 gtk::main_quit();
             }

@@ -1,57 +1,172 @@
 window.dmon-desktop-widgets {
     background: transparent;
     color: @fg;
-    font-family: "Inter", "Noto Sans", sans-serif;
+    font-family: "Adwaita Sans", "Inter", "Noto Sans", sans-serif;
     font-size: 13px;
 }
 
-.dmon-desktop-widgets .widgets { margin: 8px 12px 16px 8px; }
-
-.dmon-desktop-widgets .widget-card {
-    background: linear-gradient(155deg, alpha(mix(@surface, @accent, 0.065), 0.97), alpha(@bg1, 0.92));
-    border: 1px solid alpha(mix(@border, @fg, 0.18), 0.9);
-    border-radius: 19px;
-    box-shadow: 0 4px 11px alpha(@shadow, 0.24);
-    padding: 14px 16px;
+.dmon-desktop-widgets .widgets-grid {
+    margin: 6px;
 }
 
-.dmon-desktop-widgets .clock { padding: 13px 16px 15px; }
-.dmon-desktop-widgets .time {
+.dmon-desktop-widgets .widget-muted {
+    color: @fg2;
+}
+
+.dmon-desktop-widgets .media-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: @fg;
+}
+
+.dmon-desktop-widgets .media-artist {
+    font-size: 12px;
+    color: @fg2;
+}
+
+.dmon-desktop-widgets .media-btn {
+    background: alpha(@fg, 0.10);
+    border: 1px solid alpha(@fg, 0.10);
+    border-radius: 999px;
+    color: @fg;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0;
+    font-size: 12px;
+    box-shadow: none;
+    text-shadow: none;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.dmon-desktop-widgets .media-btn:hover {
+    background: alpha(@fg, 0.18);
+    border-color: alpha(@fg, 0.22);
+}
+
+.dmon-desktop-widgets .media-btn.primary {
+    background: @accent;
+    border-color: transparent;
+    color: @on_accent;
+    min-width: 40px;
+    min-height: 30px;
+    font-weight: 700;
+}
+
+.dmon-desktop-widgets .media-btn.primary:hover {
+    background: @accent_hover;
+}
+
+.dmon-desktop-widgets .media-btn:disabled {
+    opacity: 0.42;
+}
+
+.dmon-desktop-widgets .media-progress trough,
+.dmon-desktop-widgets .media-progress progress {
+    border: none;
+    border-radius: 99px;
+    min-height: 3px;
+    box-shadow: none;
+    transition: none;
+}
+
+.dmon-desktop-widgets .media-progress trough {
+    background: alpha(@fg, 0.14);
+}
+
+.dmon-desktop-widgets .media-progress progress {
+    background: @accent;
+}
+
+.dmon-desktop-widgets .activity-heading {
+    font-size: 13px;
+    font-weight: 600;
+    color: @fg;
+}
+
+.dmon-desktop-widgets .activity-app-name {
+    font-size: 11px;
+    font-weight: 500;
+    color: @fg;
+}
+
+.dmon-desktop-widgets .activity-app-time {
     font-family: "JetBrainsMono Nerd Font", monospace;
-    font-size: 43px;
-    font-weight: 700;
+    font-size: 10.5px;
+    color: @fg2;
 }
-.dmon-desktop-widgets .period {
+
+.dmon-desktop-widgets .cal-month-title {
+    font-size: 12px;
+    font-weight: 700;
     color: @accent;
-    font-size: 12px;
-    font-weight: 700;
 }
-.dmon-desktop-widgets .muted { color: @fg2; }
-.dmon-desktop-widgets .date { font-weight: 500; }
-.dmon-desktop-widgets .widget-heading { font-size: 15px; font-weight: 700; }
-.dmon-desktop-widgets .day {
-    border-radius: 7px;
-    font-size: 12px;
-    min-height: 23px;
-    min-width: 24px;
+
+.dmon-desktop-widgets .cal-month-day {
+    border-radius: 6px;
+    font-size: 10px;
+    min-height: 17px;
+    min-width: 17px;
+    color: @fg;
 }
-.dmon-desktop-widgets .day.outside-month { color: alpha(@fg2, 0.67); }
-.dmon-desktop-widgets .day.today {
+
+.dmon-desktop-widgets .cal-month-day.header {
+    font-size: 9.5px;
+    font-weight: 600;
+    color: @fg2;
+}
+
+.dmon-desktop-widgets .cal-month-day.outside-month {
+    color: alpha(@fg2, 0.5);
+}
+
+.dmon-desktop-widgets .cal-month-day.today {
     background: @accent;
     color: @on_accent;
     font-weight: 700;
 }
-.dmon-desktop-widgets .meter-value {
-    font-family: "JetBrainsMono Nerd Font", monospace;
+
+.dmon-desktop-widgets .widget-remove-btn {
+    background: @error;
+    border: 1.5px solid alpha(@bg0, 0.75);
+    border-radius: 999px;
+    color: #FFFFFF;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 700;
+    box-shadow: 0 2px 6px alpha(@shadow, 0.35);
+    text-shadow: none;
+}
+
+.dmon-desktop-widgets .widget-remove-btn:hover {
+    background: mix(@error, #FFFFFF, 0.14);
+}
+
+.dmon-desktop-widgets .widget-done-btn {
+    background: alpha(@bg1, 0.88);
+    border: 1px solid alpha(@accent, 0.65);
+    border-radius: 999px;
+    color: @fg;
     font-size: 12px;
+    font-weight: 600;
+    padding: 5px 16px;
+    box-shadow: 0 4px 12px alpha(@shadow, 0.30);
+    text-shadow: none;
 }
-.dmon-desktop-widgets progressbar trough,
-.dmon-desktop-widgets progressbar progress {
+
+.dmon-desktop-widgets .widget-done-btn:hover {
+    background: @accent;
+    color: @on_accent;
+}
+
+.dmon-desktop-widgets .weather-tap {
+    background: transparent;
     border: none;
-    border-radius: 99px;
-    min-height: 5px;
+    border-radius: 26px;
     box-shadow: none;
-    transition: none;
 }
-.dmon-desktop-widgets progressbar trough { background: alpha(@fg, 0.15); }
-.dmon-desktop-widgets progressbar progress { background: @accent; }
+
+.dmon-desktop-widgets .weather-tap:hover {
+    background: alpha(@fg, 0.04);
+}

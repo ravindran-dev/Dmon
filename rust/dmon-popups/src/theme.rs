@@ -145,5 +145,10 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 8, "only {checked} stylesheets found");
+
+        let widgets_css = resolve_colors(include_str!("desktop-widgets.css"), &void());
+        let widgets_provider = gtk::CssProvider::new();
+        widgets_provider.connect_parsing_error(|_, _, e| panic!("desktop-widgets.css: {e}"));
+        assert!(widgets_provider.load_from_data(widgets_css.as_bytes()).is_ok());
     }
 }

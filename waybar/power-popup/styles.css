@@ -35,7 +35,7 @@ button.power-tile,
 button.power-action {
   background-color: @surface;
   border: 1px solid alpha(@border, 0.8);
-  border-radius: 10px;
+  border-radius: 12px;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
@@ -72,9 +72,55 @@ button.power-action.kb-active {
   box-shadow: inset 0 0 0 1px @accent;
 }
 
-.tile-icon {
-  font-size: 19px;
+/* Keep these selectors in the action order used by the power menu. */
+.power-grid .tile-icon,
+.power-grid .action-icon,
+.power-grid .toggle-icon {
+  font-size: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.power-grid .tile-icon {
+  min-height: 32px;
+  background-size: 26px 26px;
+}
+
+.power-tile:nth-child(1) .tile-icon {
   color: @fg;
+  background-image: -gtk-recolor(url("../icons/power-lock-symbolic.svg"));
+}
+
+.power-tile:nth-child(2) .tile-icon {
+  color: @fg;
+  background-image: -gtk-recolor(url("../icons/power-sleep-symbolic.svg"));
+}
+
+.power-tile:nth-child(3) .tile-icon {
+  color: @fg;
+  background-image: -gtk-recolor(url("../icons/power-logout-symbolic.svg"));
+}
+
+.power-grid .action-icon,
+.power-grid .toggle-icon {
+  min-width: 20px;
+  min-height: 22px;
+  background-size: 18px 18px;
+}
+
+.power-action:first-child .action-icon {
+  color: @warning;
+  background-image: -gtk-recolor(url("../icons/power-reboot-symbolic.svg"));
+}
+
+.power-action:last-child .action-icon {
+  color: @error;
+  background-image: -gtk-recolor(url("../icons/power-shutdown-symbolic.svg"));
+}
+
+.power-grid .toggle-icon {
+  color: mix(@fg, @info, 0.35);
+  background-image: -gtk-recolor(url("../icons/power-autolock-symbolic.svg"));
 }
 
 .tile-label {
@@ -86,11 +132,6 @@ button.power-action.kb-active {
 .tile-key {
   font-size: 10px;
   color: @fg2;
-}
-
-.action-icon {
-  font-size: 15px;
-  color: @error;
 }
 
 .action-label {
@@ -112,7 +153,7 @@ button.power-action.kb-active {
 box.power-toggle-row {
   background-color: @surface;
   border: 1px solid alpha(@border, 0.8);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 7px 10px;
 }
 
@@ -149,9 +190,4 @@ box.power-toggle-row {
 
 .power-toggle-row switch:checked slider {
   background-color: @on_accent;
-}
-
-.toggle-icon {
-  font-size: 15px;
-  color: @fg2;
 }

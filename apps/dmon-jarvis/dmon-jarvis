@@ -46,10 +46,22 @@ POWER = {
     "restart": ("Restart", "reboot"),
     "reboot": ("Restart", "reboot"),
 }
+ADMIN_REQUESTS = {"open administrator terminal", "open admin terminal", "open root terminal"}
+OPEN_REQUEST = re.compile(
+    r"^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:open|launch)\s+(.+)$",
+    re.IGNORECASE,
+)
+APP_ALIASES = {
+    "fire fox": "firefox",
+    "chrome": "google-chrome",
+    "files": "thunar",
+    "file manager": "thunar",
+    "terminal": "kitty",
+}
 PHASES = {
     "idle": "Ready",
     "starting": "Preparing microphone…",
-    "armed": "Waiting for “Jarvis”",
+    "armed": "Say “Jarvis” or “Ultron”",
     "listening": "Listening…",
     "transcribing": "Transcribing…",
     "thinking": "Thinking…",
@@ -57,7 +69,7 @@ PHASES = {
     "stopping": "Stopping…",
 }
 ORB_STATES = {
-    "starting": "hearing", "armed": "idle", "listening": "hearing",
+    "starting": "hearing", "armed": "speaking", "listening": "hearing",
     "transcribing": "thinking", "thinking": "thinking", "speaking": "speaking",
 }
 # OpenUltron's frames include low-opacity dark pixels around the hot core.
@@ -91,6 +103,10 @@ def install_style(colors):
         border: 1px solid alpha(#f34e32, .60); border-radius: 13px;
         padding: 4px 10px; margin: 0 5px 4px;
     }
+    #jarvis-orb-status.listening { color: #dcfff7; background: #102724; border-color: #429b89; }
+    #jarvis-orb-status.thinking,
+    #jarvis-orb-status.transcribing { color: #fff2d2; background: #2b1c10; border-color: #ab7136; }
+    #jarvis-orb-status.error { color: #ffe5eb; background: #38121e; border-color: #be516c; }
     #jarvis-card {
         background: %(surface)s; color: %(fg)s; border: 1px solid %(border)s;
         border-radius: 20px; padding: 17px;
@@ -161,18 +177,21 @@ def launcher(path):
 
 
 def find_app(name):
-    key = name.casefold()
-    matches = [
-        app for app in Gio.AppInfo.get_all()
-        if app.should_show() and app.get_id() != APP_ID + ".desktop"
-        and key in {app.get_name().casefold(), (app.get_id() or "").removesuffix(".desktop").casefold()}
-    ]
-    if len(matches) > 1:
-        ids = ", ".join(app.get_id().removesuffix(".desktop") for app in matches if app.get_id())
-        raise ValueError(f"Several apps match “{name}”. Try an app ID: {ids}.")
-    if not matches:
-        raise ValueError(f"“{name}” wasn’t found. Use its exact name from the app menu.")
-    return matches[0]
+    key = " ".join(name.casefold().split()).removesuffix(" please").removesuffix(" for me").removeprefix("the ")
+    visible = [app for app in Gio.AppInfo.get_all() if app.should_show() and app.get_id() != APP_ID + ".desktop"]
+    if key in {"web browser", "browser", "default browser"}:
+        if browser := Gio.AppInfo.get_default_for_uri_scheme("https"):
+            return browser
+    simplified = re.sub(r" (?:browser|application|app)$", "", key)
+    for candidate in dict.fromkeys((key, simplified, APP_ALIASES.get(simplified, simplified))):
+        by_id = [app for app in visible if (app.get_id() or "").casefold() == candidate.removesuffix(".desktop") + ".desktop"]
+        matches = by_id or [app for app in visible if app.get_name().casefold() == candidate]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            names = ", ".join(app.get_id().removesuffix(".desktop") for app in matches if app.get_id())
+            raise ValueError(f"Several apps match “{name}”. Try one of these: {names}.")
+    raise ValueError(f"“{name}” wasn’t found in the application menu.")
 
 
 def launch_app(name):
@@ -263,12 +282,21 @@ def serve_mcp():
 
 class Assistant(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID)
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.add_main_option(
+            "toggle", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE, "Open or close the Jarvis orb", None,
+        )
         self.window = None
         self.phase = "idle"
         self.job = None
+        self.job_thread = None
+        self.prepare_process = self.prepare_thread = None
+        self.local_models = set()
+        self.backend_pid = None
+        self.closing = False
+        self.reopen = False
         self.after_stop = None
-        self.pending_power = None
+        self.pending_action = None
         self.settings = load_settings()
         self.orb_state = None
         self.animations = {}
@@ -280,8 +308,24 @@ class Assistant(Gtk.Application):
         close = Gio.SimpleAction.new("close", None)
         close.connect("activate", lambda *_: self.window and self.window.close())
         self.add_action(close)
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.close_from_signal)
+
+    def close_from_signal(self):
+        if self.window:
+            self.window.close()
+        return GLib.SOURCE_REMOVE
+
+    def do_command_line(self, command):
+        if command.get_options_dict().contains("toggle") and self.window:
+            self.window.close()
+        else:
+            self.activate()
+        return 0
 
     def do_activate(self):
+        if self.closing:
+            self.reopen = True
+            return
         if self.window:
             self.window.present()
             return
@@ -346,9 +390,9 @@ class Assistant(Gtk.Application):
         self.card.add(self.reply_scroll)
 
         self.confirm_row = Gtk.Box(spacing=7)
-        self.confirm_button = self.button("", self.confirm_power)
+        self.confirm_button = self.button("", self.confirm_action)
         self.confirm_row.add(self.confirm_button)
-        self.confirm_row.add(self.button("Cancel", self.cancel_power))
+        self.confirm_row.add(self.button("Cancel", self.cancel_action))
         self.card.add(self.confirm_row)
 
         composer = Gtk.Box(spacing=7)
@@ -364,7 +408,7 @@ class Assistant(Gtk.Application):
         self.talk = self.button("Talk", self.toggle_talk, primary=True)
         controls.add(self.talk)
         self.wake = Gtk.CheckButton(label="Wake word", active=self.settings.get("wake") is True)
-        self.wake.set_tooltip_text("Say “Jarvis” while this window is open")
+        self.wake.set_tooltip_text("Say “Jarvis” or “Ultron” while the orb is open")
         self.wake.connect("toggled", self.change_wake)
         controls.add(self.wake)
         self.speech = Gtk.CheckButton(label="Speak replies", active=self.settings.get("speech", True) is True)
@@ -396,6 +440,7 @@ class Assistant(Gtk.Application):
         self.show_turn()
         self.set_phase("idle")
         self.orb_button.grab_focus()
+        self.prepare_local_model()
         if self.wake.get_active():
             self.listen(wake=True)
 
@@ -429,10 +474,17 @@ class Assistant(Gtk.Application):
         workspace = Gtk.MenuItem(label="Choose Hydrogen project…")
         workspace.connect("activate", self.choose_workspace)
         self.menu.append(workspace)
-        for label, setting in (("Wake on “Jarvis”", self.wake), ("Speak replies", self.speech)):
+        for label, setting in (("Wake word", self.wake), ("Speak replies", self.speech)):
             item = Gtk.CheckMenuItem(label=label, active=setting.get_active())
             item.connect("toggled", lambda item, setting=setting: setting.set_active(item.get_active()))
             self.menu.append(item)
+        microphone = Gtk.MenuItem(label="Microphone")
+        microphone.set_submenu(self.microphone_menu())
+        self.menu.append(microphone)
+        admin = Gtk.MenuItem(label="Administrator terminal…")
+        admin.set_sensitive(self.job is None or self.phase in {"starting", "armed", "listening"})
+        admin.connect("activate", lambda *_: self.request_action("Administrator terminal", "admin-terminal"))
+        self.menu.append(admin)
         self.menu.append(Gtk.SeparatorMenuItem())
         quit_item = Gtk.MenuItem(label="Close Jarvis")
         quit_item.connect("activate", lambda *_: self.window.close())
@@ -440,6 +492,42 @@ class Assistant(Gtk.Application):
         self.menu.show_all()
         self.menu.popup_at_widget(self.orb_button, Gdk.Gravity.NORTH_EAST, Gdk.Gravity.SOUTH_EAST, event)
         return True
+
+    def microphone_menu(self):
+        menu = Gtk.Menu()
+        inputs = [("", "System default")]
+        try:
+            result = subprocess.run(
+                ["pactl", "--format=json", "list", "sources"], capture_output=True,
+                text=True, timeout=0.5, check=True,
+            )
+            inputs.extend(
+                (source["name"], source.get("description") or source["name"])
+                for source in json.loads(result.stdout)
+                if source.get("name") and source.get("properties", {}).get("device.class") != "monitor"
+            )
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        selected = self.settings.get("microphone", "")
+        first = None
+        for name, label in inputs:
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(first, label)
+            if first is None:
+                first = item
+            item.set_active(name == selected)
+            menu.append(item)
+        for item, (name, _) in zip(menu.get_children(), inputs):
+            item.connect("activate", lambda _item, name=name: self.change_microphone(name))
+        return menu
+
+    def change_microphone(self, name):
+        if self.settings.get("microphone", "") == name:
+            return
+        self.set_preference("microphone", name)
+        if self.phase in {"starting", "armed", "listening"}:
+            wake = self.listen_wake
+            follow_up = self.listen_follow_up
+            self.stop(lambda: self.listen(wake=wake and self.wake.get_active(), follow_up=follow_up))
 
     def open_chat(self, _widget=None):
         self.card.show()
@@ -466,8 +554,8 @@ class Assistant(Gtk.Application):
 
     def hide_chat(self, _widget=None):
         self.card.hide()
-        if self.pending_power:
-            self.cancel_power(None)
+        if self.pending_action:
+            self.cancel_action(None)
 
     def animate_orb(self, state):
         if self.orb_state == state:
@@ -515,6 +603,10 @@ class Assistant(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def set_phase(self, phase, message=None, error=False):
+        orb_style = self.orb_status.get_style_context()
+        orb_style.remove_class(self.phase)
+        orb_style.remove_class("error")
+        orb_style.add_class("error" if error else phase)
         self.phase = phase
         self.status.set_text(message or PHASES[phase])
         style = self.status.get_style_context()
@@ -530,10 +622,14 @@ class Assistant(Gtk.Application):
         tip = "Click to talk · Right-click for Jarvis controls"
         if phase == "listening":
             tip = "Click again to send the recording"
+        elif phase == "speaking":
+            tip = "Click to interrupt and talk"
         self.orb_button.set_tooltip_text(message if error else tip)
         if phase == "listening":
             self.talk.set_label("Send voice")
-        elif phase in {"starting", "transcribing", "thinking", "speaking"}:
+        elif phase == "speaking":
+            self.talk.set_label("Interrupt")
+        elif phase in {"starting", "transcribing", "thinking"}:
             self.talk.set_label("Stop")
         else:
             self.talk.set_label("Talk")
@@ -558,21 +654,95 @@ class Assistant(Gtk.Application):
 
     def on_destroy(self, _widget):
         self.window = None
+        self.closing = True
         if self.orb_tick is not None:
             GLib.source_remove(self.orb_tick)
+            self.orb_tick = None
         if self.menu:
             self.menu.destroy()
-        if self.job:
-            self.terminate(self.job)
+            self.menu = None
+        for process in (self.job, self.prepare_process):
+            if process and process.poll() is None:
+                self.terminate(process)
         Gtk.StyleContext.remove_provider_for_screen(Gdk.Screen.get_default(), self.style)
-        self.quit()
+        self.hold()
+        threading.Thread(target=self.release_resources, daemon=True).start()
 
     @staticmethod
-    def terminate(process):
+    def terminate(process, sig=signal.SIGTERM):
         try:
-            os.killpg(process.pid, signal.SIGTERM)
+            os.killpg(process.pid, sig)
         except ProcessLookupError:
             pass
+
+    def release_resources(self):
+        for worker, process in ((self.job_thread, self.job), (self.prepare_thread, self.prepare_process)):
+            if worker:
+                worker.join(timeout=2)
+                if worker.is_alive() and process:
+                    self.terminate(process, signal.SIGKILL)
+                    worker.join(timeout=1)
+        if self.backend_pid or self.local_models:
+            env = jarvis_environment()
+            if executable := launcher(env["PATH"]):
+                args = ["desktop-release"]
+                if self.backend_pid:
+                    args += ["--backend-pid", str(self.backend_pid)]
+                try:
+                    subprocess.run(
+                        [executable, *args, "--", *sorted(self.local_models)],
+                        env=env, stdin=subprocess.DEVNULL, timeout=18, check=True,
+                    )
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"Jarvis cleanup: {error}", file=sys.stderr)
+        GLib.idle_add(self.finish_close)
+
+    def finish_close(self):
+        self.closing = False
+        self.job = self.job_thread = self.after_stop = None
+        self.prepare_process = self.prepare_thread = None
+        self.backend_pid = None
+        self.local_models.clear()
+        if self.reopen:
+            self.reopen = False
+            self.orb_state = None
+            self.activate()
+        self.release()
+
+    def remember_local_resources(self, event):
+        if event.get("event") == "model" and isinstance(event.get("name"), str):
+            self.local_models.add(event["name"])
+        elif event.get("event") == "backend_started" and isinstance(event.get("pid"), int):
+            self.backend_pid = event["pid"]
+
+    def prepare_local_model(self):
+        env = jarvis_environment()
+        executable = launcher(env["PATH"])
+        if not executable:
+            return
+        try:
+            process = subprocess.Popen(
+                [executable, "desktop-prepare"], env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True,
+                text=True, encoding="utf-8", errors="replace",
+            )
+        except OSError:
+            return
+
+        def read_preparation():
+            with process.stdout:
+                for line in process.stdout:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict):
+                        self.remember_local_resources(event)
+            process.wait()
+
+        self.prepare_process = process
+        self.prepare_thread = threading.Thread(target=read_preparation, daemon=True)
+        self.prepare_thread.start()
 
     def stop(self, after):
         if not self.job:
@@ -584,6 +754,11 @@ class Assistant(Gtk.Application):
 
     def run_job(self, arguments, done, text=None, progress=None, capture=False, *, program=None, cwd=None):
         env = jarvis_environment()
+        if isinstance(target := self.settings.get("microphone"), str):
+            if target:
+                env["LOCALMIND_MIC_TARGET"] = target
+            else:
+                env.pop("LOCALMIND_MIC_TARGET", None)
         executable = shutil.which(program, path=env["PATH"]) if program else launcher(env["PATH"])
         if not executable:
             self.fail(f"Couldn’t find {program or 'LocalMind JARVIS'} on this computer.")
@@ -620,6 +795,7 @@ class Assistant(Gtk.Application):
                     if not isinstance(record, dict):
                         continue
                     event = record
+                    self.remember_local_resources(event)
                     if progress:
                         GLib.idle_add(self.job_progress, process, progress, event)
                 result = process.wait()
@@ -634,7 +810,8 @@ class Assistant(Gtk.Application):
                 message = message or (log[-1] if log else f"Jarvis exited with status {result}.")
             GLib.idle_add(self.job_done, process, done, event, result, message)
 
-        threading.Thread(target=read_job, daemon=True).start()
+        self.job_thread = threading.Thread(target=read_job, daemon=True)
+        self.job_thread.start()
 
     def job_progress(self, process, progress, event):
         if self.window and self.job is process and not self.after_stop:
@@ -644,6 +821,7 @@ class Assistant(Gtk.Application):
         if not self.window or self.job is not process:
             return
         self.job = None
+        self.job_thread = None
         if self.after_stop:
             after, self.after_stop = self.after_stop, None
             after()
@@ -665,7 +843,7 @@ class Assistant(Gtk.Application):
     def toggle_talk(self, _button):
         if self.phase in {"idle", "armed"} or (self.phase == "starting" and self.listen_wake):
             self.confirm_row.hide()
-            self.pending_power = None
+            self.pending_action = None
             self.stop(lambda: self.listen(wake=False))
         elif self.phase == "listening" and self.job:
             try:
@@ -674,38 +852,46 @@ class Assistant(Gtk.Application):
             except (BrokenPipeError, ValueError):
                 return
             self.set_phase("transcribing")
+        elif self.phase == "speaking":
+            self.stop(lambda: self.listen(wake=False))
         else:
             self.stop(self.ready)
 
     def change_wake(self, _toggle):
         self.set_preference("wake", self.wake.get_active())
-        if not self.job and not self.pending_power and self.wake.get_active():
+        if not self.job and not self.pending_action and self.wake.get_active():
             self.listen(wake=True)
-        elif not self.wake.get_active() and self.phase in {"armed", "starting"} and self.listen_wake:
+        elif not self.wake.get_active() and self.phase in {"armed", "starting", "listening"} and (
+            self.listen_wake or self.listen_follow_up
+        ):
             self.stop(self.ready)
 
-    def listen(self, *, wake):
+    def listen(self, *, wake, follow_up=False):
         self.listen_wake = wake
+        self.listen_follow_up = follow_up
         self.set_phase("starting")
 
         def progress(event):
-            if event.get("event") in {"armed", "listening", "transcribing"}:
-                self.set_phase(event["event"])
+            phase = event.get("event")
+            if phase == "wake_detected":
+                self.set_phase("listening")
+            elif phase in {"armed", "listening", "transcribing"}:
+                self.set_phase(phase, "Listening for a follow-up…" if follow_up and phase == "listening" else None)
 
         def done(event):
             if event.get("event") == "transcript":
                 self.submit(event["text"], spoken=True)
             else:
-                self.ready("No speech detected.")
+                self.ready(None if follow_up else "No speech detected.")
 
         self.run_job(
-            ["voice", "listen", *(["--wake"] if wake else [])],
+            ["voice", "listen", *(["--wake"] if wake else ["--follow-up"] if follow_up else [])],
             done, progress=progress, capture=True,
         )
 
-    def ready(self, message=None):
+    def ready(self, message=None, *, follow_up=False):
         if self.wake.get_active():
-            self.listen(wake=True)
+            self.listen(wake=not follow_up, follow_up=follow_up)
         else:
             self.set_phase("idle", message)
 
@@ -717,24 +903,23 @@ class Assistant(Gtk.Application):
 
     def submit(self, prompt, *, spoken=False):
         self.confirm_row.hide()
-        self.pending_power = None
+        self.pending_action = None
         self.show_turn(prompt)
         if match := HYDROGEN_REQUEST.fullmatch(prompt):
-            self.run_hydrogen(prompt, match[1])
+            self.run_hydrogen(prompt, match[1], spoken=spoken)
             return
         normalized = prompt.strip().rstrip(" .?!")
         command = normalized.casefold()
+        if command.removeprefix("please ").removesuffix(" please") in ADMIN_REQUESTS:
+            self.request_action("Administrator terminal", "admin-terminal")
+            return
         if command in {"what time is it", "tell me the time", "what's the time"}:
-            self.answer(prompt, datetime.now().strftime("It’s %I:%M %p.").replace(" 0", " "))
+            self.answer(prompt, datetime.now().strftime("It’s %I:%M %p.").replace(" 0", " "), follow_up=spoken)
             return
         power = command.removesuffix(" the computer").removesuffix(" the pc").removesuffix(" my pc")
         if power in POWER:
             label, action = POWER[power]
-            self.pending_power = action
-            self.confirm_button.set_label(label)
-            self.confirm_row.show()
-            self.set_phase("idle", f"{label} this computer?")
-            self.open_chat()
+            self.request_action(label, action)
             return
         if command in {"lock screen", "lock the screen", "lock my computer"}:
             lock = CONFIG / "sway/lock.sh"
@@ -745,8 +930,8 @@ class Assistant(Gtk.Application):
             else:
                 self.window.close()
             return
-        if match := re.fullmatch(r"(?:open|launch) (.+)", normalized, re.IGNORECASE):
-            name = match[1].strip(" \"“”")
+        if match := OPEN_REQUEST.fullmatch(normalized):
+            name = re.sub(r"(?:\s+for me)?(?:,?\s+please)?$", "", match[1], flags=re.IGNORECASE).strip(" \"“”")
             workspace = self.settings.get("workspace") or Path.home()
             try:
                 if name.casefold().startswith("file "):
@@ -757,21 +942,30 @@ class Assistant(Gtk.Application):
                     reply = launch_app(name)
             except (OSError, ValueError, GLib.Error) as error:
                 self.show_turn(prompt, str(error))
+                self.card.show()
                 self.ready()
             else:
-                self.answer(prompt, reply)
+                self.answer(prompt, reply, follow_up=spoken)
             return
+        if not self.speech.get_active():
+            self.card.show()
         self.set_phase("thinking")
 
         speech_error = None
 
         def progress(event):
             nonlocal speech_error
-            if event.get("event") == "token":
+            if event.get("event") == "loading_model":
+                self.set_phase("thinking", "Loading local model…")
+            elif event.get("event") == "token":
+                if not self.reply.get_text() and self.phase == "thinking":
+                    self.set_phase("thinking")
                 self.reply.set_text(self.reply.get_text() + event["text"])
                 self.reply_scroll.show()
             elif event.get("event") == "speaking":
                 self.set_phase("speaking")
+            elif event.get("event") == "speech_stopped":
+                self.set_phase("thinking", "Speech stopped.")
             elif event.get("event") == "speech_error":
                 speech_error = event["text"]
 
@@ -780,20 +974,21 @@ class Assistant(Gtk.Application):
             if isinstance(reply, str) and reply:
                 self.show_turn(prompt, reply)
                 if speech_error:
+                    self.card.show()
                     self.fail(speech_error)
                 else:
-                    self.ready()
+                    self.ready(follow_up=spoken)
             else:
                 self.fail("Jarvis returned an empty reply.")
 
-        args = ["ask", "--stream-json", "--shared", "--prefer-fast", "--effort", "off"]
+        args = ["--desktop-lifecycle", "ask", "--stream-json", "--shared", "--prefer-fast", "--effort", "off"]
         if spoken:
             args += ["--max-tokens", "160"]
         if self.speech.get_active():
             args.append("--speak")
         self.run_job([*args, "--", prompt], done, progress=progress)
 
-    def run_hydrogen(self, prompt, request):
+    def run_hydrogen(self, prompt, request, *, spoken=False):
         project = self.settings.get("workspace")
         if not isinstance(project, str) or not Path(project).is_dir() or Path(project).resolve() in {Path("/"), Path.home()}:
             self.fail("Choose a Hydrogen project from the orb menu first.")
@@ -813,7 +1008,7 @@ class Assistant(Gtk.Application):
             if result.get("status") != "SUCCESS" or not reply:
                 self.fail(result.get("error") or "Hydrogen did not complete the request.")
             else:
-                self.answer(prompt, reply)
+                self.answer(prompt, reply, follow_up=spoken)
 
         self.run_job(
             ["--model", HYDROGEN_MODEL, "--mode", "auto", "--output-format", "stream-json",
@@ -821,23 +1016,53 @@ class Assistant(Gtk.Application):
             done, progress=progress, program="agy", cwd=project,
         )
 
-    def answer(self, prompt, reply):
+    def answer(self, prompt, reply, *, follow_up=False):
         self.show_turn(prompt, reply)
         if self.speech.get_active():
             self.set_phase("speaking")
-            self.run_job(["voice", "say"], lambda _event: self.ready(), text=reply)
+            self.run_job(["voice", "say"], lambda _event: self.ready(follow_up=follow_up), text=reply)
         else:
-            self.ready()
+            self.card.show()
+            self.ready(follow_up=follow_up)
 
-    def cancel_power(self, _button):
-        self.pending_power = None
+    def request_action(self, label, action):
+        if self.job and self.phase not in {"starting", "armed", "listening"}:
+            return
+
+        def confirm():
+            self.pending_action = action
+            self.confirm_button.set_label("Open terminal" if action == "admin-terminal" else label)
+            self.confirm_row.show()
+            question = "Open a root shell in your terminal?" if action == "admin-terminal" else f"{label} this computer?"
+            self.set_phase("idle", question)
+            self.card.show()
+            self.confirm_button.grab_focus()
+
+        self.stop(confirm)
+
+    def cancel_action(self, _button):
+        self.pending_action = None
         self.confirm_row.hide()
         self.ready()
 
-    def confirm_power(self, _button):
-        action, self.pending_power = self.pending_power, None
+    def confirm_action(self, _button):
+        action, self.pending_action = self.pending_action, None
         self.confirm_row.hide()
         if not action:
+            return
+        if action == "admin-terminal":
+            terminal = next((path for path in ("/usr/bin/kitty", "/usr/bin/foot") if os.access(path, os.X_OK)), None)
+            try:
+                if terminal is None:
+                    raise OSError("Install Kitty or Foot to open the administrator terminal.")
+                subprocess.Popen(
+                    [terminal, "--title=Dmon Administrator", "/usr/bin/sudo", "-k", "-i"],
+                    cwd=Path.home(), start_new_session=True,
+                )
+            except OSError as error:
+                self.fail(str(error))
+            else:
+                self.set_phase("idle", "Authenticate in the terminal.")
             return
         self.set_phase("thinking")
         try:
@@ -867,4 +1092,4 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--mcp"]:
         serve_mcp()
     else:
-        raise SystemExit(Assistant().run(None))
+        raise SystemExit(Assistant().run(sys.argv))

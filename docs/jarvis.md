@@ -11,17 +11,24 @@ Install or update [LocalMind JARVIS](https://github.com/ravindran-dev/localmind)
 @jarvis voice status
 ```
 
-Have Ollama running with a chat model installed. Open **Dmon Jarvis** from the application menu, press **Super+J** in Sway, or run `dmon-jarvis`.
+Have Ollama running with a chat model installed. Press **Super+A** or **Super+Alt+J** in Sway to open or close the orb. You can also open **Dmon Jarvis** from the application menu.
+
+For more accurate desktop transcription, run `@jarvis voice setup --accurate` once. Jarvis will use the downloaded Whisper Small model locally. Right-click the orb and choose **Microphone** to select your input. On Dmon systems with **Dmon Voice Mic**, you can select that filtered input for Jarvis alone.
 
 ## Use the assistant
 
 - Click the orb and speak. A short pause ends dictation, or you can click the orb again to send the recording immediately. The orb changes animation as Jarvis listens, thinks, and speaks.
-- Right-click the orb to enable **Wake on “Jarvis”**. Say “Jarvis, what can you do?” or say “Jarvis” and then ask a question when the status reads **Listening…**.
-- Choose **Open chat** from the orb menu to type or read a reply. Switch off **Speak replies** from that same menu for silent responses.
-- Say “Open Firefox” to launch an installed app by its app-menu name. Say “lock screen” to use Dmon Lock. Shutdown and restart require clicking the confirmation button.
-- Press **Esc** to close the overlay and release the microphone. Dmon Lock also closes the overlay. Once enabled, wake-word listening resumes whenever the orb opens.
+- Right-click the orb to enable **Wake word**. Say “Jarvis” or “Ultron” followed by a question. After a voice reply, the orb listens for a follow-up for up to six seconds, then goes back to waiting for the wake word.
+- Say “stop” while Jarvis is speaking to cut the audio. The reply stays in chat. Click the orb while it’s speaking to interrupt and start talking again.
+- Choose **Open chat** from the orb menu to type or read a reply. When **Speak replies** is off, Jarvis opens chat to show the response.
+- Say “Open Firefox”, “Open the browser”, or “Could you open the file manager?” to launch apps directly through the desktop session. Say “lock screen” to use Dmon Lock. Shutdown and restart require clicking the confirmation button.
+- Press **Esc** to close Jarvis. Closing ends its microphone, reply, and speech processes, unloads the model used for the reply when idle, and stops an idle LocalMind backend launched by the orb. Dmon Lock also closes Jarvis. Wake-word listening resumes whenever the orb opens.
 
-The orb remembers your wake and speech settings. Regular replies stream from LocalMind’s fast local model and use Piper’s Ryan voice when installed. Microphone audio stays on the device.
+The orb remembers your wake and speech settings. When it opens, it starts warming LocalMind’s fast local model while you get ready to speak. Regular replies stream to the orb, and Piper’s Ryan voice prepares the next sentence during playback. Microphone audio stays on the device.
+
+## Administrator terminal
+
+Say “open administrator terminal” or choose **Administrator terminal…** from the orb menu. Click **Open terminal** to launch a root shell through `sudo` in Kitty or Foot. Enter your password in that terminal. The orb and Hydrogen continue to run under your normal desktop account.
 
 ## Work with Hydrogen
 

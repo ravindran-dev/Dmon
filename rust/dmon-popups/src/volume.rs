@@ -2,7 +2,7 @@
 use crate::audio_levels::Category;
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, label};
-use crate::{motion, theme, util};
+use crate::{motion, symbols, theme, util};
 use gtk::gdk::keys::constants as key;
 use gtk::gio;
 use gtk::glib;
@@ -41,12 +41,12 @@ pub fn open_advanced() -> Result<(), String> {
     Ok(())
 }
 
-fn icon(percent: i64, muted: bool) -> &'static str {
+fn symbol_name(percent: i64, muted: bool) -> &'static str {
     match percent {
-        _ if muted || percent == 0 => "\u{F075F}",
-        ..34 => "\u{F057F}",
-        34..67 => "\u{F0580}",
-        _ => "\u{F057E}",
+        _ if muted || percent == 0 => "audio-volume-muted-symbolic",
+        ..34 => "audio-volume-low-symbolic",
+        34..67 => "audio-volume-medium-symbolic",
+        _ => "audio-volume-high-symbolic",
     }
 }
 
@@ -100,7 +100,10 @@ impl View {
             self.scale.set_value(percent as f64);
             self.scale.unblock_signal(handler);
         }
-        self.mute.set_label(icon(percent, muted));
+        let tone = if muted { "fg2" } else { "fg" };
+        let scale = self.mute.scale_factor().max(1);
+        let img = symbols::image(symbol_name(percent, muted), 18, &theme::tokens(), tone, scale);
+        self.mute.set_image(Some(&img));
         for style in [self.mute.style_context(), self.scale.style_context()] {
             if muted {
                 style.add_class("muted");
@@ -306,6 +309,8 @@ pub fn populate(root: &gtk::Box) -> Box<dyn FnOnce()> {
     row.set_margin_bottom(16);
     row.set_margin_top(2);
     let mute = gtk::Button::new();
+    mute.set_always_show_image(true);
+    ui::accessible_name(&mute, "Mute");
     mute.style_context().add_class("wifi-flat");
     mute.style_context().add_class("volume-mute-btn");
     row.pack_start(&mute, false, false, 0);
@@ -365,7 +370,7 @@ mod tests {
         assert_eq!(parse_volume("nothing"), 0);
         assert!(is_relevant("Event 'change' on sink #67"));
         assert!(!is_relevant("Event 'change' on sink-input #99"));
-        assert_eq!(icon(50, false), "\u{F0580}");
-        assert_eq!(icon(90, true), "\u{F075F}");
+        assert_eq!(symbol_name(50, false), "audio-volume-medium-symbolic");
+        assert_eq!(symbol_name(90, true), "audio-volume-muted-symbolic");
     }
 }

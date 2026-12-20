@@ -82,6 +82,20 @@ configured preset; it does not edit the bootloader or kernel command line. The f
 static bitmap. Its black pixels blend into the firmware background, and
 Plymouth starts with that same logo before dissolving it into the formation.
 
+## Lion roar
+
+After installing or updating the Plymouth theme, run
+`sudo bash boot/install-boot-roar.sh` from the Dmon checkout. On a systemd
+boot with `splash`, the service opens the speakers through ALSA and cues the
+animated lion reveal just before playback. It temporarily enables the built-in
+speaker mixer at a modest level before the desktop sound service starts.
+The usual animation still runs if audio is unavailable. To mute the cue,
+disable `dmon-boot-roar.service`.
+
+The roar mixes an edited excerpt of [a public-domain male lion recording by
+த*உழவன்](https://commons.wikimedia.org/wiki/File:Lion_raring-sound1TamilNadu178.ogg)
+with a low cinematic tone.
+
 ## Shutdown and restart
 
 The plymouth package's `plymouth-poweroff/reboot/halt` services show the theme:

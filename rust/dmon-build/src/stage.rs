@@ -150,6 +150,10 @@ impl Stager {
         }
         // `dmon boot` keeps working for Dmon Desktop on an existing Arch system
         self.put(p, "boot/install-boot-splash.sh", "/usr/share/dmon/boot/install-boot-splash.sh", Some(0o755))?;
+        self.put(p, "boot/install-boot-roar.sh", "/usr/share/dmon/boot/install-boot-roar.sh", Some(0o755))?;
+        for name in ["dmon-boot-roar.py", "dmon-boot-roar.service"] {
+            self.put(p, &format!("boot/{name}"), &format!("/usr/share/dmon/boot/{name}"), Some(0o644))?;
+        }
         self.tree(p, "boot/plymouth/dmon", "/usr/share/dmon/boot/plymouth/dmon")?;
         self.tree(p, "linux/schemas", "/usr/share/dmon/schemas")?;
         self.link(p, "/usr/bin/dmon", "/usr/lib/dmon/dmon-core")?;

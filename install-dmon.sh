@@ -250,6 +250,7 @@ for file in main.py files_model.py style.css; do
 done
 mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles"
 cp -r "$REPO/files/icons/." "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles/"
+gtk-update-icon-cache -q -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles" 2>/dev/null || true
 put "$REPO/files/icons/scalable/apps/dmon-files.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/dmon-files.svg"
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
 put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
@@ -303,7 +304,7 @@ cp -r "$REPO/branding/themes" "$REPO/branding/templates" "$DATA/branding/"
 cp -r "$REPO/assets/brand" "$DATA/assets/"
 [[ -d $REPO/assets/sounds ]] && cp -r "$REPO/assets/sounds" "$DATA/assets/"
 cp -r "$REPO/cli/completions" "$DATA/cli/"
-cp "$REPO/boot/install-boot-splash.sh" "$DATA/boot/"
+cp "$REPO/boot/"{install-boot-splash.sh,install-boot-roar.sh,dmon-boot-roar.py,dmon-boot-roar.service} "$DATA/boot/"
 cp -r "$REPO/boot/plymouth/dmon" "$DATA/boot/plymouth/"
 put "$BUILD/gaming-build/release/dmon-gaming-engine" "$DATA/lib/dmon-gaming-engine" 755
 # the Python hub this replaces

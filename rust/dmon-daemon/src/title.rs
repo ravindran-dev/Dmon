@@ -156,7 +156,12 @@ fn render(rest: &str, app_id: &str, icon: Option<&str>, phase: Option<f64>) -> V
             "tooltip": "Notifications &amp; Active Window",
         });
     }
-    let text = util::html_escape(&util::clip(rest, MAX_LEN));
+    let text = util::html_escape(&util::clip(rest, MAX_LEN)).replace('\\', "&#92;");
+    let class = match (phase, icon) {
+        (Some(_), _) => "busy",
+        (None, Some(_)) => "app-icon",
+        (None, None) => "idle",
+    };
     let text = match (phase, icon) {
         (Some(p), _) => format!("{}  {text}", loader(p)),
         (None, Some(icon)) => {
@@ -165,7 +170,7 @@ fn render(rest: &str, app_id: &str, icon: Option<&str>, phase: Option<f64>) -> V
         }
         (None, None) => format!("<span font_family='JetBrainsMono Nerd Font'>{} </span>{text}", window_icon(app_id, rest)),
     };
-    json!({"text": text, "class": if phase.is_some() { "busy" } else { "idle" }, "tooltip": util::html_escape(rest)})
+    json!({"text": text, "class": class, "tooltip": util::html_escape(rest)})
 }
 
 /// (text, animation phase, how long to wait before redrawing)

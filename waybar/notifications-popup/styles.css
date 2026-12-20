@@ -9,10 +9,10 @@
 
 .win-section {
   margin: 12px 12px 6px 12px;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: 12px;
-  background-color: alpha(@surface, 0.88);
-  border: 1px solid alpha(@border, 0.9);
+  background-color: mix(@surface, @elevated, 0.45);
+  border: 1px solid mix(@border, @fg2, 0.18);
   box-shadow: inset 0 1px alpha(@overlay, 0.06);
 }
 
@@ -126,24 +126,37 @@ button.jak-clear-btn:hover label {
 button.jak-clear-btn:disabled {
   opacity: 0.35;
 }
-label.win-kicker {
-  font-size: 10px;
+.win-section label.win-kicker {
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  color: @fg3;
+  letter-spacing: 0.06em;
+  color: mix(@fg2, @fg, 0.35);
 }
-label.win-app {
-  font-size: 14px;
+.win-section label.notif-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background-color: alpha(@overlay, 0.08);
+  font-size: 11px;
+  font-weight: 600;
+  color: @fg;
+}
+.win-section label.win-app,
+.win-section label.win-title {
+  font-family: sans-serif;
+}
+.win-section label.win-app {
+  font-size: 16px;
   font-weight: 700;
   color: @fg;
 }
-label.win-title {
-  font-size: 12.5px;
-  color: @fg2;
+.win-section label.win-title {
+  font-size: 14px;
+  color: mix(@fg, @fg2, 0.22);
 }
-label.win-meta {
-  font-size: 11px;
-  color: @fg3;
+.win-section label.win-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: @fg2;
 }
 
 .wifi-header {
@@ -255,10 +268,17 @@ box.notif-group-head {
 box.notif-group-head image {
   min-width: 18px;
 }
+image.notif-terminal-icon {
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 7px;
+  background-color: @elevated;
+}
 label.notif-app {
+  font-family: "Noto Sans", sans-serif;
   font-size: 12px;
   font-weight: 600;
-  color: @fg2;
+  color: mix(@fg2, @fg, 0.28);
 }
 label.notif-app-fallback {
   min-width: 18px;
@@ -328,13 +348,20 @@ box.notif-dot.unread   { background-color: @accent; }
 box.notif-dot.critical { background-color: @error; }
 
 label.notif-summary {
-  font-size: 13px;
-  font-weight: 600;
+  font-family: "Noto Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 700;
   color: @fg;
 }
 label.notif-body {
+  font-family: "Noto Sans", sans-serif;
+  font-size: 13px;
+  color: mix(@fg2, @fg, 0.14);
+}
+label.notif-body.notif-command {
+  font-family: "JetBrainsMono Nerd Font", monospace;
   font-size: 12px;
-  color: @fg2;
+  margin-left: 22px;
 }
 label.notif-src-pill {
   font-size: 10px;
@@ -342,15 +369,6 @@ label.notif-src-pill {
   color: @fg3;
   background-color: alpha(@elevated, 0.85);
   border: 1px solid alpha(@border, 0.7);
-  border-radius: 999px;
-  padding: 1px 6px;
-}
-label.notif-repeat-pill {
-  font-size: 10px;
-  font-weight: 700;
-  color: @accent;
-  background-color: alpha(@accent, 0.14);
-  border: 1px solid alpha(@accent, 0.35);
   border-radius: 999px;
   padding: 1px 6px;
 }

@@ -1,0 +1,882 @@
+diff --git a/include/sway/input/drag_style.h b/include/sway/input/drag_style.h
+new file mode 100644
+index 0000000..04ba7b0
+--- /dev/null
++++ b/include/sway/input/drag_style.h
+@@ -0,0 +1,39 @@
++#ifndef _SWAY_INPUT_DRAG_STYLE_H
++#define _SWAY_INPUT_DRAG_STYLE_H
++
++#include <stdbool.h>
++#include <wlr/util/box.h>
++
++struct sway_seat;
++struct wlr_scene_tree;
++
++/**
++ * Dmon drop zone: the glass panel that shows where a dragged window lands.
++ * A blurred, accent-tinted panel with a crisp ring, a soft accent glow and a
++ * small pill naming the action. It glides between targets, fades in and out,
++ * and ripples once when the window is dropped. Colours follow the theme's
++ * client.focused colours; animation_duration_ms 0 makes every change instant.
++ */
++struct dmon_drop_zone;
++
++struct dmon_drop_zone *dmon_drop_zone_create(struct wlr_scene_tree *parent);
++
++void dmon_drop_zone_show(struct dmon_drop_zone *zone, const struct wlr_box *box,
++		int corner_radius, const char *label);
++
++void dmon_drop_zone_hide(struct dmon_drop_zone *zone);
++
++/** Destroys the zone at once. */
++void dmon_drop_zone_destroy(struct dmon_drop_zone *zone);
++
++/**
++ * Lets go of the zone: a ripple when the window was dropped on it, a plain
++ * fade otherwise, then the zone frees itself. The seat holds the fading zone
++ * so seat teardown can free it; a newer release replaces it.
++ */
++void dmon_drop_zone_release(struct sway_seat *seat, struct dmon_drop_zone *zone,
++		bool dropped);
++
++void dmon_drop_zone_clear_feedback(struct sway_seat *seat);
++
++#endif
+diff --git a/include/sway/input/seat.h b/include/sway/input/seat.h
+index ae89828..131ed48 100644
+--- a/include/sway/input/seat.h
++++ b/include/sway/input/seat.h
+@@ -15,6 +15,7 @@
+ 
+ struct sway_seat;
+ struct sway_workspace_drop;
++struct dmon_drop_zone;
+ 
+ struct sway_seatop_impl {
+ 	void (*button)(struct sway_seat *seat, uint32_t time_msec,
+@@ -116,6 +117,7 @@ struct sway_seat {
+ 	struct sway_workspace_drop *workspace_drop;
+ 	struct sway_workspace_drop *workspace_drop_feedback;
+ 	struct sway_container *workspace_dragged;
++	struct dmon_drop_zone *drop_zone_feedback;
+ 
+ 	uint32_t last_button_serial;
+ 
+diff --git a/include/sway/tree/container.h b/include/sway/tree/container.h
+index ad4bac5..7c9347a 100644
+--- a/include/sway/tree/container.h
++++ b/include/sway/tree/container.h
+@@ -178,6 +178,11 @@ struct sway_container {
+ 		bool seat_is_moving_float;
+ 	} animation_state;
+ 
++	// Dmon edge snap: the floating size to restore when a snapped window is
++	// dragged away from the edge again.
++	bool dmon_snapped;
++	int dmon_unsnap_width, dmon_unsnap_height;
++
+ 	list_t *marks; // char *
+ 
+ 	struct {
+diff --git a/include/sway/tree/root.h b/include/sway/tree/root.h
+index 68c4ece..a05b6fa 100644
+--- a/include/sway/tree/root.h
++++ b/include/sway/tree/root.h
+@@ -43,6 +43,7 @@ struct sway_root {
+ 		struct wlr_scene_tree *shell_bottom;
+ 		struct wlr_scene_tree *blur_tree;
+ 		struct wlr_scene_tree *tiling;
++		struct wlr_scene_tree *drop_zone; // Dmon snap previews, under floaters
+ 		struct wlr_scene_tree *floating;
+ 		struct wlr_scene_tree *shell_top;
+ 		struct wlr_scene_tree *fullscreen;
+diff --git a/sway/desktop/transaction.c b/sway/desktop/transaction.c
+index c1bcd0e..d539821 100644
+--- a/sway/desktop/transaction.c
++++ b/sway/desktop/transaction.c
+@@ -1029,6 +1029,7 @@ static void arrange_root(struct sway_root *root) {
+ 	wlr_scene_node_set_enabled(&root->layers.blur_tree->node, !fs);
+ 	wlr_scene_node_set_enabled(&root->layers.tiling->node, !fs);
+ 	wlr_scene_node_set_enabled(&root->layers.floating->node, !fs);
++	wlr_scene_node_set_enabled(&root->layers.drop_zone->node, !fs);
+ 	wlr_scene_node_set_enabled(&root->layers.shell_top->node, !fs);
+ 	wlr_scene_node_set_enabled(&root->layers.fullscreen->node, !fs);
+ 
+diff --git a/sway/input/drag_style.c b/sway/input/drag_style.c
+new file mode 100644
+index 0000000..9a505a5
+--- /dev/null
++++ b/sway/input/drag_style.c
+@@ -0,0 +1,303 @@
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++#include <wayland-server-core.h>
++#include "sway/config.h"
++#include "sway/input/drag_style.h"
++#include "sway/input/seat.h"
++#include "sway/server.h"
++#include "sway/sway_text_node.h"
++#include "util.h"
++
++enum {
++	RING_WIDTH = 2,
++	GLOW_SIGMA = 16,
++	CHIP_HEIGHT = 28,
++	CHIP_PAD = 14,
++	MOVE_MS = 150,
++	FADE_MS = 120,
++	CONFIRM_MS = 280,
++};
++
++struct zone_geometry {
++	double x, y, width, height, alpha;
++};
++
++struct dmon_drop_zone {
++	struct sway_seat *seat;
++	struct wlr_scene_tree *tree;
++	struct wlr_scene_shadow *glow;
++	struct wlr_scene_rect *ring;
++	struct wlr_scene_blur *blur;
++	struct wlr_scene_rect *tint;
++	struct wlr_scene_tree *chip;
++	struct wlr_scene_rect *chip_face;
++	struct sway_text_node *chip_text;
++	struct wl_event_source *timer;
++
++	struct zone_geometry from, to, now;
++	uint32_t started, duration;
++	int radius;
++	bool shown, confirming;
++	char label[64];
++	float accent[4], face[4];
++};
++
++static double ease_out_cubic(double t) {
++	return 1 - pow(1 - t, 3);
++}
++
++static void with_alpha(float out[4], const float color[4], float alpha) {
++	out[0] = color[0];
++	out[1] = color[1];
++	out[2] = color[2];
++	out[3] = alpha;
++}
++
++static void draw(struct dmon_drop_zone *zone) {
++	struct zone_geometry *g = &zone->now;
++	int x = lround(g->x), y = lround(g->y);
++	int w = lround(g->width), h = lround(g->height);
++	if (w < 2 * RING_WIDTH + 2 || h < 2 * RING_WIDTH + 2 || g->alpha <= 0.01) {
++		wlr_scene_node_set_enabled(&zone->tree->node, false);
++		return;
++	}
++	wlr_scene_node_set_enabled(&zone->tree->node, true);
++	wlr_scene_node_set_position(&zone->tree->node, x, y);
++
++	int r = MIN(zone->radius, MIN(w / 2, h / 2));
++	int inner_r = MAX(0, r - RING_WIDTH);
++	float a = g->alpha;
++	float color[4];
++
++	// Glow: an accent halo that only lives outside the panel.
++	wlr_scene_node_set_position(&zone->glow->node, -GLOW_SIGMA, -GLOW_SIGMA);
++	wlr_scene_shadow_set_size(zone->glow, w + GLOW_SIGMA * 2, h + GLOW_SIGMA * 2);
++	wlr_scene_shadow_set_corner_radius(zone->glow, r);
++	wlr_scene_shadow_set_clipped_region(zone->glow, (struct clipped_region) {
++		.corners = corner_radii_all(r),
++		.area = { GLOW_SIGMA, GLOW_SIGMA, w, h },
++	});
++	with_alpha(color, zone->accent, 0.42f * a);
++	wlr_scene_shadow_set_color(zone->glow, color);
++
++	wlr_scene_node_set_position(&zone->blur->node, RING_WIDTH, RING_WIDTH);
++	wlr_scene_blur_set_size(zone->blur, w - RING_WIDTH * 2, h - RING_WIDTH * 2);
++	wlr_scene_blur_set_corner_radii(zone->blur, corner_radii_all(inner_r));
++	wlr_scene_blur_set_alpha(zone->blur, a);
++
++	// Ring: a hollow accent outline around the glass.
++	wlr_scene_rect_set_size(zone->ring, w, h);
++	wlr_scene_rect_set_corner_radii(zone->ring, corner_radii_all(r));
++	wlr_scene_rect_set_clipped_region(zone->ring, (struct clipped_region) {
++		.corners = corner_radii_all(inner_r),
++		.area = { RING_WIDTH, RING_WIDTH, w - RING_WIDTH * 2, h - RING_WIDTH * 2 },
++	});
++	with_alpha(color, zone->accent, 0.92f * a);
++	wlr_scene_rect_set_color(zone->ring, color);
++
++	// Tint: the theme's window background with a breath of accent on top.
++	wlr_scene_node_set_position(&zone->tint->node, RING_WIDTH, RING_WIDTH);
++	wlr_scene_rect_set_size(zone->tint, w - RING_WIDTH * 2, h - RING_WIDTH * 2);
++	wlr_scene_rect_set_corner_radii(zone->tint, corner_radii_all(inner_r));
++	float mix[4];
++	for (int i = 0; i < 3; ++i) {
++		mix[i] = zone->face[i] * 0.78f + zone->accent[i] * 0.22f;
++	}
++	with_alpha(color, mix, 0.38f * a);
++	wlr_scene_rect_set_color(zone->tint, color);
++
++	// Chip: a small pill naming the action, centred, when there is room.
++	bool chip = zone->chip_text && zone->label[0] && !zone->confirming;
++	int chip_w = chip ? zone->chip_text->width + CHIP_PAD * 2 : 0;
++	chip = chip && w >= chip_w + 24 && h >= CHIP_HEIGHT + 24;
++	wlr_scene_node_set_enabled(&zone->chip->node, chip);
++	if (chip) {
++		wlr_scene_node_set_position(&zone->chip->node,
++				(w - chip_w) / 2, (h - CHIP_HEIGHT) / 2);
++		wlr_scene_rect_set_size(zone->chip_face, chip_w, CHIP_HEIGHT);
++		wlr_scene_rect_set_corner_radii(zone->chip_face,
++				corner_radii_all(CHIP_HEIGHT / 2));
++		with_alpha(color, zone->face, 0.90f * a);
++		wlr_scene_rect_set_color(zone->chip_face, color);
++		wlr_scene_node_set_position(zone->chip_text->node, CHIP_PAD,
++				MAX(0, (CHIP_HEIGHT - zone->chip_text->height) / 2));
++		struct wlr_scene_buffer *text = wlr_scene_buffer_from_node(zone->chip_text->node);
++		if (text) {
++			wlr_scene_buffer_set_opacity(text, a);
++		}
++	}
++}
++
++static void free_zone(struct dmon_drop_zone *zone) {
++	if (!zone) {
++		return;
++	}
++	if (zone->timer) {
++		wl_event_source_remove(zone->timer);
++	}
++	wlr_scene_node_destroy(&zone->tree->node);
++	free(zone);
++}
++
++static int tick(void *data) {
++	struct dmon_drop_zone *zone = data;
++	uint32_t elapsed = get_current_time_in_msec() - zone->started;
++	double t = zone->duration ? fmin(1.0, (double)elapsed / zone->duration) : 1.0;
++	double e = ease_out_cubic(t);
++	zone->now.x = zone->from.x + (zone->to.x - zone->from.x) * e;
++	zone->now.y = zone->from.y + (zone->to.y - zone->from.y) * e;
++	zone->now.width = zone->from.width + (zone->to.width - zone->from.width) * e;
++	zone->now.height = zone->from.height + (zone->to.height - zone->from.height) * e;
++	zone->now.alpha = zone->from.alpha + (zone->to.alpha - zone->from.alpha) * e;
++
++	if (t >= 1 && zone->confirming) {
++		struct sway_seat *seat = zone->seat;
++		if (seat->drop_zone_feedback == zone) {
++			seat->drop_zone_feedback = NULL;
++		}
++		free_zone(zone);
++		return 0;
++	}
++	draw(zone);
++	if (t < 1) {
++		wl_event_source_timer_update(zone->timer, 8);
++	}
++	return 0;
++}
++
++static void animate_to(struct dmon_drop_zone *zone, struct zone_geometry to,
++		uint32_t duration) {
++	zone->from = zone->now;
++	zone->to = to;
++	if (!config->animation_duration_ms || !duration) {
++		zone->now = to;
++		zone->duration = 0;
++		if (zone->timer) {
++			wl_event_source_timer_update(zone->timer, 0);
++		}
++		draw(zone);
++		return;
++	}
++	if (!zone->timer) {
++		zone->timer = wl_event_loop_add_timer(server.wl_event_loop, tick, zone);
++	}
++	if (!zone->timer) {
++		zone->now = to;
++		draw(zone);
++		return;
++	}
++	zone->started = get_current_time_in_msec();
++	zone->duration = duration;
++	tick(zone);
++}
++
++struct dmon_drop_zone *dmon_drop_zone_create(struct wlr_scene_tree *parent) {
++	struct dmon_drop_zone *zone = calloc(1, sizeof(*zone));
++	if (!zone) {
++		return NULL;
++	}
++	memcpy(zone->accent, config->border_colors.focused.indicator, sizeof(zone->accent));
++	memcpy(zone->face, config->border_colors.focused.background, sizeof(zone->face));
++	float clear[4] = {0, 0, 0, 0};
++
++	zone->tree = wlr_scene_tree_create(parent);
++	if (!zone->tree) {
++		free(zone);
++		return NULL;
++	}
++	zone->glow = wlr_scene_shadow_create(zone->tree, 0, 0, 0, GLOW_SIGMA, clear);
++	// The blur samples whatever is under it, so it goes first and the ring
++	// is drawn on top as a hollow outline.
++	zone->blur = wlr_scene_blur_create(zone->tree, 0, 0);
++	zone->tint = wlr_scene_rect_create(zone->tree, 0, 0, clear);
++	zone->ring = wlr_scene_rect_create(zone->tree, 0, 0, clear);
++	zone->chip = wlr_scene_tree_create(zone->tree);
++	zone->chip_face = zone->chip ? wlr_scene_rect_create(zone->chip, 0, 0, clear) : NULL;
++	if (!zone->glow || !zone->ring || !zone->blur || !zone->tint || !zone->chip_face) {
++		free_zone(zone);
++		return NULL;
++	}
++	zone->chip_text = sway_text_node_create(zone->chip, "",
++			config->border_colors.focused.text, false);
++	wlr_scene_node_set_enabled(&zone->tree->node, false);
++	return zone;
++}
++
++void dmon_drop_zone_show(struct dmon_drop_zone *zone, const struct wlr_box *box,
++		int corner_radius, const char *label) {
++	if (!zone || zone->confirming) {
++		return;
++	}
++	label = label ? label : "";
++	if (strncmp(zone->label, label, sizeof(zone->label) - 1)) {
++		snprintf(zone->label, sizeof(zone->label), "%s", label);
++		if (zone->chip_text) {
++			sway_text_node_set_text(zone->chip_text, zone->label);
++		}
++	}
++	zone->radius = MAX(corner_radius, 6);
++
++	struct zone_geometry to = { box->x, box->y, box->width, box->height, 1.0 };
++	bool same = zone->shown && to.x == zone->to.x && to.y == zone->to.y &&
++		to.width == zone->to.width && to.height == zone->to.height &&
++		zone->to.alpha == 1.0;
++	if (same) {
++		draw(zone);
++		return;
++	}
++	if (!zone->shown || zone->now.alpha <= 0.01) {
++		// Enter: grow out of a slightly smaller, transparent panel.
++		double inset = fmin(box->width, box->height) * 0.06;
++		zone->now = (struct zone_geometry) {
++			box->x + inset, box->y + inset,
++			box->width - inset * 2, box->height - inset * 2, 0.0,
++		};
++	}
++	zone->shown = true;
++	animate_to(zone, to, MOVE_MS);
++}
++
++void dmon_drop_zone_hide(struct dmon_drop_zone *zone) {
++	if (!zone || zone->confirming || !zone->shown) {
++		return;
++	}
++	zone->shown = false;
++	struct zone_geometry to = zone->to;
++	to.alpha = 0;
++	animate_to(zone, to, FADE_MS);
++}
++
++void dmon_drop_zone_destroy(struct dmon_drop_zone *zone) {
++	free_zone(zone);
++}
++
++void dmon_drop_zone_clear_feedback(struct sway_seat *seat) {
++	free_zone(seat->drop_zone_feedback);
++	seat->drop_zone_feedback = NULL;
++}
++
++void dmon_drop_zone_release(struct sway_seat *seat, struct dmon_drop_zone *zone,
++		bool dropped) {
++	if (!zone) {
++		return;
++	}
++	if (!zone->shown || zone->now.alpha <= 0.01 || !config->animation_duration_ms) {
++		free_zone(zone);
++		return;
++	}
++	dmon_drop_zone_clear_feedback(seat);
++	seat->drop_zone_feedback = zone;
++	zone->seat = seat;
++	zone->confirming = true;
++	struct zone_geometry to = zone->to;
++	to.alpha = 0;
++	if (dropped) {
++		// Ripple: the panel swells a touch and dissolves as the window settles.
++		to.x -= 6;
++		to.y -= 6;
++		to.width += 12;
++		to.height += 12;
++	}
++	animate_to(zone, to, dropped ? CONFIRM_MS : FADE_MS);
++}
+diff --git a/sway/input/seat.c b/sway/input/seat.c
+index 1134dbc..a46b178 100644
+--- a/sway/input/seat.c
++++ b/sway/input/seat.c
+@@ -19,6 +19,7 @@
+ #include "sway/config.h"
+ #include "sway/scene_descriptor.h"
+ #include "sway/input/cursor.h"
++#include "sway/input/drag_style.h"
+ #include "sway/input/input-manager.h"
+ #include "sway/input/keyboard.h"
+ #include "sway/input/libinput.h"
+@@ -75,6 +76,7 @@ static void handle_seat_destroy(struct wl_listener *listener, void *data) {
+ 	struct sway_seat *seat = wl_container_of(listener, seat, destroy);
+ 	workspace_clear_drop(seat);
+ 	workspace_clear_feedback(seat);
++	dmon_drop_zone_clear_feedback(seat);
+ 
+ 	if (seat == config->handler_context.seat) {
+ 		config->handler_context.seat = input_manager_get_default_seat();
+diff --git a/sway/input/seatop_move_floating.c b/sway/input/seatop_move_floating.c
+index 18679dc..ca1a41b 100644
+--- a/sway/input/seatop_move_floating.c
++++ b/sway/input/seatop_move_floating.c
+@@ -1,25 +1,152 @@
++#include <math.h>
+ #include <wlr/types/wlr_cursor.h>
++#include <wlr/types/wlr_output_layout.h>
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/cursor.h"
++#include "sway/input/drag_style.h"
+ #include "sway/input/seat.h"
+ #include "sway/input/workspace_drop.h"
++#include "sway/output.h"
++#include "sway/tree/arrange.h"
++#include "sway/tree/root.h"
++#include "sway/tree/workspace.h"
++
++// How close (layout px) the cursor must be to a screen edge to offer a snap.
++#define SNAP_EDGE 4
++// Share of the edge height, at each end, that snaps to a quarter instead of
++// a half.
++#define SNAP_CORNER 0.22
+ 
+ struct seatop_move_floating_event {
+ 	struct sway_container *con;
+ 	double dx, dy; // cursor offset in container
++	bool moved;
++	bool snapping;
++	struct wlr_box snap;
++	struct dmon_drop_zone *zone;
+ };
+ 
++static void border_extents(struct sway_container *con, int *side, int *top) {
++	*side = 0;
++	*top = 0;
++	if (con->pending.border != B_CSD && !con->pending.fullscreen_mode) {
++		*side = con->pending.border_thickness * (con->pending.border != B_NONE);
++		*top = con->pending.border == B_NORMAL ? (int)container_titlebar_height() : *side;
++	}
++}
++
++// Edge snap target for the cursor, or false when the cursor is not resting
++// against an outer screen edge.
++static bool snap_target(struct sway_seat *seat, struct sway_container *con,
++		struct wlr_box *out, const char **label) {
++	if (!con->view || con->pending.fullscreen_mode || con->scratchpad) {
++		return false;
++	}
++	struct wlr_cursor *cursor = seat->cursor->cursor;
++	struct wlr_output *wlr_output =
++		wlr_output_layout_output_at(root->output_layout, cursor->x, cursor->y);
++	if (!wlr_output || !wlr_output->data) {
++		return false;
++	}
++	struct wlr_box obox;
++	wlr_output_layout_get_box(root->output_layout, wlr_output, &obox);
++	bool left = cursor->x <= obox.x + SNAP_EDGE &&
++		!wlr_output_layout_output_at(root->output_layout, obox.x - 1, cursor->y);
++	bool right = cursor->x >= obox.x + obox.width - 1 - SNAP_EDGE &&
++		!wlr_output_layout_output_at(root->output_layout,
++			obox.x + obox.width + 1, cursor->y);
++	if (!left && !right) {
++		return false;
++	}
++	struct sway_workspace *ws = output_get_active_workspace(wlr_output->data);
++	if (!ws || ws->width < 200 || ws->height < 200) {
++		return false;
++	}
++	int gap = ws->gaps_inner;
++	int half_w = (ws->width - gap) / 2;
++	int half_h = (ws->height - gap) / 2;
++	*out = (struct wlr_box){
++		.x = left ? ws->x : ws->x + ws->width - half_w,
++		.y = ws->y,
++		.width = half_w,
++		.height = ws->height,
++	};
++	double rel = (cursor->y - ws->y) / ws->height;
++	if (rel < SNAP_CORNER) {
++		out->height = half_h;
++		*label = left ? "Snap top left" : "Snap top right";
++	} else if (rel > 1 - SNAP_CORNER) {
++		out->y = ws->y + ws->height - half_h;
++		out->height = half_h;
++		*label = left ? "Snap bottom left" : "Snap bottom right";
++	} else {
++		*label = left ? "Snap left" : "Snap right";
++	}
++	return true;
++}
++
++static void apply_snap(struct sway_container *con, const struct wlr_box *box) {
++	int side, top;
++	border_extents(con, &side, &top);
++	if (box->width <= side * 2 || box->height <= top + side) {
++		return;
++	}
++	if (!con->dmon_snapped) {
++		con->dmon_unsnap_width = con->pending.content_width;
++		con->dmon_unsnap_height = con->pending.content_height;
++	}
++	con->dmon_snapped = true;
++	con->pending.content_x = box->x + side;
++	con->pending.content_y = box->y + top;
++	con->pending.content_width = box->width - side * 2;
++	con->pending.content_height = box->height - top - side;
++	container_set_geometry_from_content(con);
++	// Moving to its own spot lets the container find its output again.
++	container_floating_move_to(con, con->pending.x, con->pending.y);
++	arrange_container(con);
++}
++
++// A snapped window torn off its edge gets its old size back, keeping the
++// grab point under the cursor at the same relative spot.
++static void unsnap(struct seatop_move_floating_event *e) {
++	struct sway_container *con = e->con;
++	if (!con->dmon_snapped || !con->view) {
++		con->dmon_snapped = false;
++		return;
++	}
++	con->dmon_snapped = false;
++	int old_w = con->pending.width, old_h = con->pending.height;
++	con->pending.content_width = con->dmon_unsnap_width;
++	con->pending.content_height = con->dmon_unsnap_height;
++	container_set_geometry_from_content(con);
++	if (old_w > 0) {
++		e->dx = e->dx * con->pending.width / old_w;
++	}
++	if (old_h > 0 && e->dy > con->pending.height) {
++		e->dy = e->dy * con->pending.height / old_h;
++	}
++	arrange_container(con);
++}
++
+ static void finalize_move(struct sway_seat *seat) {
+ 	struct seatop_move_floating_event *e = seat->seatop_data;
+ 
+ 	// We "move" the container to its own location
+ 	// so it discovers its output again.
+-	if (!workspace_finish_drop(seat, e->con)) {
++	bool dropped = false;
++	if (workspace_finish_drop(seat, e->con)) {
++		dropped = false;
++	} else if (e->snapping) {
++		apply_snap(e->con, &e->snap);
++		dropped = true;
++	} else {
+ 		container_floating_move_to(e->con, e->con->pending.x, e->con->pending.y);
+ 	}
+ 	transaction_commit_dirty();
+ 
+ 	e->con->animation_state.seat_is_moving_float = false;
++	dmon_drop_zone_release(seat, e->zone, dropped);
++	e->zone = NULL;
+ 
+ 	seatop_begin_default(seat);
+ }
+@@ -44,12 +171,25 @@ static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
+ 	struct wlr_cursor *cursor = seat->cursor->cursor;
+ 
+ 	e->con->animation_state.seat_is_moving_float = true;
++	if (!e->moved) {
++		e->moved = true;
++		unsnap(e);
++	}
+ 
+ 	struct wlr_surface *surface = NULL;
+ 	double x = 0, y = 0;
+ 	node_at_coords(seat, cursor->x, cursor->y, &surface, &x, &y);
+ 	workspace_preview_drop(seat, e->con, surface, x, y);
+ 	container_floating_move_to(e->con, cursor->x - e->dx, cursor->y - e->dy);
++
++	const char *label = NULL;
++	e->snapping = snap_target(seat, e->con, &e->snap, &label);
++	if (e->snapping) {
++		int radius = e->con->corner_radius + e->con->pending.border_thickness;
++		dmon_drop_zone_show(e->zone, &e->snap, radius, label);
++	} else {
++		dmon_drop_zone_hide(e->zone);
++	}
+ 	transaction_commit_dirty();
+ }
+ 
+@@ -60,11 +200,18 @@ static void handle_unref(struct sway_seat *seat, struct sway_container *con) {
+ 	}
+ }
+ 
++static void handle_end(struct sway_seat *seat) {
++	struct seatop_move_floating_event *e = seat->seatop_data;
++	dmon_drop_zone_release(seat, e->zone, false);
++	e->zone = NULL;
++}
++
+ static const struct sway_seatop_impl seatop_impl = {
+ 	.button = handle_button,
+ 	.pointer_motion = handle_pointer_motion,
+ 	.tablet_tool_tip = handle_tablet_tool_tip,
+ 	.unref = handle_unref,
++	.end = handle_end,
+ };
+ 
+ void seatop_begin_move_floating(struct sway_seat *seat,
+@@ -80,6 +227,9 @@ void seatop_begin_move_floating(struct sway_seat *seat,
+ 	e->con = con;
+ 	e->dx = cursor->cursor->x - con->pending.x;
+ 	e->dy = cursor->cursor->y - con->pending.y;
++	// The snap zone sits under floating windows, so the one being dragged
++	// hovers above its preview.
++	e->zone = dmon_drop_zone_create(root->layers.drop_zone);
+ 
+ 	con->animation_state.seat_is_moving_float = true;
+ 
+diff --git a/sway/input/seatop_move_tiling.c b/sway/input/seatop_move_tiling.c
+index 07bf912..a6ae67a 100644
+--- a/sway/input/seatop_move_tiling.c
++++ b/sway/input/seatop_move_tiling.c
+@@ -3,6 +3,7 @@
+ #include <wlr/util/edges.h>
+ #include "sway/desktop/transaction.h"
+ #include "sway/input/cursor.h"
++#include "sway/input/drag_style.h"
+ #include "sway/input/seat.h"
+ #include "sway/input/workspace_drop.h"
+ #include "sway/ipc-server.h"
+@@ -27,15 +28,44 @@ struct seatop_move_tiling_event {
+ 	bool threshold_reached;
+ 	bool split_target;
+ 	bool insert_after_target;
+-	struct wlr_scene_rect *indicator_rect;
+-	struct wlr_scene_blur *indicator_blur;
++	struct dmon_drop_zone *zone;
++	float saved_alpha;
++	bool dimmed;
+ };
+ 
++// The window being dragged fades back so the drop zone reads as the subject.
++#define DRAG_SOURCE_ALPHA 0.55f
++
++static void set_container_alpha(struct sway_container *con, float alpha) {
++	con->alpha = alpha;
++	output_configure_scene(NULL, &con->scene_tree->node, false, NULL);
++	container_update(con);
++}
++
++static void dim_source(struct seatop_move_tiling_event *e) {
++	if (e->dimmed || !e->con) {
++		return;
++	}
++	e->saved_alpha = e->con->alpha;
++	e->dimmed = true;
++	set_container_alpha(e->con, e->saved_alpha * DRAG_SOURCE_ALPHA);
++}
++
++static void undim_source(struct seatop_move_tiling_event *e) {
++	if (!e->dimmed || !e->con) {
++		return;
++	}
++	e->dimmed = false;
++	if (!e->con->node.destroying) {
++		set_container_alpha(e->con, e->saved_alpha);
++	}
++}
++
+ static void handle_end(struct sway_seat *seat) {
+ 	struct seatop_move_tiling_event *e = seat->seatop_data;
+-	wlr_scene_node_destroy(&e->indicator_rect->node);
+-	wlr_scene_node_destroy(&e->indicator_blur->node);
+-	e->indicator_rect = NULL;
++	undim_source(e);
++	dmon_drop_zone_release(seat, e->zone, false);
++	e->zone = NULL;
+ }
+ 
+ static void handle_motion_prethreshold(struct sway_seat *seat) {
+@@ -58,6 +88,7 @@ static void handle_motion_prethreshold(struct sway_seat *seat) {
+ 	if ((cx - sx) * (cx - sx) + (cy - sy) * (cy - sy) > threshold) {
+ 		e->threshold_reached = true;
+ 		cursor_set_image(seat->cursor, "grab", NULL);
++		dim_source(e);
+ 	}
+ }
+ 
+@@ -154,12 +185,23 @@ static bool split_titlebar(struct sway_node *node, struct sway_container *avoid,
+ 	return false;
+ }
+ 
+-static void update_indicator(struct seatop_move_tiling_event *e, struct wlr_box *box) {
+-	wlr_scene_node_set_position(&e->indicator_rect->node, box->x, box->y);
+-	wlr_scene_rect_set_size(e->indicator_rect, box->width, box->height);
++static const char *edge_label(enum wlr_edges edge, bool view) {
++	switch (edge) {
++	case WLR_EDGE_TOP:
++		return view ? "Place above" : "Insert above";
++	case WLR_EDGE_BOTTOM:
++		return view ? "Place below" : "Insert below";
++	case WLR_EDGE_LEFT:
++		return view ? "Place left" : "Insert left";
++	case WLR_EDGE_RIGHT:
++		return view ? "Place right" : "Insert right";
++	default:
++		return view ? "Swap" : "Move here";
++	}
++}
+ 
+-	wlr_scene_node_set_position(&e->indicator_blur->node, box->x, box->y);
+-	wlr_scene_blur_set_size(e->indicator_blur, box->width, box->height);
++static void update_indicator(struct seatop_move_tiling_event *e, struct wlr_box *box,
++		const char *label) {
+ 
+ 	int corner_radius = config->corner_radius;
+ 	if (e->con) {
+@@ -171,9 +213,7 @@ static void update_indicator(struct seatop_move_tiling_event *e, struct wlr_box
+ 		}
+ 	}
+ 
+-	int corner_radius_real = MIN(corner_radius, MIN(box->width / 2, box->height / 2));
+-	wlr_scene_rect_set_corner_radii(e->indicator_rect, corner_radii_all(corner_radius_real));
+-	wlr_scene_blur_set_corner_radii(e->indicator_blur, corner_radii_all(corner_radius_real));
++	dmon_drop_zone_show(e->zone, box, corner_radius, label);
+ }
+ 
+ static void handle_motion_postthreshold(struct sway_seat *seat) {
+@@ -200,7 +240,7 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
+ 
+ 		struct wlr_box drop_box;
+ 		workspace_get_box(node->sway_workspace, &drop_box);
+-		update_indicator(e, &drop_box);
++		update_indicator(e, &drop_box, "Move here");
+ 		return;
+ 	}
+ 
+@@ -234,7 +274,7 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
+ 			e->split_target = true;
+ 		}
+ 		e->target_edge = WLR_EDGE_NONE;
+-		update_indicator(e, &drop_box);
++		update_indicator(e, &drop_box, "Add as tab");
+ 		return;
+ 	}
+ 
+@@ -281,7 +321,7 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
+ 				e->target_node = node_get_parent(&e->con->node);
+ 			}
+ 			e->target_edge = edge;
+-			update_indicator(e, &box);
++			update_indicator(e, &box, edge_label(edge, false));
+ 			return;
+ 		}
+ 		con = con->pending.parent;
+@@ -324,7 +364,7 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
+ 
+ 	e->target_node = node;
+ 	resize_box(&drop_box, e->target_edge, thickness);
+-	update_indicator(e, &drop_box);
++	update_indicator(e, &drop_box, edge_label(e->target_edge, true));
+ }
+ 
+ static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
+@@ -334,8 +374,9 @@ static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
+ 	}
+ 	if (e->threshold_reached) {
+ 		handle_motion_postthreshold(seat);
+-		wlr_scene_node_set_enabled(&e->indicator_rect->node, e->target_node != NULL);
+-		wlr_scene_node_set_enabled(&e->indicator_blur->node, e->target_node != NULL);
++		if (!e->target_node) {
++			dmon_drop_zone_hide(e->zone);
++		}
+ 	}
+ 	transaction_commit_dirty();
+ }
+@@ -434,6 +475,8 @@ static void finalize_move(struct sway_seat *seat) {
+ 	}
+ 
+ 	transaction_commit_dirty();
++	dmon_drop_zone_release(seat, e->zone, true);
++	e->zone = NULL;
+ 	seatop_begin_default(seat);
+ }
+ 
+@@ -481,23 +524,8 @@ void seatop_begin_move_tiling_threshold(struct sway_seat *seat,
+ 		return;
+ 	}
+ 
+-	const float *indicator = config->border_colors.focused.indicator;
+-	float color[4] = {
+-		indicator[0] * .5,
+-		indicator[1] * .5,
+-		indicator[2] * .5,
+-		indicator[3] * .5,
+-	};
+-
+-	e->indicator_blur = wlr_scene_blur_create(seat->scene_tree, 0, 0);
+-	if (!e->indicator_blur) {
+-		free(e);
+-		return;
+-	}
+-
+-	e->indicator_rect = wlr_scene_rect_create(seat->scene_tree, 0, 0, color);
+-	if (!e->indicator_rect) {
+-		wlr_scene_node_destroy(&e->indicator_blur->node);
++	e->zone = dmon_drop_zone_create(seat->scene_tree);
++	if (!e->zone) {
+ 		free(e);
+ 		return;
+ 	}
+@@ -523,5 +551,6 @@ void seatop_begin_move_tiling(struct sway_seat *seat,
+ 	if (e) {
+ 		e->threshold_reached = true;
+ 		cursor_set_image(seat->cursor, "grab", NULL);
++		dim_source(e);
+ 	}
+ }
+diff --git a/sway/meson.build b/sway/meson.build
+index 6120968..ee95dae 100644
+--- a/sway/meson.build
++++ b/sway/meson.build
+@@ -33,6 +33,7 @@ sway_sources = files(
+ 	'input/seatop_down.c',
+ 	'input/seatop_move_floating.c',
+ 	'input/workspace_drop.c',
++	'input/drag_style.c',
+ 	'input/seatop_move_tiling.c',
+ 	'input/seatop_resize_floating.c',
+ 	'input/seatop_resize_tiling.c',
+diff --git a/sway/tree/root.c b/sway/tree/root.c
+index 7a5bac4..81331f1 100644
+--- a/sway/tree/root.c
++++ b/sway/tree/root.c
+@@ -45,6 +45,7 @@ struct sway_root *root_create(struct wl_display *wl_display) {
+ 	root->layers.shell_bottom = alloc_scene_tree(root->layer_tree, &failed);
+ 	root->layers.blur_tree = alloc_scene_tree(root->layer_tree, &failed);
+ 	root->layers.tiling = alloc_scene_tree(root->layer_tree, &failed);
++	root->layers.drop_zone = alloc_scene_tree(root->layer_tree, &failed);
+ 	root->layers.floating = alloc_scene_tree(root->layer_tree, &failed);
+ 	root->layers.shell_top = alloc_scene_tree(root->layer_tree, &failed);
+ 	root->layers.fullscreen = alloc_scene_tree(root->layer_tree, &failed);
+@@ -61,6 +62,10 @@ struct sway_root *root_create(struct wl_display *wl_display) {
+ 			SWAY_SCENE_DESC_NON_INTERACTIVE, (void *)1)) {
+ 		failed = true;
+ 	}
++	if (!failed && !scene_descriptor_assign(&root->layers.drop_zone->node,
++			SWAY_SCENE_DESC_NON_INTERACTIVE, (void *)1)) {
++		failed = true;
++	}
+ 
+ 	if (failed) {
+ 		wlr_scene_node_destroy(&root_scene->tree.node);

@@ -55,11 +55,9 @@ exec sh -c '[ -x /usr/lib/pam_kwallet_init ] && /usr/lib/pam_kwallet_init'
 # without this, every sway reload kills Electron tray icons - and OpenWhispr's
 # control menu with them. Must start before waybar.
 exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" sni-watcher
-exec_always sh -c 'tokens="${XDG_CONFIG_HOME:-$HOME/.config}/dmon/theme/tokens.json"; if [ -f "$tokens" ]; then mode="$(jq -r .mode "$tokens" 2>/dev/null || (grep -q mode...light "$tokens" && echo light || echo dark))"; [ "$mode" = light ] || mode=dark; gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode"; cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)"; if [ "$mode" = light ]; then case "$cur" in *Adwaita-dark*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita;; *Breeze-Dark*) gsettings set org.gnome.desktop.interface gtk-theme Breeze;; esac; else case "$cur" in *Adwaita-dark*|*Breeze-Dark*) ;; *Adwaita*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark;; *Breeze*) gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark;; esac; fi; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark; fi'
+exec_always sh -c 'tokens="${XDG_CONFIG_HOME:-$HOME/.config}/dmon/theme/tokens.json"; if [ -f "$tokens" ]; then m="$(jq -r .mode "$tokens" 2>/dev/null || (grep -q mode...light "$tokens" && echo light || echo dark))"; [ "$m" = light ] || m=dark; gsettings set org.gnome.desktop.interface color-scheme "prefer-$m"; gsettings set org.gnome.desktop.interface icon-theme "WhiteSur-$m"; cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)"; if [ "$m" = light ]; then case "$cur" in *Adwaita-dark*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita;; *Breeze-Dark*) gsettings set org.gnome.desktop.interface gtk-theme Breeze;; esac; else case "$cur" in *Adwaita-dark*|*Breeze-Dark*) ;; *Adwaita*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark;; *Breeze*) gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark;; esac; fi; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; gsettings set org.gnome.desktop.interface icon-theme WhiteSur-dark; gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark; fi'
 # The sway bar lives in ~/.config/sway/waybar so the Hyprland waybar setup in
 # ~/.config/waybar stays untouched.
-# Lion roar when the desktop starts (exec, not exec_always: not replayed on reload). Delete this line to mute.
-exec sh -c 'f="${XDG_DATA_HOME:-$HOME/.local/share}/dmon/assets/sounds/dmon-roar.wav"; [ -f "$f" ] && exec pw-play --volume 0.6 "$f"'
 # waybar-run.sh shields the bar from early refresh signals and restarts it if it dies.
 exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar-run.sh"
 # mako owns notifications in sway; swaync (Hyprland's daemon) is D-Bus
@@ -115,7 +113,8 @@ bindsym --release --no-repeat Super_L exec "${XDG_CONFIG_HOME:-$HOME/.config}/sw
 bindsym $mod+space exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub
 bindsym $mod+Tab exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" hub --section workspaces
 bindsym $mod+d exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar/scripts/popup.sh" launcher
-bindsym $mod+j exec sh -c 'PATH="$HOME/.local/bin:$PATH" exec dmon-jarvis'
+bindsym --no-repeat $mod+a exec sh -c 'PATH="$HOME/.local/bin:$PATH" exec dmon-jarvis --toggle'
+bindsym --no-repeat $mod+Alt+j exec sh -c 'PATH="$HOME/.local/bin:$PATH" exec dmon-jarvis --toggle'
 
 ### CLOSE WINDOW
 bindsym $mod+q kill
@@ -176,7 +175,7 @@ bindsym Ctrl+Print exec /home/ravi/.config/sway/screenshot.sh clip
 bindsym $mod+Shift+s exec /home/ravi/.config/sway/screenshot.sh area-copy
 ### CUSTOM APP BINDINGS
 bindsym $mod+b exec /home/ravi/.config/sway/launch.sh Firefox firefox firefox firefox
-bindsym $mod+e exec /home/ravi/.config/sway/launch.sh Files dmon-files org.dmon.Files dmon-files
+bindsym $mod+e exec /home/ravi/.config/sway/launch.sh Files org.gnome.Nautilus org.gnome.Nautilus nautilus
 bindsym $mod+Shift+m exec /home/ravi/.config/sway/launch.sh Thunderbird thunderbird thunderbird thunderbird  # email client
 bindsym $mod+Shift+v exec /home/ravi/.config/sway/launch.sh 'VS Code' vscode 'code,visual studio code' code         # VS Code
 bindsym $mod+Shift+d exec /home/ravi/.config/sway/launch.sh Discord discord discord discord      # or any app
@@ -261,6 +260,7 @@ for_window [app_id="^xdg-desktop-portal-"] floating enable, resize set 900 620, 
 for_window [app_id="^(pavucontrol|nm-connection-editor|blueman-manager|polkit-gnome-authentication-agent-1|lxqt-policykit-agent)$"] floating enable, move position center
 for_window [app_id="^org[.]kde[.]polkit-kde-authentication-agent-1$"] floating enable, move position center, exec /home/ravi/.config/sway/polkit-center.sh
 for_window [app_id="^(org\.gnome\.Calculator|gnome-calculator|galculator|qalculate-gtk)$"] floating enable, move position center
+for_window [title="^(LocalMind Calculator|Dmon Calculator)$"] floating enable, resize set 316 514, move position center
 for_window [title="^Picture-in-Picture$"] floating enable, sticky enable
 for_window [app_id="^org[.]dmon[.]Gaming$"] floating enable, move position center
 

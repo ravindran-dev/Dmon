@@ -199,7 +199,7 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
         ("version", conf::VERSION.into()),
         ("lockscreen", util::config_home().join("sway/graphite/lockscreen.png").display().to_string()),
         ("qt_theme", pick("Light", "Dark")),
-        ("qt_icon_theme", pick("breeze", "breeze-dark")),
+        ("qt_icon_theme", pick("WhiteSur-light", "WhiteSur-dark")),
         // Light terminals stay see-through but a bit less, so dark wallpaper areas do
         // not grey them out. The contrast floor rescues programs that draw pale text.
         ("wave_opacity", if t.id == "clay" { "0.92" } else { "0.14" }.into()),
@@ -563,7 +563,11 @@ const GTK_PAIRS: &[(&str, &str)] = &[
     ("Breeze", "Breeze-Dark"),
     ("Flat-Remix-GTK-Blue-Light", "Flat-Remix-GTK-Blue-Dark"),
 ];
-const ICON_PAIRS: &[(&str, &str)] = &[("breeze", "breeze-dark"), ("Adwaita", "Adwaita")];
+const ICON_PAIRS: &[(&str, &str)] = &[
+    ("WhiteSur-light", "WhiteSur-dark"),
+    ("breeze", "breeze-dark"),
+    ("Adwaita", "Adwaita"),
+];
 
 fn paired(name: &str, pairs: &[(&str, &str)], dark: bool) -> String {
     let pair = pairs.iter().find(|(l, d)| *l == name || *d == name);

@@ -2,7 +2,7 @@
 use crate::host::{Handle, Popup};
 use crate::media::Island;
 use crate::ui::{self, boxed, set_class};
-use crate::{motion, sway, util};
+use crate::{motion, sway, symbols, theme, util};
 use gtk::gdk::keys::constants as key;
 use gtk::gdk_pixbuf::Pixbuf;
 use gtk::gio::{self, prelude::*};
@@ -12,7 +12,7 @@ use gtk::prelude::*;
 use gtk_layer_shell::KeyboardMode;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
@@ -69,6 +69,25 @@ struct Note {
     critical: bool,
     unread: bool,
     actions: Vec<(String, String)>,
+}
+
+impl Note {
+    fn command_status(&self) -> Option<(&str, bool)> {
+        if !self.app.eq_ignore_ascii_case("zsh") {
+            return None;
+        }
+        let summary = self.summary.strip_prefix("✗ ")
+            .or_else(|| self.summary.strip_prefix("✓ "))
+            .unwrap_or(&self.summary);
+        let (status, duration) = summary.split_once(" · ")?;
+        duration.strip_suffix('s')?.parse::<u64>().ok()?;
+        if status == "Done" {
+            Some((summary, false))
+        } else {
+            status.strip_prefix("Exit ")?.parse::<u32>().ok()?;
+            Some((summary, true))
+        }
+    }
 }
 
 fn note(item: &Value, unread: bool) -> Note {
@@ -395,21 +414,29 @@ fn icon_button(glyph: &str, tip: &str, classes: &[&str], clicked: impl Fn() + 's
 }
 
 /// The sender's icon: its desktop entry, then the notification's, then by name.
-fn app_icon(app: &str, desktop: &str, icon: &str) -> Option<Pixbuf> {
-    const SIZE: i32 = 18;
+fn app_icon(app: &str, desktop: &str, icon: &str, size: i32) -> Option<Pixbuf> {
     let theme = gtk::IconTheme::default()?;
     let force = gtk::IconLookupFlags::FORCE_SIZE;
-    let named = |name: &str| theme.has_icon(name).then(|| theme.load_icon(name, SIZE, force).ok().flatten()).flatten();
+    let named = |name: &str| theme.has_icon(name).then(|| theme.load_icon(name, size, force).ok().flatten()).flatten();
     let entry = [desktop.to_string(), app.to_lowercase().replace(' ', "-")]
         .iter()
         .filter(|d| !d.is_empty())
         .find_map(|d| gio::DesktopAppInfo::new(&format!("{}.desktop", d.trim_end_matches(".desktop")))?.icon());
-    if let Some(found) = entry.and_then(|i| theme.lookup_by_gicon(&i, SIZE, force)?.load_icon().ok()) {
-        return Some(found);
+    if let Some(gicon) = entry {
+        if let Some(file) = gicon.downcast_ref::<gio::FileIcon>() {
+            if let Some(path) = file.file().path() {
+                if let Ok(pix) = Pixbuf::from_file_at_size(path, size, size) {
+                    return Some(pix);
+                }
+            }
+        }
+        if let Some(found) = theme.lookup_by_gicon(&gicon, size, force).and_then(|info| info.load_icon().ok()) {
+            return Some(found);
+        }
     }
     let icon = icon.trim_start_matches("file://");
     if Path::new(icon).is_absolute() && Path::new(icon).exists() {
-        return Pixbuf::from_file_at_size(icon, SIZE, SIZE).ok();
+        return Pixbuf::from_file_at_size(icon, size, size).ok();
     }
     Some(icon).filter(|i| !i.is_empty()).and_then(named).or_else(|| named(&app.to_lowercase()))
 }
@@ -460,13 +487,23 @@ impl View {
                 if w.floating {
                     top.pack_start(&label("floating", &["notif-badge"], 0.0), false, false, 0);
                 }
-                add(&label(&w.app, &["win-app"], 0.0));
+                let body = boxed(gtk::Orientation::Horizontal, 10, &[]);
+                body.set_valign(gtk::Align::Center);
+                if let Some(pix) = app_icon(&w.app, &w.app, "", 32) {
+                    let img = gtk::Image::from_pixbuf(Some(&pix));
+                    img.set_valign(gtk::Align::Start);
+                    body.pack_start(&img, false, false, 0);
+                }
+                let info = boxed(gtk::Orientation::Vertical, 2, &[]);
+                info.pack_start(&label(&w.app, &["win-app"], 0.0), false, false, 0);
                 if !w.title.is_empty() {
-                    add(&wrapped(&w.title, "win-title", 0));
+                    info.pack_start(&wrapped(&w.title, "win-title", 0), false, false, 0);
                 }
                 if !w.details.is_empty() {
-                    add(&label(&w.details, &["win-meta"], 0.0));
+                    info.pack_start(&label(&w.details, &["win-meta"], 0.0), false, false, 0);
                 }
+                body.pack_start(&info, true, true, 0);
+                self.window_box.pack_start(&body, false, false, 0);
             }
         }
         self.window_box.show_all();
@@ -502,35 +539,41 @@ impl View {
             }
             self.list.pack_start(&empty, false, false, 0);
         }
+        let colors = theme::tokens();
         for group in groups(notes) {
-            self.list.pack_start(&self.group(&group), false, false, 0);
+            self.list.pack_start(&self.group(&group, &colors), false, false, 0);
         }
         self.list.show_all();
     }
 
-    fn group(self: &Rc<Self>, g: &Group) -> gtk::Box {
+    fn group(self: &Rc<Self>, g: &Group, colors: &BTreeMap<String, String>) -> gtk::Box {
         use gtk::Orientation::{Horizontal, Vertical};
         let clusters = clusters(&g.notes);
+        let can_expand = clusters.len() > 1;
         let first = &g.notes[0];
         let several_apps = g.apps.len() > 1;
         let title = g.family.filter(|_| several_apps).unwrap_or(&first.app);
-        let expanded = self.expanded.borrow().contains(&g.key);
+        let expanded = can_expand && self.expanded.borrow().contains(&g.key);
         let unread = clusters.iter().any(|c| c.unread);
 
         let outer = boxed(Vertical, 0, &["notif-stack-wrap"]);
         let stack = boxed(Vertical, 0, &["notif-group"]);
         set_class(&stack, "unread", unread);
         let head = boxed(Horizontal, 8, &["notif-group-head"]);
-        match app_icon(&first.app, &first.desktop, &first.icon) {
-            Some(icon) => head.pack_start(&gtk::Image::from_pixbuf(Some(&icon)), false, false, 0),
-            None => {
-                let letter: String = title.chars().take(1).flat_map(char::to_uppercase).collect();
-                head.pack_start(&label(&letter, &["notif-app-fallback"], 0.5), false, false, 0);
-            }
+        let scale = self.window_box.scale_factor().max(1);
+        if first.command_status().is_some() {
+            let image = symbols::image("utilities-terminal-symbolic", 17, colors, "fg", scale);
+            image.style_context().add_class("notif-terminal-icon");
+            head.pack_start(&image, false, false, 0);
+        } else if let Some(icon) = app_icon(&first.app, &first.desktop, &first.icon, 18) {
+            head.pack_start(&gtk::Image::from_pixbuf(Some(&icon)), false, false, 0);
+        } else {
+            let letter: String = title.chars().take(1).flat_map(char::to_uppercase).collect();
+            head.pack_start(&label(&letter, &["notif-app-fallback"], 0.5), false, false, 0);
         }
         head.pack_start(&label(title, &["notif-app"], 0.0), false, false, 0);
         let total = g.notes.len();
-        if total > 1 {
+        if can_expand {
             let tip = if expanded { "Collapse stack".to_string() } else { format!("Expand {total} notifications") };
             let (view, key) = (Rc::downgrade(self), g.key.clone());
             let toggle = move || {
@@ -549,7 +592,7 @@ impl View {
         }
         head.pack_start(&boxed(Horizontal, 0, &[]), true, true, 0);
         let ids = g.notes.iter().map(|n| (n.id, n.unread)).collect();
-        let tip = if clusters.len() == 1 { format!("Dismiss {title} notification") } else { format!("Dismiss all from {title}") };
+        let tip = if total == 1 { format!("Dismiss {title} notification") } else { format!("Dismiss all from {title}") };
         head.pack_start(&self.dismiss_button(&tip, ids), false, false, 0);
         stack.pack_start(&head, false, false, 0);
 
@@ -557,10 +600,10 @@ impl View {
         for cluster in clusters.iter().take(shown) {
             let app = &cluster.note.app;
             let source = (several_apps && app.to_lowercase() != title.to_lowercase()).then_some(app.as_str());
-            stack.pack_start(&self.item(cluster, source, clusters.len() > 1), false, false, 0);
+            stack.pack_start(&self.item(cluster, source, expanded, colors), false, false, 0);
         }
         outer.pack_start(&stack, false, false, 0);
-        if clusters.len() > 1 && !expanded {
+        if can_expand && !expanded {
             // card edges peeking out beneath the top one
             for class in ["notif-stack-layer-1", "notif-stack-layer-2"].iter().take(clusters.len() - 1) {
                 let layer = boxed(Horizontal, 0, &[class]);
@@ -572,7 +615,7 @@ impl View {
         outer
     }
 
-    fn item(self: &Rc<Self>, cluster: &Cluster, source: Option<&str>, show_dismiss: bool) -> gtk::Box {
+    fn item(self: &Rc<Self>, cluster: &Cluster, source: Option<&str>, show_dismiss: bool, colors: &BTreeMap<String, String>) -> gtk::Box {
         use gtk::Orientation::{Horizontal, Vertical};
         let note = &cluster.note;
         let row = boxed(Horizontal, 0, &["notif-item"]);
@@ -585,26 +628,33 @@ impl View {
 
         let open = gtk::Button::new();
         open.style_context().add_class("notif-open-btn");
-        let long = note.summary.chars().count() + note.body.chars().count() > 120;
-        let tip = if long { format!("{}\n\n{}", note.summary, note.body) } else { format!("Go to {}", note.app) };
+        let status = note.command_status();
+        let summary = status.map_or(note.summary.as_str(), |(title, _)| title);
+        let long = summary.chars().count() + note.body.chars().count() > 120;
+        let tip = if long { format!("{summary}\n\n{}", note.body) } else { format!("Go to {}", note.app) };
         open.set_tooltip_text(Some(tip.trim()));
-        let column = boxed(Vertical, 2, &[]);
-        let repeats = cluster.ids.len();
-        if !note.summary.is_empty() || source.is_some() || repeats > 1 {
+        let column = boxed(Vertical, 4, &[]);
+        if !summary.is_empty() || source.is_some() {
             let line = boxed(Horizontal, 6, &[]);
-            if !note.summary.is_empty() {
-                line.pack_start(&wrapped(&note.summary, "notif-summary", 2), true, true, 0);
+            if let Some((_, failed)) = status {
+                let (name, tone) = if failed { ("dialog-warning-symbolic", "amber") } else { ("dmon-check", "mint") };
+                let scale = self.window_box.scale_factor().max(1);
+                let image = symbols::image(name, 16, colors, tone, scale);
+                image.set_valign(gtk::Align::Center);
+                line.pack_start(&image, false, false, 0);
+            }
+            if !summary.is_empty() {
+                line.pack_start(&wrapped(summary, "notif-summary", 2), true, true, 0);
             }
             if let Some(source) = source {
                 line.pack_end(&label(source, &["notif-src-pill"], 0.0), false, false, 0);
             }
-            if repeats > 1 {
-                line.pack_end(&label(&format!("×{repeats}"), &["notif-repeat-pill"], 0.0), false, false, 0);
-            }
             column.pack_start(&line, false, false, 0);
         }
         if !note.body.is_empty() {
-            column.pack_start(&wrapped(&note.body, "notif-body", 3), false, false, 0);
+            let body = wrapped(&note.body, "notif-body", 3);
+            set_class(&body, "notif-command", status.is_some());
+            column.pack_start(&body, false, false, 0);
         }
         open.add(&column);
         let (handle, clicked) = (self.handle, note.clone());
@@ -795,6 +845,20 @@ mod tests {
 
     fn sent(app: &str, desktop: &str, summary: &str) -> Note {
         note(&json!({"id": 1, "app_name": app, "desktop_entry": desktop, "summary": summary}), true)
+    }
+
+    #[test]
+    fn recognizes_current_and_legacy_terminal_statuses() {
+        for (input, expected, failed) in [
+            ("✗ Exit 1 · 12s", "Exit 1 · 12s", true),
+            ("Exit 127 · 12s", "Exit 127 · 12s", true),
+            ("✓ Done · 12s", "Done · 12s", false),
+            ("Done · 12s", "Done · 12s", false),
+        ] {
+            assert_eq!(sent("zsh", "", input).command_status(), Some((expected, failed)));
+            assert_eq!(sent("other", "", input).command_status(), None);
+        }
+        assert_eq!(sent("zsh", "", "✗ Exit without saving").command_status(), None);
     }
 
     #[test]

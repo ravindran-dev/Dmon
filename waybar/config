@@ -2,7 +2,7 @@
   "reload_style_on_change": true,
   "layer": "top",
   "position": "top",
-  "height": 34,
+  "height": 36,
   "spacing": 4,
   "margin-top": 8,
   "margin-left": 10,
@@ -87,6 +87,9 @@
     "return-type": "json",
     "escape": false,
     "max-length": 28,
+    // Waybar 0.16 removes the embedded image directive from the label. Keep
+    // the image visible when a click redraws the same cached label.
+    "icon": true,
     "icon-size": 14,
     "icon-spacing": 4,
     "tooltip": true,
@@ -206,7 +209,7 @@
   },
 
   "clock": {
-    "format": "<span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰥔 </span>{:%a %d %b  %I:%M %p}",
+    "format": "{0:%a %d %b}  <span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰥔 </span>{0:%I:%M %p}",
     "tooltip-format": "<tt>{calendar}</tt>",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh calendar",
     "calendar": {

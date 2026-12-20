@@ -32,9 +32,14 @@ const PIN_NAMES: [(&str, &str); 9] = [
     ("nvim.desktop", "Neovim"), ("@settings", "Settings"), ("@themes", "Themes"), ("@monitor", "Monitor"),
     ("@wallpaper", "Wallpapers"), ("onlyoffice-desktopeditors.desktop", "ONLYOFFICE"),
 ];
-const PIN_SYMBOLS: [(&str, &str, &str); 3] = [
-    ("kitty.desktop", "utilities-terminal-symbolic", "lime"), ("thunar.desktop", "folder-symbolic", "lime"),
-    ("@settings", "preferences-system-symbolic", "fg"),
+const PIN_ICONS: [(&str, &str); 7] = [
+    ("kitty.desktop", "/home/ravi/.local/share/icons/dmon-kitty.svg"),
+    ("thunar.desktop", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/file-manager.svg"),
+    ("org.gnome.Nautilus.desktop", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/file-manager.svg"),
+    ("@settings", "/home/ravi/.local/share/icons/dmon-settings.svg"),
+    ("@themes", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/preferences-desktop-theme.svg"),
+    ("@monitor", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/utilities-system-monitor.svg"),
+    ("org.dmon.Gaming.desktop", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/applications-games.svg"),
 ];
 const SECTIONS: [(&str, &str, &str); 6] = [
     ("home", "Apps", "view-grid-symbolic"), ("recent", "Recent", "dmon-clock"), ("files", "Files", "folder-symbolic"),
@@ -70,7 +75,7 @@ const INTERNAL: [Tool; 5] = [
         "capture photo click shutter audio"),
 ];
 const SETTINGS: [Tool; 5] = [
-    ("@desktop-widgets", "Desktop widgets", "Clock, calendar and system usage on the wallpaper", "dmon-screen", "lime", "desktop widget clock calendar system wallpaper"),
+    ("@desktop-widgets", "Desktop widgets", "Media, weather, activity, clock, calendar and system rings", "dmon-screen", "lime", "desktop widget clock calendar system weather media activity wallpaper"),
     ("@wifi-settings", "Wi-Fi", "Join networks and manage connections", "network-wireless-symbolic", "blue", "wifi network settings"),
     ("@hotspot-settings", "Hotspot", "Sharing, password and connected devices", "network-wireless-hotspot-symbolic", "lime", "hotspot wifi settings"),
     ("@sound-settings", "Sound", "Output, category volumes and capture", "audio-volume-high-symbolic", "violet", "audio volume settings"),
@@ -851,8 +856,15 @@ impl Hub {
         let pinned: Vec<Item> = self.pins().iter().filter_map(|id| self.item(id)).collect();
         let count = pinned.len();
         for (index, item) in pinned.into_iter().enumerate() {
-            let picture = match PIN_SYMBOLS.iter().find(|p| p.0 == item.id) {
-                Some((_, symbol, tone)) => self.icon(None, symbol, 28, tone),
+            let picture = match PIN_ICONS.iter().find(|p| p.0 == item.id) {
+                Some((_, icon_name)) => {
+                    let gicon: gio::Icon = if icon_name.starts_with('/') {
+                        gio::FileIcon::new(&gio::File::for_path(icon_name)).upcast()
+                    } else {
+                        gio::ThemedIcon::new(icon_name).upcast()
+                    };
+                    self.icon(Some(&gicon), "", 36, "")
+                }
                 None => {
                     let app = self.app_icon(&item);
                     self.icon(app.as_ref(), &item.icon, if app.is_some() { 36 } else { 28 }, &item.tone)
@@ -1195,16 +1207,46 @@ impl Hub {
     fn show_desktop_widgets(self: &Rc<Self>) {
         self.reset("desktop-widgets-settings");
         self.page_header("Desktop widgets");
-        let card = column(14, "card");
-        let enabled = desktop_widgets::enabled();
-        for (widget, title, detail) in desktop_widgets::CHOICES {
+        let config = desktop_widgets::load_config();
+
+        let widgets_card = self.card("Widgets", "dmon-screen", None);
+        let preset_row = row_box(12, "");
+        let preset_info = column(2, "");
+        preset_info.pack_start(&text("Bento layout preset", ""), false, false, 0);
+        preset_info.pack_start(&text("Enable Media, Weather, System rings, Activity, Calendar and Clock", "secondary"), false, false, 0);
+        preset_row.pack_start(&preset_info, true, true, 0);
+        let preset_btn = self.button("Apply preset", &text("Apply preset", ""), &["acct-pill"], |hub| {
+            if let Err(error) = desktop_widgets::enable_preset(&desktop_widgets::RECOMMENDED) {
+                hub.error(&format!("Could not save desktop widgets. {error}"));
+            } else {
+                hub.show_desktop_widgets();
+            }
+        });
+        preset_row.pack_end(&preset_btn, false, false, 0);
+        widgets_card.pack_start(&preset_row, false, false, 0);
+
+        let widget_icon = |w: desktop_widgets::Widget| match w {
+            desktop_widgets::Widget::Media => ("dmon-play", "violet"),
+            desktop_widgets::Widget::Weather => ("weather-clear-night-symbolic", "blue"),
+            desktop_widgets::Widget::System => ("utilities-system-monitor-symbolic", "mint"),
+            desktop_widgets::Widget::Activity => ("dmon-layers", "lime"),
+            desktop_widgets::Widget::Calendar | desktop_widgets::Widget::CalendarMonth => ("dmon-clock", "blue"),
+            desktop_widgets::Widget::Clock => ("dmon-clock", "lime"),
+            desktop_widgets::Widget::Telemetry => ("dmon-ram", "mint"),
+        };
+        for (widget, title, detail, size) in desktop_widgets::CHOICES {
             let row = row_box(12, "");
-            let titles = column(3, "");
-            titles.pack_start(&text(title, "card-title"), false, false, 0);
+            let (icon_name, tone) = widget_icon(widget);
+            row.pack_start(&middle(self.symbol(icon_name, 16, tone)), false, false, 0);
+            let titles = column(2, "");
+            let heading = row_box(8, "");
+            heading.pack_start(&text(title, "card-title"), false, false, 0);
+            heading.pack_start(&text(size, "secondary"), false, false, 0);
+            titles.pack_start(&heading, false, false, 0);
             titles.pack_start(&text(detail, "secondary"), false, false, 0);
             row.pack_start(&titles, true, true, 0);
             let toggle = middle(gtk::Switch::new());
-            toggle.set_active(enabled.contains(widget.key()));
+            toggle.set_active(config.enabled.contains(widget.key()));
             ui::accessible_name(&toggle, title);
             let hub = Rc::downgrade(self);
             toggle.connect_state_set(move |toggle, on| {
@@ -1221,9 +1263,126 @@ impl Hub {
                 glib::Propagation::Proceed
             });
             row.pack_end(&toggle, false, false, 0);
-            card.pack_start(&row, false, false, 0);
+            widgets_card.pack_start(&row, false, false, 0);
         }
-        self.add(&card);
+        self.add(&widgets_card);
+
+        let style_card = self.card("Layout & style", "applications-graphics-symbolic", None);
+        let pos_row = row_box(10, "");
+        pos_row.pack_start(&middle(text("Position", "")), true, true, 0);
+        let pos_group = row_box(6, "");
+        for (pos, label_text) in desktop_widgets::Position::ALL {
+            let classes: &[&str] = if config.position == pos { &["acct-pill", "busy"] } else { &["acct-pill"] };
+            let btn = self.button(label_text, &text(label_text, ""), classes, move |hub| {
+                if let Err(error) = desktop_widgets::update_config(|c| c.position = pos) {
+                    hub.error(&format!("Could not save desktop widgets. {error}"));
+                } else {
+                    hub.show_desktop_widgets();
+                }
+            });
+            pos_group.pack_start(&btn, false, false, 0);
+        }
+        pos_row.pack_end(&pos_group, false, false, 0);
+        style_card.pack_start(&pos_row, false, false, 0);
+
+        let shape_row = |label_text: &str, current: desktop_widgets::ClockShape, field: fn(&mut desktop_widgets::Config, desktop_widgets::ClockShape)| {
+            let row = row_box(10, "");
+            row.pack_start(&middle(text(label_text, "")), true, true, 0);
+            let group = row_box(6, "");
+            for (shape, name) in desktop_widgets::ClockShape::ALL {
+                let classes: &[&str] = if current == shape { &["acct-pill", "busy"] } else { &["acct-pill"] };
+                let btn = self.button(name, &text(name, ""), classes, move |hub| {
+                    if let Err(error) = desktop_widgets::update_config(|c| field(c, shape)) {
+                        hub.error(&format!("Could not save desktop widgets. {error}"));
+                    } else {
+                        hub.show_desktop_widgets();
+                    }
+                });
+                group.pack_start(&btn, false, false, 0);
+            }
+            row.pack_end(&group, false, false, 0);
+            style_card.pack_start(&row, false, false, 0);
+        };
+        shape_row("System shape", config.system_shape, |c, s| c.system_shape = s);
+        shape_row("Calendar shape", config.calendar_shape, |c, s| c.calendar_shape = s);
+        shape_row("Clock shape", config.clock_shape, |c, s| c.clock_shape = s);
+
+        let hour_row = row_box(12, "");
+        let hour_titles = column(2, "");
+        hour_titles.pack_start(&text("12-hour clock", ""), false, false, 0);
+        hour_titles.pack_start(&text("Show AM/PM alongside timezone badge", "secondary"), false, false, 0);
+        hour_row.pack_start(&hour_titles, true, true, 0);
+        let hour_toggle = middle(gtk::Switch::new());
+        hour_toggle.set_active(config.twelve_hour);
+        ui::accessible_name(&hour_toggle, "12-hour clock");
+        let hub = Rc::downgrade(self);
+        hour_toggle.connect_state_set(move |toggle, on| {
+            if on == toggle.state() {
+                return glib::Propagation::Proceed;
+            }
+            if let Err(error) = desktop_widgets::update_config(|c| c.twelve_hour = on) {
+                toggle.set_active(toggle.state());
+                if let Some(hub) = hub.upgrade() {
+                    hub.error(&format!("Could not save desktop widgets. {error}"));
+                }
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        hour_row.pack_end(&hour_toggle, false, false, 0);
+        style_card.pack_start(&hour_row, false, false, 0);
+
+        let edit_row = row_box(12, "");
+        let edit_titles = column(2, "");
+        edit_titles.pack_start(&text("Customize on desktop", ""), false, false, 0);
+        edit_titles.pack_start(&text("Show remove badges directly on desktop widgets", "secondary"), false, false, 0);
+        edit_row.pack_start(&edit_titles, true, true, 0);
+        let edit_toggle = middle(gtk::Switch::new());
+        edit_toggle.set_active(config.edit_mode);
+        ui::accessible_name(&edit_toggle, "Customize on desktop");
+        let hub = Rc::downgrade(self);
+        edit_toggle.connect_state_set(move |toggle, on| {
+            if on == toggle.state() {
+                return glib::Propagation::Proceed;
+            }
+            if let Err(error) = desktop_widgets::update_config(|c| c.edit_mode = on) {
+                toggle.set_active(toggle.state());
+                if let Some(hub) = hub.upgrade() {
+                    hub.error(&format!("Could not save desktop widgets. {error}"));
+                }
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        edit_row.pack_end(&edit_toggle, false, false, 0);
+        style_card.pack_start(&edit_row, false, false, 0);
+
+        let city_row = row_box(10, "");
+        city_row.pack_start(&middle(text("Weather city", "")), false, false, 0);
+        let city_entry = gtk::Entry::new();
+        city_entry.set_placeholder_text(Some("Auto by IP, or enter city…"));
+        city_entry.set_text(&config.weather_city);
+        city_entry.set_hexpand(true);
+        let entry_ref = city_entry.clone();
+        let hub_weak = Rc::downgrade(self);
+        let save_city = move || {
+            let city = entry_ref.text().trim().to_string();
+            if let Err(error) = desktop_widgets::update_config(|c| c.weather_city = city) {
+                if let Some(hub) = hub_weak.upgrade() {
+                    hub.error(&format!("Could not save weather city. {error}"));
+                }
+            }
+        };
+        let save_enter = save_city.clone();
+        city_entry.connect_activate(move |_| save_enter());
+        let save_btn = gtk::Button::with_label("Save");
+        save_btn.style_context().add_class("acct-pill");
+        save_btn.connect_clicked(move |_| save_city());
+        city_row.pack_start(&city_entry, true, true, 0);
+        city_row.pack_end(&save_btn, false, false, 0);
+        style_card.pack_start(&city_row, false, false, 0);
+
+        self.add(&style_card);
     }
 
     fn show_wifi_settings(self: &Rc<Self>) {
@@ -1940,7 +2099,7 @@ fn default_apps(apps: &BTreeMap<String, gio::DesktopAppInfo>) -> Vec<Item> {
         ("Terminal", "utilities-terminal-symbolic", "lime", None,
             ["kitty.desktop", "foot.desktop", "org.gnome.Terminal.desktop"]),
         ("Files", "folder-symbolic", "amber", gio::AppInfo::default_for_type("inode/directory", false),
-            ["thunar.desktop", "org.gnome.Nautilus.desktop", "org.kde.dolphin.desktop"]),
+            ["org.gnome.Nautilus.desktop", "thunar.desktop", "org.kde.dolphin.desktop"]),
         ("Browser", "web-browser-symbolic", "blue", gio::AppInfo::default_for_uri_scheme("https"),
             ["firefox.desktop", "chromium.desktop", "org.mozilla.firefox.desktop"]),
     ];

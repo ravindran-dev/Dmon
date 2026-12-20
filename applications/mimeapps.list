@@ -106,7 +106,7 @@ audio/ogg=mpv.desktop
 audio/wav=mpv.desktop
 
 # Files/text/code (unchanged, already correct)
-inode/directory=rootlink.desktop
+inode/directory=org.gnome.Nautilus.desktop
 application/json=nvim.desktop
 application/x-docbook+xml=nvim.desktop
 application/x-yaml=nvim.desktop

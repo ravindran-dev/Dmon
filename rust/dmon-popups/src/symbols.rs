@@ -10,10 +10,44 @@ type Key = (String, i32, String, i32);
 thread_local!(static CACHE: RefCell<HashMap<Key, Surface>> = RefCell::default());
 
 pub fn exists(name: &str) -> bool {
-    SYMBOLS.iter().any(|s| s.0 == name)
+    volume_svg(name, "#000").is_some() || SYMBOLS.iter().any(|s| s.0 == name)
+}
+
+pub(crate) fn volume_svg(name: &str, color: &str) -> Option<String> {
+    let speaker = "M2 6.15c-.41 0-.75.34-.75.75v2.2c0 .41.34.75.75.75h1.85l2.75 2.4c.44.38 1.05.07 1.05-.5V4.25c0-.57-.61-.88-1.05-.5L3.85 6.15z";
+    let body = match name {
+        "audio-volume-high-symbolic" => format!(
+            "<path fill=\"{color}\" d=\"{speaker}\"/>\
+             <g fill=\"none\" stroke=\"{color}\" stroke-width=\"1.45\" stroke-linecap=\"round\">\
+             <path d=\"M9.75 5.6a3.35 3.35 0 0 1 0 4.8\"/>\
+             <path d=\"M12.1 3.75a6.05 6.05 0 0 1 0 8.5\"/></g>"
+        ),
+        "audio-volume-medium-symbolic" => format!(
+            "<path fill=\"{color}\" d=\"{speaker}\"/>\
+             <g fill=\"none\" stroke=\"{color}\" stroke-width=\"1.45\" stroke-linecap=\"round\">\
+             <path d=\"M9.75 5.6a3.35 3.35 0 0 1 0 4.8\"/>\
+             <path d=\"M12.1 3.75a6.05 6.05 0 0 1 0 8.5\" opacity=\"0.26\"/></g>"
+        ),
+        "audio-volume-low-symbolic" => format!(
+            "<path fill=\"{color}\" d=\"{speaker}\"/>\
+             <g fill=\"none\" stroke=\"{color}\" stroke-width=\"1.45\" stroke-linecap=\"round\">\
+             <path d=\"M9.75 5.6a3.35 3.35 0 0 1 0 4.8\" opacity=\"0.26\"/>\
+             <path d=\"M12.1 3.75a6.05 6.05 0 0 1 0 8.5\" opacity=\"0.26\"/></g>"
+        ),
+        "audio-volume-muted-symbolic" => format!(
+            "<path fill=\"{color}\" opacity=\"0.46\" d=\"{speaker}\"/>\
+             <path fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linecap=\"round\" \
+             d=\"M10.4 6.1l3.8 3.8m0-3.8-3.8 3.8\"/>"
+        ),
+        _ => return None,
+    };
+    Some(format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\">{body}</svg>"))
 }
 
 fn render(name: &str, size: i32, color: &str, scale: i32) -> Option<Surface> {
+    if let Some(svg) = volume_svg(name, color) {
+        return svg_surface(&svg, size, scale);
+    }
     let path = SYMBOLS.iter().find(|s| s.0 == name)?.1;
     let fill = if name == "starred-symbolic" { color } else { "none" };
     let svg = format!(
@@ -78,6 +112,7 @@ const SYMBOLS: &[(&str, &str)] = &[
     ("image-x-generic-symbolic", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M4 16l5-5 4 4 3-3 4 4 M15.5 8h.01"),
     ("input-keyboard-symbolic", "M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z M6 10h.01 M10 10h.01 M14 10h.01 M18 10h.01 M7 14h10"),
     ("dialog-information-symbolic", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z M12 10.5v6 M12 7.5h.01"),
+    ("dialog-warning-symbolic", "M10.3 4.6a2 2 0 0 1 3.4 0l8 13.4a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3Z M12 9v4.5 M12 17h.01"),
     ("computer-symbolic", "M9 3v2 M15 3v2 M9 19v2 M15 19v2 M3 9h2 M3 15h2 M19 9h2 M19 15h2 M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M9 9h6v6H9Z"),
     ("system-lock-screen-symbolic", "M7 11V8a5 5 0 0 1 10 0v3 M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z M12 15v2"),
     ("weather-clear-night-symbolic", "M21 13.2A9 9 0 1 1 10.8 3a8 8 0 0 0 10.2 10.2Z"),

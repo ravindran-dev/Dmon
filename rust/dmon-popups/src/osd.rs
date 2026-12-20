@@ -1,6 +1,6 @@
 //! On-screen displays: the volume pill and the power-profile card.
 use crate::theme::{self, rounded_rect};
-use crate::{overlay, util};
+use crate::{overlay, symbols, util};
 use gtk::cairo::{self, Context, FontSlant, FontWeight};
 use gtk::glib;
 use gtk::prelude::*;
@@ -57,12 +57,12 @@ struct Pill {
     hide: RefCell<Option<glib::SourceId>>,
 }
 
-fn volume_glyph(level: f64, muted: bool) -> &'static str {
+fn volume_symbol(level: f64, muted: bool) -> &'static str {
     match level {
-        _ if muted || level == 0.0 => "\u{F075F}",
-        l if l >= 67.0 => "\u{F057E}",
-        l if l >= 34.0 => "\u{F0580}",
-        _ => "\u{F057F}",
+        _ if muted || level == 0.0 => "audio-volume-muted-symbolic",
+        l if l >= 67.0 => "audio-volume-high-symbolic",
+        l if l >= 34.0 => "audio-volume-medium-symbolic",
+        _ => "audio-volume-low-symbolic",
     }
 }
 
@@ -172,7 +172,16 @@ impl Pill {
         let _ = cr.stroke();
 
         let muted = self.muted.get();
-        set(cr, &colours, if muted { "fg3" } else { "fg" }, alpha);
+        let tone = if muted { "fg3" } else { "fg" };
+        let scale = self.area.scale_factor().max(1);
+        if let Some(surface) = symbols::surface(volume_symbol(self.target.get(), muted), 20, &colours, tone, scale) {
+            let _ = cr.save();
+            cr.translate(x + 20.0, y + h / 2.0 - 10.0);
+            let _ = cr.set_source_surface(&surface, 0.0, 0.0);
+            let _ = cr.paint_with_alpha(alpha);
+            let _ = cr.restore();
+        }
+        set(cr, &colours, tone, alpha);
         cr.select_font_face("JetBrainsMono Nerd Font", FontSlant::Normal, FontWeight::Normal);
         let text = |text: &str, size: f64, left: Option<f64>| {
             cr.set_font_size(size);
@@ -181,7 +190,6 @@ impl Pill {
             cr.move_to(start, y + h / 2.0 - e.y_bearing() - e.height() / 2.0);
             let _ = cr.show_text(text);
         };
-        text(volume_glyph(self.target.get(), muted), 20.0, Some(x + 22.0));
         let level = if muted { "mute".to_string() } else { format!("{value:.0}") };
         text(&level, 14.0, None);
 
@@ -389,8 +397,16 @@ mod tests {
         assert_eq!(parse_level("150 1"), Some((100.0, true)));
         assert_eq!(parse_level("7"), Some((7.0, false)));
         assert_eq!(parse_level("loud"), None);
-        assert_eq!([0.0, 10.0, 34.0, 67.0].map(|l| volume_glyph(l, false)), ["\u{F075F}", "\u{F057F}", "\u{F0580}", "\u{F057E}"]);
-        assert_eq!(volume_glyph(80.0, true), "\u{F075F}");
+        assert_eq!(
+            [0.0, 10.0, 34.0, 67.0].map(|l| volume_symbol(l, false)),
+            [
+                "audio-volume-muted-symbolic",
+                "audio-volume-low-symbolic",
+                "audio-volume-medium-symbolic",
+                "audio-volume-high-symbolic",
+            ]
+        );
+        assert_eq!(volume_symbol(80.0, true), "audio-volume-muted-symbolic");
     }
 
     #[test]

@@ -249,7 +249,23 @@ Plymouth.SetDisplayNormalFunction(on_normal);
 # Boot messages (fsck progress, failed units) appear under the loader in the
 # muted text colour; they are never hidden behind the animation.
 msg = Sprite();  msg.SetZ(10);
-fun show_message(text) { set_text(global.msg, text, 0.455, 0.494, 0.541, global.ly + 52 * global.k); }
+roar_cued = 0;
+fun show_message(text) {
+  if (text == "dmon:lion-reveal") {
+    if (global.mode == "boot" && global.intro && !global.asking && !global.roar_cued) {
+      global.roar_cued = 1;
+      global.handoff = 0;
+      background(1);
+      global.boot_mark.SetOpacity(0);
+      global.boot_wordmark.SetOpacity(0);
+      global.wm.SetOpacity(0);
+      global.body.SetImage(global.reveal_img[0]);
+      global.t = 35;
+    }
+    return;
+  }
+  set_text(global.msg, text, 0.455, 0.494, 0.541, global.ly + 52 * global.k);
+}
 Plymouth.SetMessageFunction(show_message);
 Plymouth.SetDisplayMessageFunction(show_message);
 fun hide_message(text) { global.msg.SetOpacity(0); }
@@ -259,6 +275,11 @@ Plymouth.SetHideMessageFunction(hide_message);
 # Plymouth exits right after this callback, so there is no time to animate;
 # hiding the loader leaves a clean logo as the last (retained) frame.
 fun on_quit() {
+  if (global.roar_cued && !global.asking) {
+    global.body.SetImage(global.body_img);
+    global.wm.SetPosition(global.wm_x, global.wm_y, 10);
+    global.wm.SetOpacity(1);
+  }
   for (i = 0; i < 4; i++) { global.seg_on[i].SetOpacity(0); global.seg_off[i].SetOpacity(0); }
   global.msg.SetOpacity(0);
 }

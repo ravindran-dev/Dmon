@@ -1,0 +1,20 @@
+[Unit]
+Description=Dmon lion reveal sound
+Wants=sound.target
+After=sound.target plymouth-start.service
+Before=plymouth-quit.service display-manager.service
+ConditionKernelCommandLine=splash
+ConditionPathExists=/usr/share/dmon/boot-roar/dmon-roar.wav
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 /usr/lib/dmon/dmon-boot-roar.py
+TimeoutStartSec=3s
+RuntimeMaxSec=4s
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
