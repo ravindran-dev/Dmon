@@ -3,10 +3,17 @@
 // (dmon_theme); without it the page uses the Void defaults.
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
-const api = typeof browser !== "undefined" ? browser : null;
+const api = globalThis.browser?.runtime?.id ? globalThis.browser
+  : globalThis.chrome?.runtime?.id ? globalThis.chrome : null;
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
-const get = async (k, d) => { if (!api) return d; const r = await api.storage.local.get(k); return r[k] ?? d; };
-const set = (k, v) => (api ? api.storage.local.set({ [k]: v }) : Promise.resolve());
+const get = async (k, d) => {
+  if (api) return (await api.storage.local.get(k))[k] ?? d;
+  try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; }
+};
+const set = async (k, v) => {
+  if (api) return api.storage.local.set({ [k]: v });
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* local storage blocked */ }
+};
 
 // ---------------------------------------------------------------- theme
 let lastTheme = "", userName = "";
@@ -86,6 +93,11 @@ $("wedit").addEventListener("submit", async (e) => {
 
 // ---------------------------------------------------------------- search + engine menu
 let engines = [], engine = null;
+const WEB_ENGINES = [
+  { name: "Google", url: "https://www.google.com/search?q=" },
+  { name: "DuckDuckGo", url: "https://duckduckgo.com/?q=" },
+  { name: "Bing", url: "https://www.bing.com/search?q=" },
+];
 function mark(el, e) {
   el.replaceChildren();
   if (e && e.favIconUrl) {
@@ -95,8 +107,10 @@ function mark(el, e) {
   } else el.textContent = e ? e.name.charAt(0).toUpperCase() : "G";
 }
 async function loadEngines() {
-  if (!api || !api.search) return;
-  try { engines = await api.search.get(); } catch (_) { return; }
+  engines = api?.search?.query ? [{ name: "Browser default", isDefault: true }, ...WEB_ENGINES] : WEB_ENGINES;
+  if (api?.search?.get) {
+    try { engines = (await api.search.get()).map((item) => ({ ...item, native: true })); } catch (_) { /* keep web engines */ }
+  }
   const saved = await get("engine", "");
   engine = engines.find((e) => e.name === saved) || engines.find((e) => e.isDefault) || engines[0] || null;
   mark($("engmark"), engine);
@@ -123,8 +137,10 @@ $("search").addEventListener("submit", (e) => {
   const q = $("q").value.trim(); if (!q) return;
   const url = looksLikeUrl(q);
   if (url) location.href = url;
-  else if (api && api.search) api.search.search({ query: q, engine: engine ? engine.name : undefined, disposition: "CURRENT_TAB" });
-  else location.href = "https://duckduckgo.com/?q=" + encodeURIComponent(q);
+  else if (engine?.native) api.search.search({ query: q, engine: engine.name, disposition: "CURRENT_TAB" });
+  else if (engine?.url) location.href = engine.url + encodeURIComponent(q);
+  else if (api?.search?.query) api.search.query({ text: q, disposition: "CURRENT_TAB" });
+  else location.href = WEB_ENGINES[0].url + encodeURIComponent(q);
 });
 
 // ---------------------------------------------------------------- dock (pinned + most visited)
@@ -159,7 +175,11 @@ async function dock() {
   const box = $("dock"); box.replaceChildren();
   const pinned = await get("pinned", DEFAULT_PINS);
   let top = [];
-  try { if (api) top = await api.topSites.get({ limit: 12, includeFavicon: true, onePerDomain: true }); } catch (_) {}
+  try {
+    if (api?.topSites) top = api.search?.get
+      ? await api.topSites.get({ limit: 12, includeFavicon: true, onePerDomain: true })
+      : await api.topSites.get();
+  } catch (_) {}
   const icons = await get("icons", {});
   let changed = false;
   for (const t of top) { const h = host(t.url); if (t.favicon && icons[h] !== t.favicon) { icons[h] = t.favicon; changed = true; } }
@@ -186,7 +206,7 @@ const RECENT_LIMIT = 10;
 let historyRequest = 0;
 
 async function recentPages() {
-  // Firefox returns one entry per URL, newest first. Search farther back if
+  // History returns one entry per URL, newest first. Search farther back if
   // non-web entries take up space in the first batch.
   let maxResults = RECENT_LIMIT * 2;
   while (true) {
@@ -294,12 +314,13 @@ if (!api?.extension?.inIncognitoContext) {
   historyApi?.onVisited.addListener(refreshHistory);
   historyApi?.onTitleChanged?.addListener(refreshHistory);
   historyApi?.onVisitRemoved.addListener(refreshHistory);
-  api?.tabs.onUpdated.addListener((_id, _change, tab) => {
-    if (!tab.incognito) refreshHistory();
-  }, { properties: ["favIconUrl"] });
+  api?.tabs.onUpdated.addListener((_id, change, tab) => {
+    if (!tab.incognito && change.favIconUrl !== undefined) refreshHistory();
+  });
 }
 
 // ---------------------------------------------------------------- start
+applyTheme(globalThis.dmonLocalTheme);
 loadTheme(); weather(); loadEngines(); dock(); loadHistory();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) { loadTheme(); loadHistory(); $("q").focus(); }

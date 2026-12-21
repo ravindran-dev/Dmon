@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Dmon New Tab",
+  "version": "2.3.0",
+  "description": "The Dmon Desktop start page, synced to your active desktop palette.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArze0hZWKKDdghbxJ3cNKSItXHSNzyCpjc8MsEb3G0e3hGovgemL4hnCUaI4dpUPYol7AAeSLwlrCK1mDqAfNPiQUIlwuP8NtkiVJ8seoRPrTZpeaaeLluEpuuzJDMbMc4A4fm8Yuny/+YORA9Ltuu8WlFP9ul7158soygfw+3yTb6n5/goWjtVbk0SnN17ZZ7ZJjJfqxo1Qw56Vl2yKJx8Dr+s3WWV15S9GmD/TbGUIrxRAvnN2oep9ZaM2S7kVS+hu8HyIbNO52+Pmn8mnmZ4JYuXuHACLpiT50IVqnXd9KoI6IrQ+6QITlJQ4c25C962tmaQ2ztjHXtKh/JOHoLwIDAQAB",
+  "chrome_url_overrides": { "newtab": "newtab.html" },
+  "permissions": ["nativeMessaging", "history", "topSites", "storage", "search"],
+  "host_permissions": ["https://api.open-meteo.com/*", "https://geocoding-api.open-meteo.com/*"],
+  "icons": { "48": "dmon-48.png", "128": "dmon-128.png" }
+}
