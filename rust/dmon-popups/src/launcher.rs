@@ -310,7 +310,7 @@ impl View {
         }
         let app = self.apps.borrow().get(&item.id).cloned().ok_or("no such application")?;
         launch::announce(&app, launch::Origin::Launcher);
-        let context = gtk::gdk::Display::default().and_then(|d| d.app_launch_context());
+        let context = launch::context();
         app.launch(&[], context.as_ref()).map_err(|e| e.message().to_string())
     }
 }

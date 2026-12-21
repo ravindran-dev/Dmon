@@ -1,0 +1,26 @@
+/* GTK4 and libadwaita named palette. */
+:root {
+  --accent-bg-color: {{accent}};
+  --accent-fg-color: {{on_accent}};
+  --accent-color: {{accent}};
+  --window-bg-color: {{bg1}};
+  --window-fg-color: {{fg}};
+  --headerbar-bg-color: {{surface}};
+  --headerbar-backdrop-color: {{bg1}};
+  --headerbar-fg-color: {{fg}};
+  --headerbar-border-color: {{border}};
+  --view-bg-color: {{bg0}};
+  --view-fg-color: {{fg}};
+  --sidebar-bg-color: {{surface}};
+  --sidebar-fg-color: {{fg}};
+  --sidebar-backdrop-color: {{bg1}};
+  --sidebar-border-color: {{border}};
+  --card-bg-color: {{surface}};
+  --card-fg-color: {{fg}};
+  --dialog-bg-color: {{surface}};
+  --dialog-fg-color: {{fg}};
+  --popover-bg-color: {{surface}};
+  --popover-fg-color: {{fg}};
+  --thumbnail-bg-color: {{elevated}};
+  --thumbnail-fg-color: {{fg}};
+}

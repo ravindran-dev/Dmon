@@ -1,0 +1,101 @@
+/* Shared GTK controls for {{theme_name}}. */
+@define-color theme_bg_color {{surface}};
+@define-color theme_fg_color {{fg}};
+@define-color theme_base_color {{bg1}};
+@define-color theme_text_color {{fg}};
+@define-color theme_selected_bg_color {{accent}};
+@define-color theme_selected_fg_color {{on_accent}};
+@define-color theme_unfocused_bg_color {{surface}};
+@define-color theme_unfocused_fg_color {{fg2}};
+@define-color theme_unfocused_base_color {{bg1}};
+@define-color theme_unfocused_text_color {{fg2}};
+@define-color theme_unfocused_selected_bg_color {{elevated}};
+@define-color theme_unfocused_selected_fg_color {{fg}};
+@define-color borders {{border}};
+@define-color insensitive_bg_color {{surface}};
+@define-color insensitive_fg_color {{fg3}};
+@define-color error_color {{error}};
+@define-color warning_color {{warning}};
+@define-color success_color {{success}};
+
+window.background,
+dialog.background {
+  background-color: {{bg1}};
+  color: {{fg}};
+}
+
+headerbar,
+.titlebar,
+menubar,
+toolbar,
+actionbar > revealer > box {
+  background-color: {{surface}};
+  background-image: none;
+  color: {{fg}};
+  border-color: {{border}};
+}
+
+menu,
+popover > contents,
+popover.background,
+tooltip.background {
+  background-color: {{surface}};
+  color: {{fg}};
+  border-color: {{border}};
+}
+
+treeview.view,
+textview text {
+  background-color: {{bg1}};
+  color: {{fg}};
+}
+
+window button:not(.flat):not(.titlebutton) {
+  border-radius: 8px;
+}
+
+entry,
+spinbutton {
+  background-color: {{bg1}};
+  color: {{fg}};
+  border-color: {{border}};
+}
+
+window button.suggested-action,
+check:checked,
+radio:checked,
+switch:checked,
+scale highlight,
+progressbar progress {
+  background-color: {{accent}};
+  background-image: none;
+  color: {{on_accent}};
+  border-color: {{accent}};
+}
+
+window button.suggested-action:hover {
+  background-color: {{accent_hover}};
+}
+
+window button.suggested-action:disabled,
+check:checked:disabled,
+radio:checked:disabled,
+switch:checked:disabled {
+  background-color: {{elevated}};
+  color: {{fg3}};
+  border-color: {{border}};
+}
+
+window button.suggested-action:backdrop,
+check:checked:backdrop,
+radio:checked:backdrop,
+switch:checked:backdrop {
+  border-color: {{faint}};
+}
+
+entry selection,
+textview text selection,
+treeview.view:selected {
+  background-color: {{accent}};
+  color: {{on_accent}};
+}

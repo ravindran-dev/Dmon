@@ -47,7 +47,7 @@ exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" wallpaper thumbs
 ### AUTOSTART
 exec_always systemctl --user set-environment XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
 exec_always systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK
-exec_always dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland
+exec_always dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP=sway XDG_SESSION_TYPE=wayland QT_QPA_PLATFORM=wayland QT_QPA_PLATFORMTHEME
 # Unlock kwalletd6 via pam_kwallet5 (SDDM sets PAM_KWALLET5_LOGIN, but Sway
 # does not run /etc/xdg/autostart/pam_kwallet_init.desktop on its own).
 exec sh -c '[ -x /usr/lib/pam_kwallet_init ] && /usr/lib/pam_kwallet_init'
@@ -55,7 +55,7 @@ exec sh -c '[ -x /usr/lib/pam_kwallet_init ] && /usr/lib/pam_kwallet_init'
 # without this, every sway reload kills Electron tray icons - and OpenWhispr's
 # control menu with them. Must start before waybar.
 exec "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" sni-watcher
-exec_always sh -c 'tokens="${XDG_CONFIG_HOME:-$HOME/.config}/dmon/theme/tokens.json"; if [ -f "$tokens" ]; then m="$(jq -r .mode "$tokens" 2>/dev/null || (grep -q mode...light "$tokens" && echo light || echo dark))"; [ "$m" = light ] || m=dark; gsettings set org.gnome.desktop.interface color-scheme "prefer-$m"; gsettings set org.gnome.desktop.interface icon-theme "WhiteSur-$m"; cur="$(gsettings get org.gnome.desktop.interface gtk-theme 2>/dev/null)"; if [ "$m" = light ]; then case "$cur" in *Adwaita-dark*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita;; *Breeze-Dark*) gsettings set org.gnome.desktop.interface gtk-theme Breeze;; esac; else case "$cur" in *Adwaita-dark*|*Breeze-Dark*) ;; *Adwaita*) gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark;; *Breeze*) gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark;; esac; fi; else gsettings set org.gnome.desktop.interface color-scheme prefer-dark; gsettings set org.gnome.desktop.interface icon-theme WhiteSur-dark; gsettings set org.gnome.desktop.interface gtk-theme Adwaita-dark; fi'
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/appearance.sh"
 # The sway bar lives in ~/.config/sway/waybar so the Hyprland waybar setup in
 # ~/.config/waybar stays untouched.
 # waybar-run.sh shields the bar from early refresh signals and restarts it if it dies.

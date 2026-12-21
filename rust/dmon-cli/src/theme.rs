@@ -160,18 +160,25 @@ pub fn render(text: &str, t: &Theme, extra: &[(&str, String)]) -> Result<String,
 }
 
 /// (template, output, the command that must exist)
-fn targets() -> Vec<(&'static str, PathBuf, &'static str)> {
+fn targets(t: &Theme) -> Vec<(&'static str, PathBuf, &'static str)> {
     let cfg = util::config_home();
     let sway = cfg.join("sway");
     let out = theme_out();
+    let gtk = util::data_home().join("themes").join(apptheme::icon_theme(t));
     vec![
         ("gtk-colors.css", out.join("colors.css"), ""),
+        ("gtk-apps.css", gtk.join("gtk-3.0/dmon-apps.css"), ""),
+        ("gtk-3-theme.css", gtk.join("gtk-3.0/gtk.css"), ""),
+        ("gtk-apps.css", gtk.join("gtk-4.0/dmon-apps.css"), ""),
+        ("gtk-4-theme.css", gtk.join("gtk-4.0/gtk.css"), ""),
+        ("gtk-adwaita.css", cfg.join("gtk-4.0/dmon-adwaita.css"), ""),
         ("gtk-dialogs.css", cfg.join("gtk-3.0/dmon-dialogs.css"), ""),
         ("gtk-nautilus.css", cfg.join("gtk-4.0/dmon-nautilus.css"), ""),
         ("sway-theme.conf", sway.join("dmon-theme.conf"), "sway"),
         ("swayfx-theme.conf", sway.join("dmon-theme-fx.conf"), "sway"),
         ("polkit-quick.conf", out.join("polkit-quick.conf"), ""),
         ("polkit-kdeglobals", out.join("polkit-kde/kdeglobals"), ""),
+        ("kde.colors", util::data_home().join("color-schemes/Dmon.colors"), "plasma-apply-colorscheme"),
         ("mako.conf", cfg.join("mako/config"), "mako"),
         ("kitty-theme.conf", cfg.join("kitty/dmon-theme.conf"), "kitty"),
         ("foot-theme.ini", cfg.join("foot/dmon-theme.ini"), "foot"),
@@ -200,7 +207,9 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
         ("version", conf::VERSION.into()),
         ("lockscreen", util::config_home().join("sway/graphite/lockscreen.png").display().to_string()),
         ("qt_theme", pick("Light", "Dark")),
-        ("qt_icon_theme", pick("WhiteSur-light", "WhiteSur-dark")),
+        ("qt_icon_theme", apptheme::icon_theme(t)),
+        ("gtk_variant", pick("", "-dark")),
+        ("gtk4_variant", pick("light", "dark")),
         // Light terminals stay see-through but a bit less, so dark wallpaper areas do
         // not grey them out. The contrast floor rescues programs that draw pale text.
         ("wave_opacity", if t.id == "clay" { "0.92" } else { "0.14" }.into()),
@@ -235,7 +244,7 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     let extra = extras(t);
     let out = theme_out();
     let mut written = Vec::new();
-    for (name, path, needs) in targets() {
+    for (name, path, needs) in targets(t) {
         if !needs.is_empty() && !have(needs) {
             continue;
         }
@@ -273,15 +282,18 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     let colors: Map<String, Value> = t.colors.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     let mut tokens = json!({
         "id": t.id, "name": t.name, "mode": t.mode, "glass": t.glass(), "colors": colors,
-        "ansi": ansi(t), "wallpaper": t.raw["wallpaper"],
+        "ansi": ansi(t), "wallpaper": t.raw["wallpaper"], "icon_theme": apptheme::icon_theme(t),
+        "portal_accent": apptheme::portal_accent(t),
     });
     if let Some(appearance) = t.raw.get("appearance").filter(|value| value.is_object()) {
         tokens["appearance"] = appearance.clone();
     }
     apptheme::render(&util::config_home(), t).map_err(|e| e.to_string())?;
+    apptheme::render_icons(&util::data_home(), t).map_err(|e| format!("app icons: {e}"))?;
     put(&out.join("tokens.json"), &format!("{}\n", out::pretty(&tokens)))?;
     install_gtk_import("gtk-3.0/gtk.css", "@import url(\"dmon-dialogs.css\");")?;
     install_gtk_import("gtk-4.0/gtk.css", "@import url(\"dmon-nautilus.css\");")?;
+    install_gtk_import("gtk-4.0/gtk.css", "@import url(\"dmon-adwaita.css\");")?;
     link_gtk_colors().map_err(|e| format!("GTK colours: {e}"))?;
     Ok(written)
 }
@@ -558,51 +570,29 @@ pub fn match_cli_schemes(mode: &str, quiet: bool) {
     }
 }
 
-/// (light, dark) names. A theme outside these pairs is the user's own: left alone.
-const GTK_PAIRS: &[(&str, &str)] = &[
-    ("Adwaita", "Adwaita-dark"),
-    ("Breeze", "Breeze-Dark"),
-    ("Flat-Remix-GTK-Blue-Light", "Flat-Remix-GTK-Blue-Dark"),
-];
-const ICON_PAIRS: &[(&str, &str)] = &[
-    ("WhiteSur-light", "WhiteSur-dark"),
-    ("breeze", "breeze-dark"),
-    ("Adwaita", "Adwaita"),
-];
-
-fn paired(name: &str, pairs: &[(&str, &str)], dark: bool) -> String {
-    let pair = pairs.iter().find(|(l, d)| *l == name || *d == name);
-    pair.map_or(name, |(l, d)| if dark { d } else { l }).to_string()
-}
-
-/// Tell GTK, Qt/KDE and browsers whether the theme is light or dark.
-pub fn match_apps(mode: &str, quiet: bool) {
+/// Select the rendered desktop palette and make apps follow the desktop.
+pub fn match_apps(t: &Theme, quiet: bool) {
     if !sway_running() {
         return;
     }
-    let dark = mode == "dark";
+    let mode = &t.mode;
+    let dark = !t.light();
+    let icon_theme = apptheme::icon_theme(t);
     if have("gsettings") {
         run(&["gsettings", "set", GNOME, "color-scheme", &format!("prefer-{mode}")]);
-        for (key, pairs) in [("gtk-theme", GTK_PAIRS), ("icon-theme", ICON_PAIRS)] {
-            let answer = run(&["gsettings", "get", GNOME, key]).out;
-            let name = answer.trim().trim_matches('\'');
-            let wanted = paired(name, pairs, dark);
-            if wanted != name {
-                run(&["gsettings", "set", GNOME, key, &wanted]);
-            }
+        run(&["gsettings", "set", GNOME, "icon-theme", &icon_theme]);
+        run(&["gsettings", "set", GNOME, "gtk-theme", &icon_theme]);
+        if run(&["gsettings", "range", GNOME, "accent-color"]).ok {
+            run(&["gsettings", "set", GNOME, "accent-color", apptheme::portal_accent(t)]);
         }
     }
     for (path, text) in gtk_settings() {
         let text = ini_value(&text, "gtk-application-prefer-dark-theme", |_| dark.to_string());
-        let text = ini_value(&text, "gtk-theme-name", |name| paired(name, GTK_PAIRS, dark));
-        update(&path, &ini_value(&text, "gtk-icon-theme-name", |name| paired(name, ICON_PAIRS, dark)));
+        let text = ini_value(&text, "gtk-theme-name", |_| icon_theme.clone());
+        update(&path, &ini_value(&text, "gtk-icon-theme-name", |_| icon_theme.clone()));
     }
-    if have("plasma-apply-colorscheme") {
-        // It skips a scheme it believes is current even when kdeglobals still
-        // holds the other colours, so go through the opposite one first.
-        for scheme in if dark { ["BreezeLight", "BreezeDark"] } else { ["BreezeDark", "BreezeLight"] } {
-            run(&["plasma-apply-colorscheme", scheme]);
-        }
+    if let Err(why) = apptheme::match_qt(&util::config_home(), &util::data_home(), t) {
+        warn(format!("Qt appearance: {why}"));
     }
     apptheme::follow_system_in_browsers(&util::config_home());
     match_firefox();
@@ -749,7 +739,7 @@ pub fn set(name: &str, dry: bool, no_reload: bool) -> i32 {
         apply_live(&t);
         retint_wallpaper();
         match_cli_schemes(&t.mode, false);
-        match_apps(&t.mode, false);
+        match_apps(&t, false);
     }
     0
 }
@@ -775,7 +765,7 @@ pub fn reload(as_json: bool) -> i32 {
     render_all(&t.id, false);
     let results = reload_components(as_json);
     match_cli_schemes(&t.mode, as_json);
-    match_apps(&t.mode, as_json);
+    match_apps(&t, as_json);
     if as_json {
         out::json(&Value::Object(results));
     }
@@ -837,12 +827,10 @@ mod tests {
     }
 
     #[test]
-    fn only_known_gtk_themes_are_switched() {
-        assert_eq!(paired("Adwaita", GTK_PAIRS, true), "Adwaita-dark");
-        assert_eq!(paired("Mine", GTK_PAIRS, true), "Mine");
+    fn gtk_settings_keep_other_lines() {
         let ini = "[Settings]\ngtk-theme-name=Adwaita\nother=1\n";
-        assert_eq!(ini_value(ini, "gtk-theme-name", |n| paired(n, GTK_PAIRS, true)),
-                   "[Settings]\ngtk-theme-name=Adwaita-dark\nother=1\n");
+        assert_eq!(ini_value(ini, "gtk-theme-name", |_| "Dmon-mono".into()),
+                   "[Settings]\ngtk-theme-name=Dmon-mono\nother=1\n");
     }
 
     #[test]

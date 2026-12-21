@@ -32,14 +32,11 @@ const PIN_NAMES: [(&str, &str); 9] = [
     ("nvim.desktop", "Neovim"), ("@settings", "Settings"), ("@themes", "Themes"), ("@monitor", "Monitor"),
     ("@wallpaper", "Wallpapers"), ("onlyoffice-desktopeditors.desktop", "ONLYOFFICE"),
 ];
-const PIN_ICONS: [(&str, &str); 7] = [
+const PIN_ICONS: [(&str, &str); 4] = [
     ("kitty.desktop", "/home/ravi/.local/share/icons/dmon-kitty.svg"),
-    ("thunar.desktop", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/file-manager.svg"),
-    ("org.gnome.Nautilus.desktop", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/file-manager.svg"),
     ("@settings", "/home/ravi/.local/share/icons/dmon-settings.svg"),
-    ("@themes", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/preferences-desktop-theme.svg"),
-    ("@monitor", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/utilities-system-monitor.svg"),
-    ("org.dmon.Gaming.desktop", "/home/ravi/.local/share/icons/WhiteSur-dark/apps/scalable/applications-games.svg"),
+    ("@themes", "preferences-desktop-theme"),
+    ("@monitor", "utilities-system-monitor"),
 ];
 const SECTIONS: [(&str, &str, &str); 6] = [
     ("home", "Apps", "view-grid-symbolic"), ("recent", "Recent", "dmon-clock"), ("files", "Files", "folder-symbolic"),
@@ -661,7 +658,7 @@ impl Hub {
         }
         if let Some(app) = self.apps.get(&item.id) {
             launch::announce(app.upcast_ref(), launch::Origin::Hub);
-            let context = gdk::Display::default().and_then(|d| d.app_launch_context());
+            let context = launch::context();
             if let Err(e) = app.launch(&[], context.as_ref()) {
                 return self.error(e.message());
             }

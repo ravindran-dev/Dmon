@@ -5,6 +5,18 @@ use gtk::gio::{self, prelude::*};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// Keep launch feedback and the desktop's Qt appearance in the same context.
+pub fn context() -> Option<gtk::gdk::AppLaunchContext> {
+    use gtk::gdk::prelude::*;
+    let context = gtk::gdk::Display::default()?.app_launch_context()?;
+    if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none()
+        && ["qt5ct", "qt6ct"].iter().any(|version| crate::util::config_home().join(version).join("colors/Dmon.conf").is_file())
+    {
+        context.setenv("QT_QPA_PLATFORMTHEME", "qt6ct:qt5ct:gtk3");
+    }
+    Some(context)
+}
+
 const GENERIC: [&str; 10] =
     ["app", "application", "browser", "desktop", "for", "new", "open", "system", "the", "web"];
 

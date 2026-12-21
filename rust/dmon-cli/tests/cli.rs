@@ -18,6 +18,10 @@ fn every_theme_renders_completely() {
         let tokens: Value = serde_json::from_str(&read(home.path("config/dmon/theme/tokens.json"))).unwrap();
         assert_eq!(tokens["id"], id.as_str());
         assert_eq!(tokens["ansi"].as_array().unwrap().len(), 16);
+        let icon_theme = tokens["icon_theme"].as_str().unwrap();
+        let index = glib::KeyFile::new();
+        index.load_from_file(home.path(&format!("data/icons/{icon_theme}/index.theme")), glib::KeyFileFlags::NONE).unwrap();
+        assert_eq!(index.string("scalable/apps", "Type").unwrap(), "Scalable");
         // the Dmon lion keeps its own colours on every theme, open hub or not
         for name in ["panel-mark", "panel-mark-active"] {
             let mark = read(home.path(&format!("config/dmon/theme/{name}.svg")));
@@ -201,10 +205,11 @@ fn a_light_theme_reaches_the_other_apps() {
     home.dmon(&["theme", "set", "frost"]);
     assert!(home.calls().contains("color-scheme prefer-light"));
     assert!(home.calls().lines().any(|line| line == r#"swaymsg [app_id="firefox"] opacity 1"#));
-    assert_eq!(read(ini), "[Settings]\ngtk-theme-name=Adwaita\ngtk-application-prefer-dark-theme=false\n");
+    assert_eq!(read(ini), "[Settings]\ngtk-theme-name=Dmon-frost\ngtk-application-prefer-dark-theme=false\n");
+    assert!(home.calls().contains("icon-theme Dmon-frost"));
     assert_eq!(read(cli), "{\n  \"colorScheme\": \"GitHub Light\"\n}\n");
-    let sway = read(repo().join("sway/config"));
-    assert!(!sway.contains("color-scheme prefer-dark\n") && sway.contains("prefer-$mode"));
+    let appearance = read(repo().join("sway/appearance.sh"));
+    assert!(appearance.contains("color-scheme \"prefer-$mode\"") && appearance.contains(".icon_theme"));
 }
 
 #[test]

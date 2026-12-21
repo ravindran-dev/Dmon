@@ -24,4 +24,6 @@
 @define-color shadow {{shadow}};
 @define-color hub_bg {{hub_bg}};
 @define-color hub_border {{hub_border}};
+/* Matches the AMOLED attached drawer outline. */
+@define-color dmon_drawer_amoled #FFE457;
 /* glass panel fill: alpha(@bg1, {{glass}}) */

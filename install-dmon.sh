@@ -158,7 +158,7 @@ else
 fi
 for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh screenshot.sh launch.sh exam-mode.sh show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh \
-         brightness.sh dmon-run.sh popups-serve.sh session-cleanup.sh waybar-run.sh polkit-agent.sh polkit-center.sh; do
+         brightness.sh dmon-run.sh popups-serve.sh session-cleanup.sh waybar-run.sh polkit-agent.sh polkit-center.sh appearance.sh; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
 done
 say "config, swayfx.conf, helper scripts"

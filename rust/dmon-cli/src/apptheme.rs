@@ -1,14 +1,201 @@
 //! Theme adapters for apps with their own configuration formats.
-use crate::out::{pgrep, run, write_changed};
-use crate::theme::{Theme, ansi};
+use crate::out::{have, pgrep, run, write_changed};
+use crate::theme::{Theme, ansi, mix, rgb};
 use crate::util;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeSet;
+use std::fs;
 use std::io::{self, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+
+pub fn icon_theme(t: &Theme) -> String {
+    format!("Dmon-{}", t.id)
+}
+
+/// The portal exposes a fixed set of accent names, independent of GTK CSS.
+pub fn portal_accent(t: &Theme) -> &'static str {
+    let (r, g, b) = rgb(t.color("accent"));
+    [
+        ("blue", (53, 132, 228)), ("teal", (33, 144, 164)), ("green", (58, 148, 74)),
+        ("yellow", (200, 136, 0)), ("orange", (237, 91, 0)), ("red", (230, 45, 66)),
+        ("pink", (213, 97, 153)), ("purple", (145, 65, 172)), ("slate", (111, 131, 150)),
+    ]
+    .into_iter()
+    .min_by_key(|(_, (x, y, z))| {
+        let chroma = |a: i32, b: i32, x: i32, y: i32| (a - b - x + y).pow(2);
+        chroma(r.into(), g.into(), *x, *y) + chroma(g.into(), b.into(), *y, *z) + chroma(b.into(), r.into(), *z, *x)
+    })
+    .map_or("slate", |(name, _)| name)
+}
+
+/// Override the full-colour launcher icons. WhiteSur still provides controls,
+/// folders and status symbols through normal icon theme inheritance.
+pub fn render_icons(data: &Path, t: &Theme) -> io::Result<()> {
+    let theme = data.join("icons").join(icon_theme(t));
+    let output = theme.join("scalable/apps");
+    let base = if t.light() { "WhiteSur-light" } else { "WhiteSur-dark" };
+    let system_dirs = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|value| !value.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let roots: Vec<_> = [
+        data.to_path_buf(), data.join("flatpak/exports/share"), PathBuf::from("/var/lib/flatpak/exports/share"),
+    ]
+    .into_iter()
+    .chain(std::env::split_paths(&system_dirs))
+    .collect();
+    let sources: Vec<_> = roots.iter().flat_map(|root| [
+        root.join("icons").join(base).join("apps/scalable"),
+        root.join("icons/hicolor/scalable/apps"),
+    ]).collect();
+    let colors = Regex::new(r#"(?i)([:=]\s*["']?\s*)#([0-9a-f]{6}|[0-9a-f]{3})(\s*["';,}]|$)"#).expect("static regex");
+    fs::create_dir_all(&output)?;
+    let mut names = BTreeSet::from([
+        "preferences-desktop-theme".to_owned(), "utilities-system-monitor".to_owned(),
+    ]);
+    for entry in roots.iter().flat_map(|root| fs::read_dir(root.join("applications")).into_iter().flatten().flatten()) {
+        if entry.path().extension().is_none_or(|ext| ext != "desktop") {
+            continue;
+        }
+        let Ok(desktop) = fs::read_to_string(entry.path()) else { continue };
+        let Some(name) = desktop.lines().find_map(|line| line.strip_prefix("Icon=")).map(str::trim) else { continue };
+        if !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)) {
+            names.insert(name.to_owned());
+        }
+    }
+    let (shadow, highlight) = if t.light() { ("fg", "bg0") } else { ("border", "fg") };
+    let mut changed = false;
+    for name in names {
+        let file = format!("{name}.svg");
+        let Some(svg) = sources.iter().find_map(|source| fs::read_to_string(source.join(&file)).ok()) else { continue };
+        let icon = colors.replace_all(&svg, |m: &regex::Captures| {
+            let hex = &m[2];
+            let color = if hex.len() == 3 {
+                hex.chars().flat_map(|c| [c, c]).collect::<String>()
+            } else {
+                hex.to_owned()
+            };
+            let (r, g, b) = rgb(&color);
+            let luminance = (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)) / 255.0;
+            format!("{}{}{}", &m[1], mix(t.color(shadow), t.color(highlight), luminance), &m[3])
+        });
+        let path = output.join(file);
+        changed |= fs::read_to_string(&path).ok().as_deref() != Some(icon.as_ref());
+        write_changed(&path, &icon)?;
+    }
+    let index = format!(
+        "[Icon Theme]\nName={} Apps\nInherits={base},Adwaita,hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=48\nMinSize=16\nMaxSize=512\nType=Scalable\nContext=Applications\n",
+        t.name
+    );
+    let index_path = theme.join("index.theme");
+    changed |= fs::read_to_string(&index_path).ok().as_deref() != Some(index.as_str());
+    write_changed(&index_path, &index)?;
+    if changed && have("gtk-update-icon-cache") {
+        run(&["gtk-update-icon-cache", "-fq", &theme.to_string_lossy()]);
+    }
+    Ok(())
+}
+
+fn qt_palette(t: &Theme, disabled: bool) -> String {
+    let text = if disabled { "fg3" } else { "fg" };
+    let (highlight, selected) = if disabled { ("elevated", "fg3") } else { ("accent", "on_accent") };
+    // QPalette::ColorRole order, with Accent last for Qt 6.6 and newer.
+    [
+        text, "elevated", "fg3", "faint", "bg0", "border", text, "error", text,
+        "bg1", "surface", "shadow", highlight, selected, "info", "magenta", "bg0",
+        "bg0", "elevated", text, "fg3", highlight,
+    ]
+    .map(|name| t.color(name))
+    .join(",")
+}
+
+/// Merge the controlled keys into one INI group and keep unrelated settings.
+fn ini_section(input: &str, group: &str, values: &[(&str, &str)]) -> String {
+    let header = format!("[{group}]");
+    let mut output = String::new();
+    let mut in_group = false;
+    let mut found = false;
+    let mut append = |line: &str| {
+        output.push_str(line);
+        output.push('\n');
+    };
+    for line in input.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_group = trimmed == header;
+            if in_group {
+                found = true;
+                append(line);
+                for (key, value) in values {
+                    append(&format!("{key}={value}"));
+                }
+                continue;
+            }
+        }
+        if !in_group || !trimmed.split_once('=').is_some_and(|(key, _)| values.iter().any(|(name, _)| *name == key.trim())) {
+            append(line);
+        }
+    }
+    if !found {
+        if !input.is_empty() {
+            append("");
+        }
+        append(&header);
+        for (key, value) in values {
+            append(&format!("{key}={value}"));
+        }
+    }
+    output
+}
+
+pub fn match_qt(config: &Path, data: &Path, t: &Theme) -> io::Result<()> {
+    let icons = icon_theme(t);
+    let palette = qt_palette(t, false);
+    let disabled = qt_palette(t, true);
+    for version in ["qt5ct", "qt6ct"].into_iter().filter(|version| have(version)) {
+        let dir = config.join(version);
+        let colors = dir.join("colors/Dmon.conf");
+        write_changed(&colors, &format!("[ColorScheme]\nactive_colors={palette}\ninactive_colors={palette}\ndisabled_colors={disabled}\n"))?;
+        let path = dir.join(format!("{version}.conf"));
+        let current = read_settings(&path)?;
+        let values = [
+            ("color_scheme_path", colors.to_str().unwrap_or_default()),
+            ("custom_palette", "true"), ("icon_theme", icons.as_str()), ("style", "Fusion"),
+        ];
+        write_changed(&path, &ini_section(&current, "Appearance", &values))?;
+    }
+    let scheme = data.join("color-schemes/Dmon.colors");
+    if scheme.is_file() && have("plasma-apply-colorscheme") {
+        let path = config.join("kdeglobals");
+        let current = read_settings(&path)?;
+        let mut updated = ini_section(&current, "Icons", &[("Theme", &icons)]);
+        updated = ini_section(&updated, "General", &[("ColorScheme", "Dmon")]);
+        let text = fs::read_to_string(&scheme)?;
+        for section in text.split("\n[").map(|s| s.trim_start_matches('[')) {
+            let Some((group, body)) = section.split_once("]\n") else { continue };
+            if group.starts_with("Colors:") || group.starts_with("ColorEffects:") || group == "WM" {
+                let values: Vec<_> = body.lines().filter_map(|line| line.split_once('=')).collect();
+                updated = ini_section(&updated, group, &values);
+            }
+        }
+        if updated != current {
+            write_changed(&path, &updated)?;
+            run(&["dbus-send", "--session", "--type=signal", "/KGlobalSettings", "org.kde.KGlobalSettings.notifyChange", "int32:0", "int32:0"]);
+        }
+    }
+    if have("qt5ct") || have("qt6ct") {
+        run(&["dbus-update-activation-environment", "--systemd", "QT_QPA_PLATFORMTHEME=qt6ct:qt5ct:gtk3"]);
+    }
+    Ok(())
+}
+
+fn read_settings(path: &Path) -> io::Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        result => result,
+    }
+}
 
 pub fn render(config: &Path, t: &Theme) -> io::Result<()> {
     let mut lines = format!("id = \"{}\"\n", t.id);
@@ -71,16 +258,30 @@ pub fn follow_system_in_browsers(config: &Path) {
     }
 }
 
-/// Switch a Chromium profile from a fixed light/dark theme to the system's.
+/// Use Chromium's native GTK theme for profiles with no installed theme.
 fn follow_system(path: &Path) {
     if path.is_symlink() {
         return;
     }
     let Ok(text) = std::fs::read_to_string(path) else { return };
     let Ok(mut prefs) = serde_json::from_str::<Value>(&text) else { return };
-    let Some(scheme) = prefs.pointer_mut("/browser/theme/color_scheme2") else { return };
-    if *scheme == 1 || *scheme == 2 {
+    let Some(root) = prefs.as_object_mut() else { return };
+    let mut changed = false;
+    if let Some(scheme) = root.get_mut("browser").and_then(|b| b.pointer_mut("/theme/color_scheme2"))
+        && (*scheme == 1 || *scheme == 2)
+    {
         *scheme = 0.into(); // Chromium BrowserColorScheme::kSystem
+        changed = true;
+    }
+    if let Some(extensions) = root.entry("extensions").or_insert_with(|| serde_json::json!({})).as_object_mut()
+        && let Some(theme) = extensions.entry("theme").or_insert_with(|| serde_json::json!({})).as_object_mut()
+        && theme.get("id").and_then(Value::as_str).is_none_or(str::is_empty)
+        && theme.get("system_theme") != Some(&1.into())
+    {
+        theme.insert("system_theme".into(), 1.into()); // Chromium SystemTheme::kGtk
+        changed = true;
+    }
+    if changed {
         let _ = write_changed(path, &prefs.to_string());
     }
 }
@@ -127,7 +328,7 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         follow_system(&path);
         assert_eq!(std::fs::read_to_string(&path).unwrap(),
-                   r#"{"z":1,"browser":{"theme":{"color_scheme2":0}},"name":"é"}"#);
+                   r#"{"z":1,"browser":{"theme":{"color_scheme2":0}},"name":"é","extensions":{"theme":{"system_theme":1}}}"#);
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     }
 

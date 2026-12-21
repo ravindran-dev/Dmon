@@ -1,0 +1,2 @@
+@import url("resource:///org/gtk/libgtk/theme/Default/gtk-{{gtk4_variant}}.css");
+@import url("dmon-apps.css");
