@@ -1,0 +1,7 @@
+/* The leading place icon is separate from the row label and eject buttons. */
+window.nautilus-window placessidebar row revealer.sidebar-revealer > box > image:first-child {
+  color: #3988e7;
+  -gtk-icon-size: 20px;
+  min-width: 20px;
+  min-height: 20px;
+}

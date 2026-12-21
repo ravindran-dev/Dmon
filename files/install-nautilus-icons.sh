@@ -22,3 +22,21 @@ for theme in "$themes_dir/WhiteSur-light" "$themes_dir/WhiteSur-dark"; do
         gtk-update-icon-cache -q -f -t "$theme"
     fi
 done
+
+gtk_dir="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
+install -Dm644 "$source_dir/sidebar.css" "$gtk_dir/dmon-nautilus-sidebar.css"
+
+stylesheet=$(realpath -m -- "$gtk_dir/gtk.css")
+import='@import url("dmon-nautilus-sidebar.css");'
+if ! grep -Fxq "$import" "$stylesheet" 2>/dev/null; then
+    stage=$(mktemp "$(dirname -- "$stylesheet")/.dmon-gtk.XXXXXX")
+    trap 'rm -f -- "$stage"' EXIT
+    printf '%s\n' "$import" > "$stage"
+    if [ -f "$stylesheet" ]; then
+        cat -- "$stylesheet" >> "$stage"
+        chmod --reference="$stylesheet" "$stage"
+    else
+        chmod 644 "$stage"
+    fi
+    mv -f -- "$stage" "$stylesheet"
+fi
