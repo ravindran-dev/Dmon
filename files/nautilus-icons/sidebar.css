@@ -2,6 +2,10 @@
 window.nautilus-window placessidebar row revealer.sidebar-revealer > box > image:first-child {
   color: #3988e7;
   -gtk-icon-size: 20px;
+  /* The Trash bitmap uses success for shadows and warning for highlights. */
+  -gtk-icon-palette:
+    success mix(#393c44, var(--accent-color, #98a6b4), 0.45),
+    warning mix(#f5f5f7, var(--accent-color, #98a6b4), 0.42);
   min-width: 20px;
   min-height: 20px;
 }

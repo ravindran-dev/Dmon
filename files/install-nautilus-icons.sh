@@ -10,6 +10,10 @@ for theme in "$themes_dir/WhiteSur-light" "$themes_dir/WhiteSur-dark"; do
     for icon in user-home document-open-recent starred user-trash user-trash-full; do
         install -Dm644 "$source_dir/$icon-symbolic.svg" "$theme/places/symbolic/$icon-symbolic.svg"
     done
+    for icon in user-trash user-trash-full; do
+        bitmap="$icon-symbolic.symbolic.png"
+        install -Dm644 "$source_dir/$bitmap" "$theme/places/symbolic/$bitmap"
+    done
     # WhiteSur provides these names in actions as well as places.
     for icon in document-open-recent starred network-computer; do
         install -Dm644 "$source_dir/$icon-symbolic.svg" "$theme/actions/symbolic/$icon-symbolic.svg"
