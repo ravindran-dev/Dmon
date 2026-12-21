@@ -1,11 +1,12 @@
 /* The leading place icon is separate from the row label and eject buttons. */
-window.nautilus-window placessidebar row revealer.sidebar-revealer > box > image:first-child {
-  color: #3988e7;
+window.nautilus-window placessidebar row revealer.sidebar-revealer > box > image:first-child,
+window.nautilus-file-chooser placessidebar row revealer.sidebar-revealer > box > image:first-child {
+  color: var(--window-fg-color, currentColor);
   -gtk-icon-size: 20px;
   /* The Trash bitmap uses success for shadows and warning for highlights. */
   -gtk-icon-palette:
-    success mix(#393c44, var(--accent-color, #98a6b4), 0.45),
-    warning mix(#f5f5f7, var(--accent-color, #98a6b4), 0.42);
+    success mix(#393c44, var(--window-fg-color, currentColor), 0.40),
+    warning mix(#f5f5f7, var(--window-fg-color, currentColor), 0.48);
   min-width: 20px;
   min-height: 20px;
 }

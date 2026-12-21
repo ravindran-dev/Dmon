@@ -167,6 +167,7 @@ fn targets() -> Vec<(&'static str, PathBuf, &'static str)> {
     vec![
         ("gtk-colors.css", out.join("colors.css"), ""),
         ("gtk-dialogs.css", cfg.join("gtk-3.0/dmon-dialogs.css"), ""),
+        ("gtk-nautilus.css", cfg.join("gtk-4.0/dmon-nautilus.css"), ""),
         ("sway-theme.conf", sway.join("dmon-theme.conf"), "sway"),
         ("swayfx-theme.conf", sway.join("dmon-theme-fx.conf"), "sway"),
         ("polkit-quick.conf", out.join("polkit-quick.conf"), ""),
@@ -279,14 +280,14 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     }
     apptheme::render(&util::config_home(), t).map_err(|e| e.to_string())?;
     put(&out.join("tokens.json"), &format!("{}\n", out::pretty(&tokens)))?;
-    install_gtk_dialog_styles()?;
+    install_gtk_import("gtk-3.0/gtk.css", "@import url(\"dmon-dialogs.css\");")?;
+    install_gtk_import("gtk-4.0/gtk.css", "@import url(\"dmon-nautilus.css\");")?;
     link_gtk_colors().map_err(|e| format!("GTK colours: {e}"))?;
     Ok(written)
 }
 
-fn install_gtk_dialog_styles() -> Result<(), String> {
-    const IMPORT: &str = "@import url(\"dmon-dialogs.css\");";
-    let path = util::config_home().join("gtk-3.0/gtk.css");
+fn install_gtk_import(rel_path: &str, import_line: &str) -> Result<(), String> {
+    let path = util::config_home().join(rel_path);
     let path = if path.is_symlink() {
         path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?
     } else {
@@ -297,9 +298,9 @@ fn install_gtk_dialog_styles() -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    if !css.lines().any(|line| line.trim() == IMPORT) {
+    if !css.lines().any(|line| line.trim() == import_line) {
         // Keep the import above the existing rules and retain their precedence.
-        put(&path, &format!("{IMPORT}\n{css}"))?;
+        put(&path, &format!("{import_line}\n{css}"))?;
     }
     Ok(())
 }
@@ -812,6 +813,19 @@ mod tests {
         assert_eq!(fill("{{ansi0}} {{ansi15}}").unwrap(), format!("{} {}", t.color("elevated"), t.color("fg")));
         assert!(fill("{{nope}}").unwrap_err().contains("'nope'"));
         assert_eq!(ansi(&t).len(), 16);
+    }
+
+    #[test]
+    fn nautilus_uses_each_themes_foreground_and_surfaces() {
+        let template = include_str!("../../../branding/templates/gtk-nautilus.css");
+        for id in ["mono", "frost"] {
+            let theme = repo_theme(id);
+            let css = render(template, &theme, &extras(&theme)).unwrap();
+            assert!(css.contains(&format!("--window-fg-color: {};", theme.color("fg"))));
+            assert!(css.contains(&format!("--sidebar-bg-color: {};", theme.color("bg1"))));
+            assert!(css.contains(&format!("--popover-bg-color: {};", theme.color("surface"))));
+            assert!(css.contains(&format!("--active-toggle-bg-color: {};", theme.color("elevated"))));
+        }
     }
 
     #[test]
