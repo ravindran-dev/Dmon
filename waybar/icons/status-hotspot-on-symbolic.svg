@@ -1,8 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
-  <g fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <!-- Upper-left rounded link (macOS Personal Hotspot) -->
-    <path class="stroke" d="M11.6 10.6h-6a3.1 3.1 0 0 1 0-6.2h5.2a3.1 3.1 0 0 1 2.9 2"/>
-    <!-- Lower-right interlocking rounded link -->
-    <path class="stroke" d="M8.4 9.4h6a3.1 3.1 0 0 1 0 6.2H9.2a3.1 3.1 0 0 1-2.9-2"/>
+  <g fill="none" stroke="#000" stroke-width="1.55" stroke-linecap="butt" stroke-linejoin="round">
+    <path class="stroke" d="M4.28 11.34A3.40 3.40 0 0 1 5.30 4.70H10.20A3.40 3.40 0 0 1 10.20 11.50H8.61"/>
+    <path class="stroke" d="M4.28 11.34A3.40 3.40 0 0 1 5.30 4.70H10.20A3.40 3.40 0 0 1 10.20 11.50H8.61" transform="rotate(180 10 10)"/>
   </g>
 </svg>
