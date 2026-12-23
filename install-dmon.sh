@@ -300,7 +300,7 @@ put "$REPO/pipewire/dmon-voice-mic.service" "$CFG/systemd/user/dmon-voice-mic.se
 # ---------------------------------------------------------------- Dmon Core: CLI, data, icons
 head_ "Dmon Core (dmon CLI, themes, brand assets)"
 mkdir -p "$DATA"
-rm -rf "$DATA/branding" "$DATA/assets" "$DATA/boot" "$DATA/core" "$DATA/cli"
+rm -rf "${DATA:?}/branding" "${DATA:?}/assets" "${DATA:?}/boot" "${DATA:?}/core" "${DATA:?}/cli"
 mkdir -p "$DATA/branding" "$DATA/assets" "$DATA/boot/plymouth" "$DATA/cli" "$DATA/lib"
 cp -r "$REPO/branding/themes" "$REPO/branding/templates" "$DATA/branding/"
 cp -r "$REPO/assets/brand" "$DATA/assets/"

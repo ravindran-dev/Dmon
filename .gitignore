@@ -1,3 +1,7 @@
 *.pyc
 __pycache__/
 linux/out/
+linux/packages/swayfx/pkg/
+linux/packages/swayfx/src/
+linux/packages/swayfx/*.pkg.tar.zst
+linux/packages/swayfx/*.tar.gz
