@@ -35,12 +35,28 @@ window.dmon-launcher-window,
   font-size: 15px;
 }
 
-.launcher .chip {
+.launcher .launcher-navigation {
   padding: 6px 12px;
+  border: 1px solid transparent;
   border-radius: 10px;
   background: alpha(@elevated, 0.9);
-  color: @fg2;
+  box-shadow: none;
   font-size: 12px;
+}
+
+.launcher .launcher-navigation:hover {
+  border-color: alpha(@accent, 0.45);
+}
+
+.launcher .launcher-navigation:focus {
+  outline: 1px solid @accent;
+  outline-offset: -2px;
+}
+
+.launcher .launcher-navigation:drop(active),
+.launcher button.tile:drop(active) {
+  border-color: @accent;
+  background: alpha(@accent, 0.16);
 }
 
 .launcher flowboxchild {
