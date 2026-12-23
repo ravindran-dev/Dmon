@@ -18,6 +18,8 @@ use std::time::Duration;
 
 const PROFILES: [&str; 3] = ["performance", "balanced", "power-saver"];
 const CALL_POLL: u32 = 4;
+/// Slower poll in power-saver: effects are already off and the display is at 60 Hz.
+const CALL_POLL_SAVER: u32 = 15;
 /// Quiet polls before call mode ends (about 8 s).
 const CALL_END_GRACE: u32 = 2;
 
@@ -79,21 +81,30 @@ fn visuals(saver: bool) {
     }
 }
 
-fn cap_brightness() {
+fn brightness_levels() -> Option<(u64, u64)> {
     let level = |what| run(&["brightnessctl", what]).parse::<u64>().ok();
-    let (Some(now), Some(max)) = (level("get"), level("max").filter(|m| *m > 0)) else { return };
+    Some((level("get")?, level("max").filter(|m| *m > 0)?))
+}
+
+fn cap_brightness() {
+    let Some((now, max)) = brightness_levels() else { return };
     if now * 100 / max > 45 {
-        let _ = fs::write(saved_brightness(), now.to_string());
         run(&["brightnessctl", "-q", "set", "45%"]);
+        // remember what we changed it from and to: a later manual change wins
+        let capped = brightness_levels().map_or(now, |(level, _)| level);
+        let _ = fs::write(saved_brightness(), format!("{now}\n{capped}"));
     }
 }
 
 fn restore_brightness() {
     let Ok(saved) = fs::read_to_string(saved_brightness()) else { return };
-    if saved.trim().parse::<u64>().is_ok() {
-        run(&["brightnessctl", "-q", "set", saved.trim()]);
-    }
     let _ = fs::remove_file(saved_brightness());
+    let mut numbers = saved.lines().filter_map(|l| l.trim().parse::<u64>().ok());
+    let (Some(before), Some(capped)) = (numbers.next(), numbers.next()) else { return };
+    // only undo our own cap: leave brightness alone if it was changed meanwhile
+    if brightness_levels().is_some_and(|(now, _)| now == capped) {
+        run(&["brightnessctl", "-q", "set", &before.to_string()]);
+    }
 }
 
 /// True if PipeWire reports a running camera or screen-cast stream.
@@ -184,6 +195,23 @@ impl Daemon {
     }
 }
 
+/// Poll for a camera or screen share, less often while saving power.
+fn watch_calls(view: Rc<Daemon>) {
+    let secs = if saver_flag().exists() { CALL_POLL_SAVER } else { CALL_POLL };
+    glib::timeout_add_seconds_local_once(secs, move || {
+        if sway::session_gone() {
+            std::process::exit(0);
+        }
+        let active = video_source_running(&run(&["pw-dump"])) || camera_open();
+        match view.call_change(active, call_flag().exists()) {
+            Some(true) => view.enter_call(),
+            Some(false) => view.leave_call(),
+            None => {}
+        }
+        watch_calls(view);
+    });
+}
+
 fn proxy(name: &str, path: &str) -> Option<gio::DBusProxy> {
     gio::DBusProxy::for_bus_sync(gio::BusType::System, gio::DBusProxyFlags::NONE, None, name, path, name, gio::Cancellable::NONE)
         .map_err(|error| eprintln!("{name}: {error}"))
@@ -267,19 +295,7 @@ pub fn main(args: &[String]) -> i32 {
         daemon.leave_call();
     }
     if std::env::var("DMON_CALL_MODE").as_deref() != Ok("0") {
-        let view = daemon.clone();
-        glib::timeout_add_seconds_local(CALL_POLL, move || {
-            if sway::session_gone() {
-                std::process::exit(0);
-            }
-            let active = video_source_running(&run(&["pw-dump"])) || camera_open();
-            match view.call_change(active, call_flag().exists()) {
-                Some(true) => view.enter_call(),
-                Some(false) => view.leave_call(),
-                None => {}
-            }
-            glib::ControlFlow::Continue
-        });
+        watch_calls(daemon.clone());
     }
 
     let view = daemon.clone();
