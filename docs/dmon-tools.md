@@ -8,7 +8,7 @@ Shield, Focus, Text grab and the Hotspot doctor are in
 |---|---|---|
 | Screen recorder | `Super+Alt+R` starts and stops the whole screen; Tools for an area, a window and sound; click the time on the bar to pause or end it, right click pauses | `dmon-run.sh record start screen\|area\|window`, `pause`, `stop` |
 | Window switcher | hold `Alt`, press `Tab` | `popup.sh switcher` |
-| Quick look | `Space` on a file in Files; arrows go on, `Enter` opens it | `dmon-run.sh quick-look FILE` |
+| Quick look | `Space` on a file in Dmon Files or GNOME Files; arrows go on, `Enter` opens it | `dmon-run.sh quick-look FILE` |
 | Phone | Tools, Phone | `popup.sh tools phone` |
 | Screens | Tools, Screens | `dmon-run.sh displays list`, `forget NAME` |
 | Restore points | Tools, Restore points | `sudo /usr/local/libexec/dmon-restore create`, `undo ID` |

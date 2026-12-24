@@ -110,6 +110,52 @@ def menu(actions, anchor, event=None):
         popup.popup_at_widget(anchor, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
 
 
+class QuickLook:
+    """Dmon's preview of the selected file, the one GNOME Files uses too."""
+    NAME, PATH = "org.gnome.NautilusPreviewer", "/org/gnome/NautilusPreviewer"
+    INTERFACE = "org.gnome.NautilusPreviewer2"
+
+    def __init__(self, move, alert):
+        self.move, self.alert = move, alert
+        self.bus = None
+        self.subscription = 0
+        self.handle = f"dmon-files:{os.getpid()}:{id(self)}"
+        self.shown = ""
+
+    def show(self, uri, toggle):
+        try:
+            self.bus = self.bus or Gio.bus_get_sync(Gio.BusType.SESSION)
+        except GLib.Error as error:
+            return self.alert(error.message)
+        if not self.subscription:
+            # the arrow keys are pressed in the preview, but the files are here
+            self.subscription = self.bus.signal_subscribe(
+                self.NAME, None, None, self.PATH, None, Gio.DBusSignalFlags.NONE, self.told)
+        self.shown = self.handle
+
+        def answered(bus, result):
+            try:
+                bus.call_finish(result)
+            except GLib.Error as error:
+                Gio.DBusError.strip_remote_error(error)
+                self.alert(f"The preview did not open: {error.message}")
+
+        self.bus.call(self.NAME, self.PATH, self.INTERFACE, "ShowFile",
+                      GLib.Variant("(ssbs)", (uri, self.handle, toggle, "")), None,
+                      Gio.DBusCallFlags.NONE, 10000, None, answered)
+
+    def told(self, _bus, _sender, _path, _interface, signal, values):
+        if signal == "PropertiesChanged":
+            self.shown = values.unpack()[1].get("ParentHandle", self.shown)
+        elif signal == "SelectionEvent" and self.shown == self.handle:
+            self.move(values.unpack()[0])
+
+    def close(self):
+        if self.subscription:
+            self.bus.signal_unsubscribe(self.subscription)
+            self.subscription = 0
+
+
 class FilesWindow(Gtk.ApplicationWindow):
     def __init__(self, app, start):
         super().__init__(application=app, title="Dmon Files", icon_name="dmon-files")
@@ -133,6 +179,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         self.preview_jobs = set()
         self.rendering = False
         self.closed = False
+        self.quick_look = QuickLook(self.preview_next, self.alert)
         self.details_open = self.state.details
         self.sidebar_open = True
         self.volume_monitor = None
@@ -147,6 +194,7 @@ class FilesWindow(Gtk.ApplicationWindow):
 
     def shutdown(self, *_):
         self.closed = True
+        self.quick_look.close()
         self.stop_directory_watch()
         self.cancel_search()
         self.cancel_previews()
@@ -417,6 +465,9 @@ class FilesWindow(Gtk.ApplicationWindow):
             return self.focus_search_result()
         if isinstance(focused, Gtk.FlowBoxChild) and key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             self.open_entry(focused.entry)
+            return True
+        if key == Gdk.KEY_space and not control and isinstance(focused, Gtk.FlowBoxChild):
+            self.preview(focused.entry)
             return True
         if not isinstance(focused, Gtk.Entry):
             shortcuts = {Gdk.KEY_Delete: self.trash_selection, Gdk.KEY_F2: self.rename_selected}
@@ -971,6 +1022,28 @@ class FilesWindow(Gtk.ApplicationWindow):
     def selected(self):
         return [item.entry for item in self.flow.get_selected_children()]
 
+    def preview(self, entry, toggle=True):
+        self.quick_look.show(entry.uri, toggle)
+
+    def preview_next(self, direction):
+        """An arrow key in the preview: go there and show that file."""
+        chosen = self.flow.get_selected_children()
+        if self.closed or len(chosen) != 1:
+            return
+        items = [item for item in self.flow.get_children() if item.get_child_visible()]
+        at, here = items.index(chosen[0]), chosen[0].get_allocation()
+        ahead = direction in (Gtk.DirectionType.RIGHT, Gtk.DirectionType.DOWN)
+        rest = items[at + 1:] if ahead else items[:at][::-1]
+        if direction in (Gtk.DirectionType.UP, Gtk.DirectionType.DOWN):
+            # the same column of the next row
+            rest = [item for item in rest if item.get_allocation().y != here.y
+                    and abs(item.get_allocation().x - here.x) < max(1, here.width // 2)]
+        if rest:
+            self.flow.unselect_all()
+            self.flow.select_child(rest[0])
+            rest[0].grab_focus()
+            self.preview(rest[0].entry, toggle=False)
+
     def update_selection(self):
         if self.rendering or not self.details_open:
             return
@@ -1088,6 +1161,7 @@ class FilesWindow(Gtk.ApplicationWindow):
         entry = child.entry
         actions = [
             ("Open", lambda: self.open_entry(entry)),
+            ("Quick look (Space)", lambda: self.preview(entry)),
             ("Open with…", lambda: model.thunar("DisplayApplicationChooserDialog", "(sbbss)",
                                                 (entry.uri, True, False, "", ""), self.alert)),
         ]

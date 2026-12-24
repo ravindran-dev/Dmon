@@ -291,6 +291,10 @@ impl View {
         if self.connection.borrow().is_none() {
             return gtk::main_quit();
         }
+        self.leave_unless_used();
+    }
+
+    fn leave_unless_used(&self) {
         let run = self.run.get();
         glib::timeout_add_local_once(IDLE, move || {
             if current().is_some_and(|v| v.run.get() == run) {
@@ -641,6 +645,8 @@ pub fn main(args: &[String]) -> i32 {
     } else if let Err(error) = serve(&view) {
         eprintln!("quick look: {error}");
         return 1;
+    } else {
+        view.leave_unless_used(); // started by a question, not by a file
     }
     gtk::main();
     0

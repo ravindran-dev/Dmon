@@ -10,16 +10,20 @@ use gtk::glib;
 use gtk::pango;
 use gtk::prelude::*;
 use gtk_layer_shell::KeyboardMode;
+use regex::Regex;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 const HISTORY: usize = 30;
 /// The sender's icon beside its notifications.
-const ICON: i32 = 32;
+const ICON: i32 = 24;
+/// The close button in a card's corner.
+const CLOSE: i32 = 32;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 // ---- mako ---------------------------------------------------------------
@@ -457,6 +461,78 @@ fn app_icon(app: &str, desktop: &str, icon: &str, size: i32) -> Option<Pixbuf> {
     Some(icon).filter(|i| !i.is_empty()).and_then(named).or_else(|| named(&app.to_lowercase()))
 }
 
+/// What Markdown leaves in a one-line message: tables go, marks around words too.
+fn plain_words(body: &str) -> String {
+    static TABLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\|\s*:?-{3,}").unwrap());
+    static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*([^*]+)\*\*|`([^`]+)`").unwrap());
+    let end = TABLE.find(body).and_then(|rule| body[..=rule.start()].find('|')).unwrap_or(body.len());
+    MARKS.replace_all(body[..end].trim_end(), "$1$2").into_owned()
+}
+
+/// GTK limits the lines of each paragraph, not of the whole text.
+fn one_paragraph(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Senders without an icon of their own.
+fn known_symbol(app: &str) -> Option<&'static str> {
+    const KNOWN: [(&str, &str); 9] = [
+        ("clipboard", "edit-paste-symbolic"), ("screenshot", "camera-photo-symbolic"), ("recorder", "camera-video-symbolic"),
+        ("update", "software-update-available-symbolic"), ("battery", "battery-symbolic"), ("bluetooth", "bluetooth-active-symbolic"),
+        ("wi-fi", "network-wireless-symbolic"), ("hotspot", "network-wireless-symbolic"), ("volume", "audio-volume-high-symbolic"),
+    ];
+    let app = app.to_lowercase();
+    KNOWN.iter().find(|(word, _)| app.contains(word)).map(|(_, icon)| *icon)
+}
+
+type Rgb = (u8, u8, u8);
+
+fn rgb8((r, g, b): (f64, f64, f64)) -> Rgb {
+    let byte = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    (byte(r), byte(g), byte(b))
+}
+
+/// The colour an icon is known by; none for black, white and grey ones.
+fn main_color(icon: &Pixbuf) -> Option<Rgb> {
+    let (bytes, channels) = (icon.read_pixel_bytes(), icon.n_channels() as usize);
+    let (stride, width) = (icon.rowstride() as usize, icon.width() as usize);
+    let rows = bytes.chunks(stride).map(|row| &row[..row.len().min(width * channels)]);
+    vivid(rows.flat_map(|row| row.chunks_exact(channels)).filter(|p| p.get(3).is_none_or(|a| *a > 127)).map(|p| (p[0], p[1], p[2])))
+}
+
+/// Average weighted by how colourful each pixel is, brightened to one level.
+fn vivid(pixels: impl Iterator<Item = Rgb>) -> Option<Rgb> {
+    let (mut sum, mut weight, mut count) = ([0.0; 3], 0.0, 0.0);
+    for (r, g, b) in pixels {
+        let color = [r, g, b].map(f64::from);
+        let chroma = f64::from(r.max(g).max(b) - r.min(g).min(b)) / 255.0;
+        for (total, part) in sum.iter_mut().zip(color) {
+            *total += part * chroma * chroma;
+        }
+        weight += chroma * chroma;
+        count += 1.0;
+    }
+    if count == 0.0 || weight / count < 0.03 {
+        return None;
+    }
+    let brightest = sum.iter().copied().fold(1.0, f64::max);
+    let [r, g, b] = sum.map(|part| part / brightest * 0.9);
+    Some(rgb8((r, g, b)))
+}
+
+/// A soft light in the sender's colour behind the icon, and its tile.
+fn paint(card: &gtk::Box, tile: &gtk::Box, (r, g, b): Rgb, strength: f64) {
+    let light = |alpha: f64| format!("rgba({r},{g},{b},{alpha:.2})");
+    let glow = format!("* {{ background-image: radial-gradient(circle at 30px 26px, {}, {} 230px); }}", light(strength), light(0.0));
+    let ground = format!("* {{ background-color: {}; border-color: {}; }}", light(0.10 + strength / 3.0), light(0.18 + strength * 0.8));
+    for (widget, css) in [(card, glow), (tile, ground)] {
+        let provider = gtk::CssProvider::new();
+        if provider.load_from_data(css.as_bytes()).is_ok() {
+            widget.style_context().add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_USER + 1);
+        }
+    }
+}
+
 /// A one-colour icon in the theme's text colour.
 fn plain_icon(name: &str, colors: &BTreeMap<String, String>, scale: i32) -> Option<gtk::Image> {
     const SIZE: i32 = 18;
@@ -555,8 +631,15 @@ impl View {
             self.list.pack_start(&empty, false, false, 0);
         }
         let colors = theme::tokens();
-        for group in groups(notes) {
-            self.list.pack_start(&self.group(&group, &colors), false, false, 0);
+        let (new, earlier): (Vec<_>, Vec<_>) = groups(notes).into_iter().partition(|g| g.notes.iter().any(|n| n.unread));
+        let both = !new.is_empty() && !earlier.is_empty();
+        for (title, part) in [("New", new), ("Earlier", earlier)] {
+            if both {
+                self.list.pack_start(&label(title, &["notif-section"], 0.0), false, false, 0);
+            }
+            for group in part {
+                self.list.pack_start(&self.group(&group, &colors), false, false, 0);
+            }
         }
         self.list.show_all();
     }
@@ -576,22 +659,29 @@ impl View {
         set_class(&stack, "unread", unread);
         set_class(&stack, "critical", g.notes.iter().any(|n| n.critical && n.unread));
         let scale = self.window_box.scale_factor().max(1);
-        let plain = first.command_status().map(|_| "utilities-terminal-symbolic").or_else(|| {
+        let named = first.command_status().map(|_| "utilities-terminal-symbolic").or_else(|| {
             // a one-colour icon would stay black on a dark theme
             first.icon.ends_with("-symbolic").then_some(first.icon.as_str())
         });
-        let icon: gtk::Widget = if let Some(image) = plain.and_then(|name| plain_icon(name, colors, scale)) {
-            image.style_context().add_class("notif-app-fallback");
+        let picture = if named.is_none() { app_icon(&first.app, &first.desktop, &first.icon, ICON) } else { None };
+        let glow = picture.as_ref().and_then(main_color);
+        let tile = boxed(Horizontal, 0, &["notif-tile"]);
+        tile.set_valign(gtk::Align::Start);
+        let icon: gtk::Widget = if let Some(picture) = picture {
+            gtk::Image::from_pixbuf(Some(&picture)).upcast()
+        } else if let Some(image) = named.or_else(|| known_symbol(&first.app)).and_then(|name| plain_icon(name, colors, scale)) {
             image.upcast()
-        } else if let Some(icon) = app_icon(&first.app, &first.desktop, &first.icon, ICON) {
-            gtk::Image::from_pixbuf(Some(&icon)).upcast()
         } else {
             let letter: String = title.chars().take(1).flat_map(char::to_uppercase).collect();
-            label(&letter, &["notif-app-fallback"], 0.5).upcast()
+            label(&letter, &["notif-letter"], 0.5).upcast()
         };
-        icon.set_valign(gtk::Align::Start);
-        icon.set_size_request(ICON, ICON);
-        stack.pack_start(&icon, false, false, 0);
+        tile.set_center_widget(Some(&icon));
+        match glow {
+            Some(color) => paint(&stack, &tile, color, 0.20),
+            // the theme's own accent is plainer: earlier messages must not outshine new ones
+            None => paint(&stack, &tile, rgb8(theme::rgb(colors, "accent")), 0.08),
+        }
+        stack.pack_start(&tile, false, false, 0);
         let column = boxed(Vertical, 2, &[]);
         let head = boxed(Horizontal, 7, &["notif-group-head"]);
         if unread {
@@ -600,9 +690,6 @@ impl View {
             head.pack_start(&dot, false, false, 0);
         }
         head.pack_start(&label(title, &["notif-app"], 0.0), false, false, 0);
-        if let Some(ago) = arrivals::ago(first.id).filter(|_| !expanded) {
-            head.pack_start(&label(&ago, &["notif-time"], 0.0), false, false, 0);
-        }
         let total = g.notes.len();
         if can_expand {
             let tip = if expanded { "Collapse stack".to_string() } else { format!("Expand {total} notifications") };
@@ -624,7 +711,17 @@ impl View {
         head.pack_start(&boxed(Horizontal, 0, &[]), true, true, 0);
         let ids = g.notes.iter().map(|n| (n.id, n.unread)).collect();
         let tip = if total == 1 { format!("Dismiss {title} notification") } else { format!("Dismiss all from {title}") };
-        head.pack_start(&self.dismiss_button(&tip, ids), false, false, 0);
+        if let Some(ago) = arrivals::ago(first.id).filter(|_| !expanded) {
+            head.pack_start(&label(&ago, &["notif-time"], 1.0), false, false, 0);
+        }
+        head.set_margin_end(CLOSE);
+        let dismiss = self.dismiss_button(&tip, ids);
+        dismiss.style_context().add_class("notif-dismiss-card");
+        dismiss.set_size_request(CLOSE, CLOSE);
+        dismiss.set_halign(gtk::Align::End);
+        dismiss.set_valign(gtk::Align::Start);
+        dismiss.set_margin_top(6);
+        dismiss.set_margin_end(6);
         column.pack_start(&head, false, false, 0);
 
         let shown = if expanded { clusters.len() } else { 1 };
@@ -634,7 +731,27 @@ impl View {
             column.pack_start(&self.item(cluster, source, expanded, colors), false, false, 0);
         }
         stack.pack_start(&column, true, true, 0);
-        outer.pack_start(&stack, false, false, 0);
+        let area = gtk::EventBox::new();
+        // a window of its own holds the buttons, so moving onto one stays inside
+        area.style_context().add_class("notif-area");
+        area.add_events(gtk::gdk::EventMask::ENTER_NOTIFY_MASK | gtk::gdk::EventMask::LEAVE_NOTIFY_MASK);
+        // in the corner of the card, over its padding
+        let card = gtk::Overlay::new();
+        card.add(&stack);
+        card.add_overlay(&dismiss);
+        area.add(&card);
+        for on in [true, false] {
+            let card = stack.downgrade();
+            let point = move |_: &gtk::EventBox, event: &gtk::gdk::EventCrossing| {
+                // moving onto a button inside is not leaving
+                if let Some(card) = card.upgrade().filter(|_| event.detail() != gtk::gdk::NotifyType::Inferior) {
+                    set_class(&card, "pointed", on);
+                }
+                glib::Propagation::Proceed
+            };
+            if on { area.connect_enter_notify_event(point) } else { area.connect_leave_notify_event(point) };
+        }
+        outer.pack_start(&area, false, false, 0);
         if can_expand && !expanded {
             // the edge of the next card beneath
             let layer = boxed(Horizontal, 0, &["notif-stack-layer"]);
@@ -673,12 +790,16 @@ impl View {
                 line.pack_end(&label(source, &["notif-src-pill"], 0.0), false, false, 0);
             }
             if let Some(ago) = arrivals::ago(note.id).filter(|_| show_dismiss) {
-                line.pack_end(&label(&ago, &["notif-time"], 0.0), false, false, 0);
+                let time = label(&ago, &["notif-time"], 0.0);
+                time.set_valign(gtk::Align::Start);
+                time.set_margin_top(3); // level with the title's first line
+                line.pack_end(&time, false, false, 0);
             }
             column.pack_start(&line, false, false, 0);
         }
-        if !note.body.is_empty() {
-            let body = wrapped(&note.body, "notif-body", 3);
+        let words = one_paragraph(&if status.is_some() { note.body.clone() } else { plain_words(&note.body) });
+        if !words.is_empty() {
+            let body = wrapped(&words, "notif-body", 3);
             set_class(&body, "notif-command", status.is_some());
             column.pack_start(&body, false, false, 0);
         }
@@ -901,6 +1022,22 @@ mod tests {
             assert_eq!(sent("other", "", input).command_status(), None);
         }
         assert_eq!(sent("zsh", "", "✗ Exit without saving").command_status(), None);
+    }
+
+    #[test]
+    fn messages_lose_their_markdown() {
+        assert_eq!(plain_words("Both are **pushed** to `main`. | Project | Commit | |---|---| | a | b |"), "Both are pushed to main.");
+        assert_eq!(plain_words("a | b, 2 * 3 ** 4"), "a | b, 2 * 3 ** 4");
+        assert_eq!(plain_words("|---|"), "");
+        assert_eq!(one_paragraph("One\n\n  Two\nThree "), "One Two Three");
+    }
+
+    #[test]
+    fn icons_give_their_colour() {
+        let (r, g, b) = vivid([(255, 110, 0), (20, 20, 20), (240, 240, 240)].into_iter()).unwrap();
+        assert!(r > 220 && r > g && g > b);
+        assert_eq!(vivid([(0, 0, 0), (250, 250, 250)].into_iter()), None);
+        assert_eq!(vivid(std::iter::empty()), None);
     }
 
     #[test]

@@ -47,19 +47,27 @@ button.notif-icon-btn:hover label { color: @fg; }
 button.notif-icon-btn.muted { background-color: alpha(@accent, 0.16); }
 button.notif-icon-btn.muted label { color: @accent; }
 
-/* ---- one card per app ------------------------------------------------- */
+/* ---- one card per app; notifications.rs adds a light in the app's colour ---- */
 .notif-list { padding: 0 12px 0 12px; }
-box.notif-stack-wrap { margin: 0 0 8px 0; }
+label.notif-section { font-size: 11px; font-weight: 700; color: @fg2; padding: 2px 4px 7px 4px; }
+.notif-area { background: transparent; }
+box.notif-stack-wrap { margin: 0 0 9px 0; }
 box.notif-group {
   background-color: @surface;
-  border: 1px solid @border;
-  border-radius: 14px;
-  padding: 11px 9px 11px 12px;
+  border: 1px solid alpha(@border, 0.90);
+  border-radius: 16px;
+  padding: 12px 12px 12px 12px;
+  box-shadow: inset 0 1px alpha(@overlay, 0.05);
+  transition: border-color 130ms ease, background-color 130ms ease;
 }
-box.notif-group.unread { border-color: alpha(@accent, 0.62); }
+box.notif-group.unread { border-color: alpha(@accent, 0.55); }
 box.notif-group.critical { border-color: alpha(@error, 0.75); background-color: mix(@surface, @error, 0.07); }
+box.notif-group.pointed { border-color: @accent; background-color: mix(@surface, @elevated, 0.55); }
+box.notif-group.critical.pointed { border-color: @error; }
+box.notif-tile { min-width: 38px; min-height: 38px; border: 1px solid transparent; border-radius: 12px; }
+label.notif-letter { font-size: 15px; font-weight: 700; color: @fg; }
 box.notif-stack-layer {
-  margin: 0 14px;
+  margin: 0 16px;
   min-height: 5px;
   background-color: alpha(@surface, 0.60);
   border: 1px solid alpha(@border, 0.80);
@@ -72,15 +80,6 @@ box.notif-dot { min-width: 7px; min-height: 7px; border-radius: 999px; backgroun
 .critical box.notif-dot { background-color: @error; }
 label.notif-app { font-size: 11.5px; font-weight: 700; color: @fg2; }
 label.notif-time { font-size: 11px; color: @fg2; }
-.notif-app-fallback {
-  min-width: 32px;
-  min-height: 32px;
-  border-radius: 10px;
-  background-color: @elevated;
-  font-size: 14px;
-  font-weight: 700;
-  color: @fg2;
-}
 button.notif-badge-btn {
   min-height: 18px;
   min-width: 0;
@@ -94,7 +93,7 @@ button.notif-badge-btn label { font-size: 11px; font-weight: 700; color: @fg; }
 button.notif-badge-btn:hover { background-color: alpha(@accent, 0.24); }
 
 box.notif-item + box.notif-item { margin-top: 9px; padding-top: 9px; border-top: 1px solid alpha(@border, 0.70); }
-label.notif-summary { font-family: "Noto Sans", sans-serif; font-size: 13.5px; font-weight: 700; color: @fg; }
+label.notif-summary { font-family: "Noto Sans", sans-serif; font-size: 14px; font-weight: 700; color: @fg; }
 label.notif-body { font-family: "Noto Sans", sans-serif; font-size: 12.5px; color: mix(@fg2, @fg, 0.14); }
 label.notif-body.notif-command { font-family: "JetBrainsMono Nerd Font", monospace; font-size: 11.5px; }
 label.notif-src-pill { font-size: 11px; font-weight: 600; color: @fg2; }
@@ -119,18 +118,20 @@ button.notif-action {
 button.notif-action label { font-size: 12px; font-weight: 700; color: @fg; }
 button.notif-action:hover { border-color: @accent; }
 
-/* quiet until it is pointed at */
 button.notif-dismiss {
-  min-width: 22px;
-  min-height: 22px;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: none;
-  border-radius: 999px;
+  border-radius: 9px;
   background-color: transparent;
   transition: background-color 105ms ease-out;
 }
-button.notif-dismiss label { font-size: 15px; font-weight: 600; color: @fg3; }
-button.notif-dismiss:hover { background-color: alpha(@error, 0.16); }
+button.notif-dismiss label { font-size: 18px; font-weight: 700; color: @fg2; }
+button.notif-dismiss-card { min-width: 32px; min-height: 32px; border-radius: 11px; }
+button.notif-dismiss-card label { font-size: 23px; }
+.pointed button.notif-dismiss label { color: @fg; }
+button.notif-dismiss:hover { background-color: alpha(@error, 0.18); }
 button.notif-dismiss:hover label { color: @error; }
 
 /* ---- nothing there ---------------------------------------------------- */
