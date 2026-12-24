@@ -32,8 +32,8 @@ REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wof
            gtk3 sqlite gtk-layer-shell libsecret curl libnm libpulse networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
            bubblewrap ffmpeg poppler ghostscript python python-gobject
-           ttf-jetbrains-mono-nerd xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
-OPT_PKGS=(fastfetch plymouth gamemode mangohud)
+           ttf-jetbrains-mono-nerd fastfetch xdg-desktop-portal-wlr xdg-desktop-portal-gtk librsvg)
+OPT_PKGS=(plymouth gamemode mangohud)
 
 # ---------------------------------------------------------------- uninstall
 if [[ ${1:-} == --uninstall ]]; then
@@ -46,6 +46,7 @@ if [[ ${1:-} == --uninstall ]]; then
   service="${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.gnome.NautilusPreviewer.service"
   if grep -qs dmon-popups "$service"; then rm -f "$service"; fi
   rm -rf "$DATA" "$CFG/dmon/theme"
+  [[ $(readlink "$CFG/fastfetch/config.jsonc") == dmon.jsonc ]] && rm -f "$CFG/fastfetch/config.jsonc"
   rm -f "$CFG/sway/dmon-theme.conf" "$CFG/sway/dmon-theme-fx.conf" "$CFG/kitty/dmon-theme.conf" \
         "$CFG/foot/dmon-theme.ini" "$CFG/btop/themes/dmon.theme" "$CFG/fastfetch/dmon.jsonc" \
         "$HOME/.local/share/bash-completion/completions/dmon" "$HOME/.local/share/zsh/site-functions/_dmon" \
@@ -93,7 +94,7 @@ else
 fi
 optmiss=()
 for p in "${OPT_PKGS[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || optmiss+=("$p"); done
-((${#optmiss[@]})) && note "optional: ${optmiss[*]}  (fastfetch: dmon fetch, plymouth: boot splash, gamemode/mangohud: Gaming Hub)"
+((${#optmiss[@]})) && note "optional: ${optmiss[*]}  (plymouth: boot splash, gamemode/mangohud: Gaming Hub)"
 if [[ $compositor != swayfx ]]; then
   pkg="$(ls -t "$HOME"/.cache/swayfx-build/swayfx/swayfx-[0-9]*.pkg.tar.zst 2>/dev/null | head -1 || true)"
   note "compositor is vanilla sway - swayfx effects (blur/corners/shadows) stay off until you install swayfx:"

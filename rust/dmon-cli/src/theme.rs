@@ -242,6 +242,20 @@ fn put(path: &Path, text: &str) -> Result<(), String> {
     write_changed(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// On a fresh install plain `fastfetch` shows the Dmon lion too. Anyone who already
+/// has a config, even a broken link to one, keeps it.
+fn fastfetch_default(layout: &Path) -> Result<(), String> {
+    let taken = |name: &str| layout.with_file_name(name).symlink_metadata().is_ok();
+    if taken("config.jsonc") || taken("config.json") {
+        return Ok(());
+    }
+    let config = layout.with_file_name("config.jsonc");
+    match std::os::unix::fs::symlink("dmon.jsonc", &config) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(format!("{}: {e}", config.display())),
+        _ => Ok(()),
+    }
+}
+
 /// Write every app's colours for a theme. Returns the files.
 pub fn render_all(id: &str, dry: bool) -> Vec<PathBuf> {
     let t = load(id);
@@ -267,6 +281,9 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
             info(format!("would write {}", path.display()));
         } else {
             put(&path, &text)?;
+        }
+        if name == "fastfetch.jsonc" && !dry {
+            fastfetch_default(&path)?;
         }
         written.push(path);
     }
@@ -834,6 +851,24 @@ pub fn repo_theme(id: &str) -> Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fresh_installs_get_the_lion_and_existing_configs_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let (layout, config) = (dir.path().join("dmon.jsonc"), dir.path().join("config.jsonc"));
+        std::fs::write(&layout, "{}").unwrap();
+        fastfetch_default(&layout).unwrap();
+        fastfetch_default(&layout).unwrap();
+        assert_eq!(std::fs::read_link(&config).unwrap(), Path::new("dmon.jsonc"));
+        std::fs::remove_file(&config).unwrap();
+        std::fs::write(&config, "mine").unwrap();
+        fastfetch_default(&layout).unwrap();
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "mine");
+        std::fs::remove_file(&config).unwrap();
+        std::fs::write(dir.path().join("config.json"), "mine").unwrap();
+        fastfetch_default(&layout).unwrap();
+        assert!(!config.exists());
+    }
 
     #[test]
     fn templates_fill_colours_filters_and_extras() {

@@ -23,7 +23,7 @@
 | `dmon performance -- command args…` | hold Performance for a workload such as model training |
 | `dmon gaming` | open Dmon Gaming Hub |
 | `dmon gaming run [--performance] [--discrete] [--boost] [--hud] [--fps N] [--dry-run] -- command args…` | launch a game with the selected power profile hold, GPU offload, GameMode, MangoHud overlay, or FPS limit |
-| `dmon fetch` | fastfetch with the Dmon logo (your own fastfetch config is untouched) |
+| `dmon fetch` | fastfetch with the Dmon logo (on a fresh install plain `fastfetch` shows it too; an existing fastfetch config is untouched) |
 | `dmon progress "Title" -- command args…` | show the Dmon loader while a command runs and pass through its exit status |
 | `dmon completion bash\|zsh\|fish` | print completions (also installed by `install-dmon.sh`) |
 
