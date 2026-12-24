@@ -490,7 +490,7 @@ window.dmon-hub-window,
 .hub button.acct-wide { padding: 9px; border-radius: 14px; background: alpha(@surface, 0.55); }
 .hub .acct-big { font-size: 30px; font-weight: 800; }
 .hub .acct-switch-row { padding: 6px 8px; }
-.hub switch { border-radius: 999px; background: alpha(@overlay, 0.1); border: none; }
+.hub switch { border-radius: 999px; background: alpha(@fg3, 0.32); border: none; }
 .hub switch:checked { background: @accent; }
 .hub switch slider { border-radius: 999px; background: @fg; min-width: 20px; min-height: 20px; border: none; }
 .hub switch:checked slider { background: @on_accent; }

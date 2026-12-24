@@ -4,7 +4,7 @@
 |---|---|---|
 | Dmon Shield | `Super+Alt+S` | Hub: "Dmon Shield" |
 | Focus mode | `Super+Alt+F` | Hub, `dmon-run.sh focus start 25`, `stop`, `add 5` |
-| Exam mode | Hub Settings, "Focus & exam" | `dmon-exam on`, `off`, `log` |
+| Exam mode | `Super+Alt+E` or the Tools button, then the switch; Hub Settings, "Focus & exam" | `dmon-exam on`, `off`, `log` |
 | Text grab | `Super+Alt+T` | Hub: "Text grab" |
 | Hotspot doctor | inside the hotspot panel | a notification when the shared internet is weak |
 

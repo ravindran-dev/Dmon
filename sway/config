@@ -205,6 +205,8 @@ for_window [app_id="^org.dmon.Update$"] floating enable, resize set 680 640, mov
 bindsym $mod+Alt+s exec $HOME/.config/sway/waybar/scripts/popup.sh shield
 bindsym $mod+Alt+f exec $HOME/.config/sway/waybar/scripts/popup.sh focus
 bindsym $mod+Alt+t exec $HOME/.config/sway/text-grab.sh
+# Tools and exam mode, also over a fullscreen page that hides the bar
+bindsym $mod+Alt+e exec $HOME/.config/sway/waybar/scripts/popup.sh tools
 
 ### WALLPAPER AND THEME
 bindsym $mod+s exec $HOME/.config/sway/waybar/scripts/popup.sh themes
