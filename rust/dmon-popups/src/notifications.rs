@@ -753,10 +753,10 @@ impl View {
         }
         outer.pack_start(&area, false, false, 0);
         if can_expand && !expanded {
-            // the edge of the next card beneath
-            let layer = boxed(Horizontal, 0, &["notif-stack-layer"]);
-            layer.set_size_request(-1, 5);
-            outer.pack_start(&layer, false, false, 0);
+            // the edges of the next cards beneath
+            for depth in ["notif-stack-layer", "notif-stack-deeper"].iter().take(clusters.len() - 1) {
+                outer.pack_start(&boxed(Horizontal, 0, &["notif-stack-edge", depth]), false, false, 0);
+            }
         }
         outer
     }
@@ -933,10 +933,11 @@ pub fn build(handle: Handle) -> Popup {
     let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     let screen = anchor::active_output().and_then(|o| o["rect"]["height"].as_i64()).unwrap_or(1080) as i32;
-    scroll.set_max_content_height((screen * 45 / 100).clamp(240, 640));
+    scroll.set_max_content_height((screen * 60 / 100).clamp(240, 860));
     scroll.set_propagate_natural_height(true);
     let list = boxed(Vertical, 0, &["notif-list"]);
     scroll.add(&list);
+    ui::fit_height(&scroll, &list);
     root.pack_start(&scroll, true, true, 0);
 
     // ---- media, hidden with its separator while nothing plays ----

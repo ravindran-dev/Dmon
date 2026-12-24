@@ -190,6 +190,19 @@ pub fn accessible_name(widget: &impl IsA<gtk::Widget>, name: &str) {
     }
 }
 
+/// A scroller asks for the height of unwrapped lines, which cuts the last card off.
+/// Follow the real height instead, up to the scroller's maximum.
+pub fn fit_height(scroller: &gtk::ScrolledWindow, list: &gtk::Box) {
+    let tall = scroller.downgrade();
+    list.connect_size_allocate(move |list, room| {
+        let Some(scroller) = tall.upgrade() else { return };
+        let height = list.preferred_height_for_width(room.width()).1.min(scroller.max_content_height());
+        if scroller.min_content_height() != height {
+            glib::idle_add_local_once(move || scroller.set_min_content_height(height));
+        }
+    });
+}
+
 /// An icon from the theme at an exact size, sharp on scaled displays.
 pub fn gicon_image(icon: Option<&gtk::gio::Icon>, size: i32, scale: i32) -> Option<gtk::Image> {
     let theme = gtk::IconTheme::default()?;

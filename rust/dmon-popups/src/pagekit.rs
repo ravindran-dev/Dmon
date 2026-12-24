@@ -35,15 +35,7 @@ pub fn page(title: &str, back: Back) -> Page {
     scroller.set_propagate_natural_height(true);
     let list = boxed(gtk::Orientation::Vertical, 8, &["grab-list"]);
     scroller.add(&list);
-    // it asks for the height of unwrapped lines, which cuts the last card off
-    let tall = scroller.downgrade();
-    list.connect_size_allocate(move |list, room| {
-        let Some(scroller) = tall.upgrade() else { return };
-        let height = list.preferred_height_for_width(room.width()).1.min(scroller.max_content_height());
-        if scroller.min_content_height() != height {
-            glib::idle_add_local_once(move || scroller.set_min_content_height(height));
-        }
-    });
+    ui::fit_height(&scroller, &list);
     root.pack_start(&scroller, true, true, 0);
     root.show_all();
     Page { root, head, note, list }
