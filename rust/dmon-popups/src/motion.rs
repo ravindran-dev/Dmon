@@ -493,7 +493,8 @@ pub fn show_at_button(
 ) {
     // Keep attached popups inside Waybar's flat bottom edge so both concave ears fit cleanly.
     let (width, extent) = placement(window);
-    let bar_inset = (BAR_CORNER_R + FILLET_R) as i32;
+    // a little closer to the bar's end: the curve on that side is drawn smaller
+    let bar_inset = (BAR_CORNER_R + FILLET_R) as i32 - 10;
     let edge = extent.map_or(10 + bar_inset, |e| {
         ((width as f64 - (e.x + e.width)).max(e.x).round() as i32) + bar_inset
     });
