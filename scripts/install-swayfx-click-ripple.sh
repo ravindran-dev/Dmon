@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build the optional Dmon click ripple against SwayFX 0.6.1.
+# Build Dmon's SwayFX 0.6.1: click ripple, window dragging and smooth motion.
 set -euo pipefail
 scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+packages="$scripts/../linux/packages/swayfx"
 destination="$HOME/.local/libexec/dmon/click-ripple/sway"
 commit=98429c6f98f77b08b10e8cedd780966a4fe446fc
 
@@ -14,7 +15,8 @@ git clone --quiet --depth 1 --branch 0.6.1 https://github.com/wlrfx/swayfx.git "
 mkdir "$work/source"
 git -C "$work/upstream" archive HEAD | tar -x -C "$work/source"
 git -C "$work/source" apply --whitespace=error \
-  "$scripts/swayfx-click-ripple.patch" "$scripts/../linux/packages/swayfx/dmon-workspace-drop.patch"
+  "$scripts/swayfx-click-ripple.patch" "$packages/dmon-workspace-drop.patch" \
+  "$packages/dmon-drag-style.patch" "$packages/dmon-motion.patch"
 meson setup --prefix=/usr --sysconfdir=/etc --buildtype=release --wrap-mode=nodownload \
   -Dsd-bus-provider=libsystemd -Dman-pages=disabled -Dwerror=false "$work/build" "$work/source"
 meson compile -C "$work/build" -j 4 sway

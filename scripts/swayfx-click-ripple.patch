@@ -19,10 +19,10 @@ index 0000000..fbba882
 +#endif
 diff --git a/sway/click_ripple.c b/sway/click_ripple.c
 new file mode 100644
-index 0000000..d182083
+index 0000000..b0c3c89
 --- /dev/null
 +++ b/sway/click_ripple.c
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,241 @@
 +#include <cairo.h>
 +#include <drm_fourcc.h>
 +#include <math.h>
@@ -237,7 +237,8 @@ index 0000000..d182083
 +}
 +
 +void click_ripple_show(double x, double y) {
-+	if (!frames[0]) {
++	// power saver sets the animation duration to 0
++	if (!frames[0] || !config->animation_duration_ms) {
 +		return;
 +	}
 +

@@ -51,16 +51,17 @@ index ca3b314..8d198d3 100644
  
  #endif
 diff --git a/render.c b/render.c
-index 8fed6d8..a8f76f8 100644
+index 8fed6d8..27ef003 100644
 --- a/render.c
 +++ b/render.c
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include <stdlib.h>
 +#include <time.h>
++#include <unistd.h>
  #include <cairo/cairo.h>
  #include <pango/pangocairo.h>
  
-@@ -98,7 +99,7 @@ static void set_font_options(cairo_t *cairo, struct mako_surface *surface) {
+@@ -98,7 +100,7 @@ static void set_font_options(cairo_t *cairo, struct mako_surface *surface) {
  
  static int render_notification(cairo_t *cairo, struct mako_state *state, struct mako_surface *surface,
  		struct mako_style *style, const char *text, struct mako_icon *icon, int offset_y, int scale,
@@ -69,7 +70,7 @@ index 8fed6d8..a8f76f8 100644
  	int border_size = 2 * style->border_size;
  	int padding_height = style->padding.top + style->padding.bottom;
  	int padding_width = style->padding.left + style->padding.right;
-@@ -124,6 +125,8 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+@@ -124,6 +126,8 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
  		offset_x = (surface->width - notif_width) / 2;
  	}
  
@@ -78,7 +79,7 @@ index 8fed6d8..a8f76f8 100644
  	// text_x is the offset of the text inside our draw operation
  	double text_x = style->padding.left;
  	if (icon != NULL && style->icon_location == MAKO_ICON_LOCATION_LEFT) {
-@@ -329,6 +332,9 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+@@ -329,6 +333,9 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
  		hotspot->x = offset_x;
  		hotspot->y = offset_y;
  		hotspot->width = notif_width;
@@ -88,16 +89,24 @@ index 8fed6d8..a8f76f8 100644
  		hotspot->height = notif_height;
  	}
  
-@@ -337,7 +343,7 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
+@@ -337,7 +344,15 @@ static int render_notification(cairo_t *cairo, struct mako_state *state, struct
  	return notif_height;
  }
  
 -void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
++// Written by Dmon's power mode for as long as power-saver is on.
++static bool saving_power(void) {
++	const char *runtime = getenv("XDG_RUNTIME_DIR");
++	char path[4096];
++	return runtime && snprintf(path, sizeof(path), "%s/graphite-saver", runtime) < (int)sizeof(path) &&
++		access(path, F_OK) == 0;
++}
++
 +bool render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
  		int *rendered_width, int *rendered_height) {
  	struct mako_state *state = surface->state;
  	cairo_t *cairo = buffer->cairo;
-@@ -345,9 +351,15 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+@@ -345,9 +360,15 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
  	*rendered_width = *rendered_height = 0;
  
  	if (wl_list_empty(&state->notifications)) {
@@ -114,7 +123,7 @@ index 8fed6d8..a8f76f8 100644
  	// Clear
  	cairo_save(cairo);
  	cairo_set_source_rgba(cairo, 0, 0, 0, 0);
-@@ -415,10 +427,29 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+@@ -415,10 +436,29 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
  			total_height += pending_bottom_margin;
  		}
  
@@ -123,7 +132,7 @@ index 8fed6d8..a8f76f8 100644
 +				(surface->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT)) {
 +			if (notif->slide_pending) {
 +				notif->slide_pending = false;
-+				notif->slide_start_ms = now_ms;
++				notif->slide_start_ms = saving_power() ? 0 : now_ms;
 +			}
 +			int64_t elapsed = now_ms - notif->slide_start_ms;
 +			if (notif->slide_start_ms && elapsed < duration_ms) {
@@ -145,7 +154,7 @@ index 8fed6d8..a8f76f8 100644
  		free(text);
  
  		int notif_width =
-@@ -464,13 +495,13 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+@@ -464,13 +504,13 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
  			char *text = malloc(text_ln + 1);
  			if (text == NULL) {
  				fprintf(stderr, "allocation failed");
@@ -161,7 +170,7 @@ index 8fed6d8..a8f76f8 100644
  			free(text);
  
  			total_height += hidden_height;
-@@ -481,4 +512,5 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
+@@ -481,4 +521,5 @@ void render(struct mako_surface *surface, struct pool_buffer *buffer, int scale,
  
  	*rendered_width = max_width;
  	*rendered_height = total_height;

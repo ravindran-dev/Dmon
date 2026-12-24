@@ -1,0 +1,624 @@
+diff --git a/include/sway/animation_manager.h b/include/sway/animation_manager.h
+index 98f1829..e7b7377 100644
+--- a/include/sway/animation_manager.h
++++ b/include/sway/animation_manager.h
+@@ -7,6 +7,12 @@
+ struct sway_container;
+ struct sway_server;
+ 
++enum animation_curve {
++	ANIMATION_CURVE_SETTLE, // fast start, long soft landing
++	ANIMATION_CURVE_GLIDE, // the same with a gentler start, for long distances
++	ANIMATION_CURVE_LEAVE, // quick and short, for things going away
++};
++
+ // TODO: make animation just a pointer to progress, make multiplier and callback private
+ struct animation {
+ 	struct wl_list link;
+@@ -14,6 +20,9 @@ struct animation {
+ 	void *data;
+ 	float multiplier;
+ 	bool initialized;
++	bool fresh; // not shown yet: its first step is a single frame long
++	float duration_scale;
++	enum animation_curve curve;
+ 	void (*update)(void *);
+ 	void (*complete)(void *);
+ };
+@@ -27,6 +36,14 @@ void refresh_animation_manager_timing();
+ void add_animation(struct animation *animation, void (*update_callback)(void *),
+ 	void (*complete_callback)(void *));
+ 
++// The duration is a multiple of animation_duration_ms.
++void add_styled_animation(struct animation *animation, float duration_scale,
++	enum animation_curve curve, void (*update_callback)(void *),
++	void (*complete_callback)(void *));
++
++// Advance everything to the current time, just before an output is drawn.
++void step_animations(void);
++
+ void finish_animation(struct animation *animation);
+ 
+ void start_animations();
+diff --git a/include/sway/tree/workspace.h b/include/sway/tree/workspace.h
+index a7da622..09b2830 100644
+--- a/include/sway/tree/workspace.h
++++ b/include/sway/tree/workspace.h
+@@ -59,9 +59,16 @@ struct sway_workspace {
+ 		struct animation animation;
+ 		float from_alpha;
+ 		float to_alpha;
++		float from_offset; // horizontal slide of a workspace switch
++		float to_offset;
+ 	} animation_state;
+ };
+ 
++/**
++ * How far the workspace is from its resting place during a switch.
++ */
++int workspace_slide_offset(struct sway_workspace *ws);
++
+ struct workspace_config *workspace_find_config(const char *ws_name);
+ 
+ struct sway_output *workspace_get_initial_output(const char *name);
+diff --git a/sway/animation_manager.c b/sway/animation_manager.c
+index e5adc5a..060ff70 100644
+--- a/sway/animation_manager.c
++++ b/sway/animation_manager.c
+@@ -1,4 +1,6 @@
+ #include <assert.h>
++#include <math.h>
++#include <time.h>
+ #include "sway/animation_manager.h"
+ #include "sway/config.h"
+ #include "sway/output.h"
+@@ -10,7 +12,7 @@
+ 
+ struct animation_manager {
+ 	float tick_time;
+-	float progress_delta;
++	int64_t last_step_nsec;
+ 	struct wl_event_source *tick;
+ 	struct wl_list animations;
+ } animation_manager;
+@@ -21,20 +23,57 @@ struct animation init_animation(void *data) {
+ 		.progress = 0.0f,
+ 		.multiplier = 0.0f,
+ 		.initialized = false,
++		.fresh = false,
++		.duration_scale = 1.0f,
++		.curve = ANIMATION_CURVE_SETTLE,
+ 		.update = NULL,
+ 		.complete = NULL,
+ 	};
+ }
+ 
+-static float ease_out_cubic(float p) {
+-	return pow(p - 1, 3) + 1;
++// A stalled frame slows the motion down instead of making it jump.
++#define MAX_STEP_MS 34.0f
++
++static float ease(enum animation_curve curve, float p) {
++	float rest = 1.0f - p;
++	switch (curve) {
++	case ANIMATION_CURVE_GLIDE:;
++		// quintic ease-out blended with a smoothstep start
++		float settle = 1.0f - rest * rest * rest * rest * rest;
++		float start = fminf(p / 0.22f, 1.0f);
++		return settle * start * start * (3.0f - 2.0f * start);
++	case ANIMATION_CURVE_LEAVE:
++		return 1.0f - rest * rest;
++	case ANIMATION_CURVE_SETTLE:
++		break;
++	}
++	return 1.0f - rest * rest * rest * rest;
++}
++
++static int64_t now_nsec(void) {
++	struct timespec now;
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return now.tv_sec * INT64_C(1000000000) + now.tv_nsec;
+ }
+ 
+-static int animation_timer() {
++void step_animations(void) {
++	if (wl_list_empty(&animation_manager.animations)) {
++		return;
++	}
++	int64_t now = now_nsec();
++	float elapsed_ms = (now - animation_manager.last_step_nsec) / 1000000.0f;
++	elapsed_ms = fmaxf(0.0f, fminf(elapsed_ms, MAX_STEP_MS));
++	animation_manager.last_step_nsec = now;
++
+ 	struct animation *animation, *tmp;
+ 	wl_list_for_each_reverse_safe(animation, tmp, &animation_manager.animations, link) {
+-		animation->progress = MIN(animation->progress + animation_manager.progress_delta, 1.0f);
+-		animation->multiplier = ease_out_cubic(animation->progress);
++		float step_ms = animation->fresh ? animation_manager.tick_time : elapsed_ms;
++		float duration_ms = config->animation_duration_ms * animation->duration_scale;
++		animation->fresh = false;
++		// the duration drops to 0 when power saving starts: land right away
++		animation->progress = duration_ms > 0.0f ?
++			fminf(animation->progress + step_ms / duration_ms, 1.0f) : 1.0f;
++		animation->multiplier = ease(animation->curve, animation->progress);
+ 
+ 		if (animation->update) {
+ 			animation->update(animation->data);
+@@ -47,16 +86,31 @@ static int animation_timer() {
+ 			}
+ 		}
+ 	}
++}
+ 
++// Outputs step the animations as they draw. This timer starts the first frame
++// and keeps time while nothing on screen changes, or no output is on.
++static int animation_timer(void *data) {
++	float since_ms = (now_nsec() - animation_manager.last_step_nsec) / 1000000.0f;
++	if (since_ms > animation_manager.tick_time * 1.5f) {
++		step_animations();
++	}
+ 	if (!wl_list_empty(&animation_manager.animations)) {
+ 		wl_event_source_timer_update(animation_manager.tick,
+-				animation_manager.tick_time);
++				(int)ceilf(animation_manager.tick_time));
+ 	}
+ 	return 0;
+ }
+ 
+ void add_animation(struct animation *animation, void (*update_callback)(void *),
+ 		void (*complete_callback)(void *)) {
++	add_styled_animation(animation, 1.0f, ANIMATION_CURVE_SETTLE,
++		update_callback, complete_callback);
++}
++
++void add_styled_animation(struct animation *animation, float duration_scale,
++		enum animation_curve curve, void (*update_callback)(void *),
++		void (*complete_callback)(void *)) {
+ 	if (!config->animation_duration_ms) {
+ 		if (complete_callback) {
+ 			complete_callback(animation->data);
+@@ -71,6 +125,9 @@ void add_animation(struct animation *animation, void (*update_callback)(void *),
+ 	animation->progress = 0.0f;
+ 	animation->multiplier = 0.0f;
+ 	animation->initialized = true;
++	animation->fresh = true;
++	animation->duration_scale = duration_scale;
++	animation->curve = curve;
+ 	animation->update = update_callback;
+ 	animation->complete = complete_callback;
+ 	wl_list_insert(&animation_manager.animations, &animation->link);
+@@ -86,10 +143,10 @@ void finish_animation(struct animation *animation) {
+ }
+ 
+ void start_animations() {
+-	if (!config->animation_duration_ms) {
++	assert(animation_manager.tick);
++	if (wl_list_empty(&animation_manager.animations)) {
+ 		return;
+ 	}
+-	assert(animation_manager.tick);
+ 
+ 	wl_event_source_timer_update(animation_manager.tick, 1);
+ }
+@@ -111,7 +168,6 @@ void refresh_animation_manager_timing() {
+ 		return;
+ 	}
+ 	animation_manager.tick_time = get_fastest_output_refresh_ms();
+-	animation_manager.progress_delta = animation_manager.tick_time / config->animation_duration_ms;
+ }
+ 
+ void animation_manager_init(struct sway_server *server) {
+diff --git a/sway/desktop/output.c b/sway/desktop/output.c
+index e74aaa5..1ea2d35 100644
+--- a/sway/desktop/output.c
++++ b/sway/desktop/output.c
+@@ -240,8 +240,13 @@ static bool could_container_overlap(struct sway_container *con) {
+ 	}
+ 
+ 	// animations can have tiled containers overlap in flight
+-	return con->animation_state.animation.initialized ||
+-		(con->current.workspace && con->current.workspace->animation_state.animation.initialized);
++	if (con->animation_state.animation.initialized) {
++		return true;
++	}
++	// a workspace slide moves windows side by side; only its fade overlaps them
++	struct sway_workspace *ws = con->current.workspace;
++	return ws && ws->animation_state.animation.initialized &&
++		ws->animation_state.from_alpha != ws->animation_state.to_alpha;
+ }
+ 
+ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *node,
+@@ -367,6 +372,7 @@ static int output_repaint_timer_handler(void *data) {
+ 		return 0;
+ 	}
+ 
++	step_animations();
+ 	output_configure_scene(output, &root->root_scene->tree.node, false, NULL);
+ 
+ 	struct wlr_scene_output_state_options opts = {
+diff --git a/sway/desktop/transaction.c b/sway/desktop/transaction.c
+index d539821..b2e0d49 100644
+--- a/sway/desktop/transaction.c
++++ b/sway/desktop/transaction.c
+@@ -1,5 +1,6 @@
+ #include <assert.h>
+ #include <stdbool.h>
++#include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
+@@ -21,7 +22,10 @@
+ #include "list.h"
+ #include "log.h"
+ 
+-#define POPIN_FACTOR 0.8f
++#define POPIN_FACTOR 0.92f
++#define WORKSPACE_SLIDE_GAP 32
++#define WORKSPACE_SLIDE_DURATION 1.75f
++#define CLOSE_DURATION 0.7f
+ 
+ struct sway_transaction {
+ 	struct wl_event_source *timer;
+@@ -63,6 +67,33 @@ static bool con_has_title_bar(struct sway_container *con) {
+ static void _arrange_container(struct sway_container *con,
+ 		int width, int height, int x, int y, bool title_bar, int gaps);
+ 
++// Floating windows are not children of their workspace's scene tree, so they
++// carry the slide themselves. Sticky ones belong to the output and stay put.
++static int floating_slide_offset(struct sway_container *con) {
++	struct sway_workspace *ws = con->current.workspace;
++	if (!ws || con->current.parent || con->is_sticky ||
++			list_find(ws->current.floating, con) == -1) {
++		return 0;
++	}
++	return workspace_slide_offset(ws);
++}
++
++// Global position as if no workspace were sliding: a window animation that
++// starts during or after a switch must not begin off screen.
++static void container_resting_coords(struct sway_container *con, int *lx, int *ly) {
++	wlr_scene_node_coords(&con->scene_tree->node, lx, ly);
++	struct sway_container *top = con;
++	while (top->current.parent) {
++		top = top->current.parent;
++	}
++	struct sway_workspace *ws = top->current.workspace;
++	if (ws && list_find(ws->current.floating, top) != -1) {
++		*lx -= floating_slide_offset(top);
++	} else {
++		*lx -= workspace_slide_offset(ws);
++	}
++}
++
+ static void anim_update_callback(void *data) {
+ 	struct sway_container *con = data;
+ 	// if there's a pending transaction there will be a re-arrange anyway
+@@ -74,14 +105,14 @@ static void anim_update_callback(void *data) {
+ 		return;
+ 	}
+ 
+-	int width = get_animated_value(con->animation_state.from_width,
+-		con->animation_state.to_width, &con->animation_state.animation);
+-	int height = get_animated_value(con->animation_state.from_height,
+-		con->animation_state.to_height, &con->animation_state.animation);
+-	int x = get_animated_value(con->animation_state.from_x,
+-		con->animation_state.to_x, &con->animation_state.animation);
+-	int y = get_animated_value(con->animation_state.from_y,
+-		con->animation_state.to_y, &con->animation_state.animation);
++	int width = MAX(0, lroundf(get_animated_value(con->animation_state.from_width,
++		con->animation_state.to_width, &con->animation_state.animation)));
++	int height = MAX(0, lroundf(get_animated_value(con->animation_state.from_height,
++		con->animation_state.to_height, &con->animation_state.animation)));
++	int x = lroundf(get_animated_value(con->animation_state.from_x,
++		con->animation_state.to_x, &con->animation_state.animation));
++	int y = lroundf(get_animated_value(con->animation_state.from_y,
++		con->animation_state.to_y, &con->animation_state.animation));
+ 
+ 	bool title_bar = con_has_title_bar(con);
+ 	_arrange_container(con, width, height, x, y, title_bar, 0);
+@@ -97,6 +128,24 @@ static void close_anim_complete_callback(void *data) {
+ 	container_destroy(con);
+ }
+ 
++// Put a workspace where its slide has it now.
++static void workspace_place(struct sway_workspace *ws) {
++	struct wlr_box *area = &ws->output->usable_area;
++	struct side_gaps *gaps = &ws->current_gaps;
++	wlr_scene_node_set_position(&ws->layers.tiling->node,
++		gaps->left + area->x + workspace_slide_offset(ws), gaps->top + area->y);
++
++	for (int i = 0; i < ws->current.floating->length; i++) {
++		struct sway_container *floater = ws->current.floating->items[i];
++		// an animated window is placed by its own animation
++		if (floater->current.fullscreen_mode == FULLSCREEN_NONE &&
++				!floater->animation_state.animation.initialized) {
++			wlr_scene_node_set_position(&floater->scene_tree->node,
++				floater->current.x + floating_slide_offset(floater), floater->current.y);
++		}
++	}
++}
++
+ static void _fade_container_update(struct sway_container *con, void *data) {
+ 	// skip redundant update if the container is also being animated
+ 	if (con->animation_state.animation.initialized) {
+@@ -105,23 +154,27 @@ static void _fade_container_update(struct sway_container *con, void *data) {
+ 	container_update(con);
+ }
+ 
+-static void workspace_fade_update_callback(void *data) {
++static void workspace_switch_update_callback(void *data) {
+ 	struct sway_workspace *ws = data;
+ 	if (!ws || !ws->output) {
+ 		return;
+ 	}
+-	// TODO: needed?
+-	output_configure_scene(ws->output, &ws->layers.tiling->node, false, NULL);
+-	workspace_for_each_container(ws, _fade_container_update, NULL);
++	workspace_place(ws);
++	if (ws->animation_state.from_alpha != ws->animation_state.to_alpha) {
++		workspace_for_each_container(ws, _fade_container_update, NULL);
++	}
+ }
+ 
+-static void workspace_fade_complete_callback(void *data) {
++static void workspace_switch_complete_callback(void *data) {
+ 	struct sway_workspace *ws = data;
+ 	if (!ws || !ws->output) {
+ 		return;
+ 	}
+ 	struct sway_output *output = ws->output;
++	workspace_place(ws);
+ 	if (output->current.active_workspace == ws) {
++		// the pointer now rests on whatever slid under it
++		cursor_rebase_all();
+ 		return;
+ 	}
+ 	wlr_scene_node_set_enabled(&ws->layers.tiling->node, false);
+@@ -138,10 +191,11 @@ static void workspace_fade_complete_callback(void *data) {
+ */
+ static void snap_animation_position(struct sway_container *con) {
+ 	int lx, ly;
+-	wlr_scene_node_coords(&con->scene_tree->node, &lx, &ly);
++	container_resting_coords(con, &lx, &ly);
+ 	int global_delta_x = con->animation_state.current_global_x - lx;
+ 	int global_delta_y = con->animation_state.current_global_y - ly;
+-	con->animation_state.from_x = con->scene_tree->node.x + global_delta_x;
++	con->animation_state.from_x = con->scene_tree->node.x -
++		floating_slide_offset(con) + global_delta_x;
+ 	con->animation_state.from_y = con->scene_tree->node.y + global_delta_y;
+ }
+ 
+@@ -170,6 +224,12 @@ static void transaction_destroy(struct sway_transaction *transaction) {
+ 				// close animation — pop-out: shrink and fade out centered
+ 				if (node->sway_container->view) {
+ 					struct sway_container *con = node->sway_container;
++					if (con->animation_state.to_width < 0) {
++						// closed before it was ever arranged: nothing to animate
++						finish_animation(&con->animation_state.animation);
++						close_anim_complete_callback(con);
++						break;
++					}
+ 					snap_animation_position(con);
+ 					con->animation_state.from_alpha = get_animated_value(con->animation_state.from_alpha,
+ 						con->animation_state.to_alpha, &con->animation_state.animation);
+@@ -184,7 +244,8 @@ static void transaction_destroy(struct sway_transaction *transaction) {
+ 						(con->animation_state.from_height * (1.0f - POPIN_FACTOR)) / 2.0f;
+ 					con->animation_state.to_width = con->animation_state.from_width * POPIN_FACTOR;
+ 					con->animation_state.to_height = con->animation_state.from_height * POPIN_FACTOR;
+-					add_animation(&con->animation_state.animation, anim_update_callback, close_anim_complete_callback);
++					add_styled_animation(&con->animation_state.animation, CLOSE_DURATION,
++						ANIMATION_CURVE_LEAVE, anim_update_callback, close_anim_complete_callback);
+ 				} else {
+ 					container_destroy(node->sway_container);
+ 				}
+@@ -409,7 +470,7 @@ static void arrange_inactive_child(struct sway_container *child,
+ 	child->animation_state.current_width = width;
+ 	child->animation_state.current_height = height;
+ 	if (child->view) {
+-		wlr_scene_node_coords(&child->scene_tree->node,
++		container_resting_coords(child,
+ 			&child->animation_state.current_global_x,
+ 			&child->animation_state.current_global_y);
+ 	}
+@@ -529,7 +590,8 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
+ 
+ static void _arrange_container(struct sway_container *con,
+ 		int width, int height, int x, int y, bool title_bar, int gaps) {
+-	wlr_scene_node_set_position(&con->scene_tree->node, x, y);
++	wlr_scene_node_set_position(&con->scene_tree->node,
++		x + floating_slide_offset(con), y);
+ 
+ 	// this container might have previously been in the scratchpad,
+ 	// make sure it's enabled for viewing
+@@ -569,7 +631,7 @@ static void _arrange_container(struct sway_container *con,
+ 	}
+ 
+ 	if (con->view) {
+-		wlr_scene_node_coords(&con->scene_tree->node,
++		container_resting_coords(con,
+ 			&con->animation_state.current_global_x,
+ 			&con->animation_state.current_global_y);
+ 		con->animation_state.current_width = width;
+@@ -886,6 +948,79 @@ static void disable_workspace(struct sway_workspace *ws) {
+ 	}
+ }
+ 
++static int workspace_position(struct sway_output *output, struct sway_workspace *ws) {
++	return list_find(output->current.workspaces, ws);
++}
++
++// Workspaces are laid out left to right in the order of the bar.
++static int switch_direction(struct sway_output *output,
++		struct sway_workspace *old, struct sway_workspace *new) {
++	char *old_end = NULL, *new_end = NULL;
++	long old_number = old->name ? strtol(old->name, &old_end, 10) : 0;
++	long new_number = new->name ? strtol(new->name, &new_end, 10) : 0;
++	// an empty workspace is already gone from the list, but keeps its number
++	if (old_end != old->name && new_end != new->name && old_number != new_number) {
++		return new_number > old_number ? 1 : -1;
++	}
++	int old_index = workspace_position(output, old);
++	int new_index = workspace_position(output, new);
++	return old_index != -1 && new_index < old_index ? -1 : 1;
++}
++
++static void slide_workspace(struct sway_workspace *ws, float from, float to,
++		float from_alpha, float to_alpha) {
++	ws->animation_state.from_offset = from;
++	ws->animation_state.to_offset = to;
++	ws->animation_state.from_alpha = from_alpha;
++	ws->animation_state.to_alpha = to_alpha;
++	add_styled_animation(&ws->animation_state.animation, WORKSPACE_SLIDE_DURATION,
++		ANIMATION_CURVE_GLIDE, workspace_switch_update_callback,
++		workspace_switch_complete_callback);
++}
++
++static float workspace_alpha(struct sway_workspace *ws) {
++	return ws->animation_state.animation.initialized ?
++		get_animated_value(ws->animation_state.from_alpha,
++			ws->animation_state.to_alpha, &ws->animation_state.animation) : 1.0f;
++}
++
++/* Move the strip of workspaces so that the new one comes to rest. Switching
++ * again halfway continues from where everything is. The scene is shared by all
++ * outputs, so next to another monitor a short slide with a fade keeps windows
++ * from travelling across it.
++ */
++static void start_workspace_switch(struct sway_output *output,
++		struct sway_workspace *old, struct sway_workspace *new,
++		bool old_moved_away, int width) {
++	bool alone = root->outputs->length == 1;
++	float distance = alone ? width + WORKSPACE_SLIDE_GAP : width * 0.12f;
++	bool returning = new->animation_state.animation.initialized;
++	bool old_shown = !old_moved_away &&
++		(old->current.tiling->length || old->current.floating->length);
++	float old_offset = old_moved_away ? 0 : workspace_slide_offset(old);
++	float from = returning ? workspace_slide_offset(new) :
++		old_offset + switch_direction(output, old, new) * distance;
++	float new_alpha = alone ? 1.0f : returning ? workspace_alpha(new) : 0.0f;
++
++	for (int i = 0; i < output->current.workspaces->length; i++) {
++		struct sway_workspace *ws = output->current.workspaces->items[i];
++		bool sliding = ws->animation_state.animation.initialized;
++		if (ws == new || !(sliding || (ws == old && old_shown))) {
++			continue;
++		}
++		float offset = workspace_slide_offset(ws);
++		if (ws != old && alone && fabsf(offset - from) < distance / 2) {
++			// the new workspace takes its place
++			finish_animation(&ws->animation_state.animation);
++			workspace_switch_complete_callback(ws);
++			continue;
++		}
++		slide_workspace(ws, offset, offset - from,
++			workspace_alpha(ws), alone ? 1.0f : 0.0f);
++	}
++	slide_workspace(new, from, 0, new_alpha, 1.0f);
++}
++
+ static void arrange_output(struct sway_output *output, int width, int height) {
+ 	struct sway_workspace *new_active = output->current.active_workspace;
+ 	struct sway_workspace *old_active = output->prev_active_workspace;
+@@ -899,29 +1034,7 @@ static void arrange_output(struct sway_output *output, int width, int height) {
+ 		!(old_active->current.fullscreen || new_active->current.fullscreen);
+ 
+ 	if (is_ws_switch) {
+-		new_active->animation_state.from_alpha = 0.0f;
+-
+-		if (old_moved_away || (old_active->current.tiling->length == 0
+-				&& old_active->current.floating->length == 0)) {
+-			new_active->animation_state.to_alpha = 1.0f;
+-			add_animation(&new_active->animation_state.animation,
+-				workspace_fade_update_callback, NULL);
+-		} else {
+-			new_active->animation_state.to_alpha = 0.0f;
+-			float current_alpha = get_animated_value(old_active->animation_state.from_alpha,
+-				old_active->animation_state.to_alpha, &old_active->animation_state.animation);
+-			old_active->animation_state.from_alpha = current_alpha;
+-			old_active->animation_state.to_alpha = 0.0f;
+-
+-			finish_animation(&new_active->animation_state.animation);
+-			new_active->animation_state.from_alpha = 0.0f;
+-			new_active->animation_state.to_alpha = 1.0f;
+-
+-			add_animation(&old_active->animation_state.animation,
+-				workspace_fade_update_callback, workspace_fade_complete_callback);
+-			add_animation(&new_active->animation_state.animation,
+-				workspace_fade_update_callback, workspace_fade_complete_callback);
+-		}
++		start_workspace_switch(output, old_active, new_active, old_moved_away, width);
+ 	} else if (old_active && new_active && old_active != new_active
+ 			&& output->wlr_output->enabled) {
+ 		// Non-animated workspace switch: reset stale fade alpha so the new
+@@ -975,7 +1088,7 @@ static void arrange_output(struct sway_output *output, int width, int height) {
+ 				struct side_gaps *gaps = &child->current_gaps;
+ 
+ 				wlr_scene_node_set_position(&child->layers.tiling->node,
+-					gaps->left + area->x, gaps->top + area->y);
++					gaps->left + area->x + workspace_slide_offset(child), gaps->top + area->y);
+ 
+ 				arrange_workspace_tiling(child,
+ 					area->width - gaps->left - gaps->right,
+@@ -983,7 +1096,7 @@ static void arrange_output(struct sway_output *output, int width, int height) {
+ 				arrange_workspace_floating(child);
+ 			}
+ 		} else if (animating && !activated) {
+-			// Workspace fading out - keep visible, alpha handled by render path
++			// Workspace leaving - keep visible until it is out of sight
+ 			struct wlr_box *area = &output->usable_area;
+ 			struct side_gaps *gaps = &child->current_gaps;
+ 
+@@ -991,7 +1104,7 @@ static void arrange_output(struct sway_output *output, int width, int height) {
+ 			wlr_scene_node_set_enabled(&child->layers.fullscreen->node, false);
+ 
+ 			wlr_scene_node_set_position(&child->layers.tiling->node,
+-				gaps->left + area->x, gaps->top + area->y);
++				gaps->left + area->x + workspace_slide_offset(child), gaps->top + area->y);
+ 
+ 			arrange_workspace_tiling(child,
+ 				area->width - gaps->left - gaps->right,
+diff --git a/sway/input/cursor.c b/sway/input/cursor.c
+index fb98139..bbfeb6c 100644
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -93,6 +93,15 @@ struct sway_node *node_at_coords(
+ 				}
+ 			}
+ 
++			if (con && con->current.workspace && con->current.workspace->output &&
++					con->current.workspace->animation_state.animation.initialized &&
++					con->current.workspace->output->current.active_workspace !=
++						con->current.workspace) {
++				// sliding out: moving the pointer must not focus it again
++				*surface = NULL;
++				break;
++			}
++
+ 			if (con && (!con->view || con->view->surface)) {
+ 				return &con->node;
+ 			}
+diff --git a/sway/tree/workspace.c b/sway/tree/workspace.c
+index f3358b3..866638b 100644
+--- a/sway/tree/workspace.c
++++ b/sway/tree/workspace.c
+@@ -1,4 +1,5 @@
+ #include <ctype.h>
++#include <math.h>
+ #include <limits.h>
+ #include <stdbool.h>
+ #include <stdlib.h>
+@@ -140,6 +141,14 @@ void sway_ext_workspace_output_disable(struct sway_output *output) {
+ 	output->ext_workspace_group = NULL;
+ }
+ 
++int workspace_slide_offset(struct sway_workspace *ws) {
++	if (!ws || !ws->animation_state.animation.initialized) {
++		return 0;
++	}
++	return lroundf(get_animated_value(ws->animation_state.from_offset,
++		ws->animation_state.to_offset, &ws->animation_state.animation));
++}
++
+ struct workspace_config *workspace_find_config(const char *ws_name) {
+ 	for (int i = 0; i < config->workspace_configs->length; ++i) {
+ 		struct workspace_config *wsc = config->workspace_configs->items[i];
