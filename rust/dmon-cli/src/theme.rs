@@ -220,6 +220,11 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
         // themes use the accent, as black would vanish there.
         ("win_border", pick("#000000", accent)),
         ("win_glow", pick("00000080", &format!("{}40", accent.trim_start_matches('#')))),
+        // The bar's button groups: dark themes lift them off the bar, light ones stay quiet.
+        ("pill_bg", pick(t.color("surface"), t.color("elevated"))),
+        ("pill_border", pick(&format!("alpha({}, 0.8)", t.color("border")), &mix(t.color("border"), t.color("faint"), 0.45))),
+        ("chip_bg", pick("alpha(@overlay, 0.035)", t.color("elevated"))),
+        ("chip_border", pick("alpha(@overlay, 0.05)", &mix(t.color("border"), t.color("faint"), 0.45))),
         ("hub_bg", if void { "#13171C".into() } else { mix(t.color("bg1"), t.color("surface"), 0.35) }),
         ("hub_border", if void { "#303740".into() } else { mix(t.color("border"), t.color("faint"), 0.18) }),
     ]

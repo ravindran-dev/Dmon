@@ -24,6 +24,11 @@
 @define-color shadow {{shadow}};
 @define-color hub_bg {{hub_bg}};
 @define-color hub_border {{hub_border}};
+/* Groups of buttons on the bar: pills on the right and centre, chips on the left. */
+@define-color pill_bg {{pill_bg}};
+@define-color pill_border {{pill_border}};
+@define-color chip_bg {{chip_bg}};
+@define-color chip_border {{chip_border}};
 /* The border of the focused window; the bar and its open popup share it. */
 @define-color win_border {{win_border}};
 /* glass panel fill: alpha(@bg1, {{glass}}) */
