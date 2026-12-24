@@ -51,7 +51,7 @@ fn settings_file() -> PathBuf {
     util::config_home().join("dmon/focus.json")
 }
 
-fn session_file() -> PathBuf {
+pub fn session_file() -> PathBuf {
     util::runtime_dir().join("dmon-focus.json")
 }
 
@@ -108,8 +108,8 @@ pub fn clock(seconds: u64) -> String {
     if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes:02}:{seconds:02}") }
 }
 
-/// What the bar shows: whole minutes, never "0m" while the session runs.
-fn bar(session: Option<&Session>, now: u64) -> serde_json::Value {
+/// What the bar shows: the time left, and as `pN` how many tenths are over.
+pub fn bar(session: Option<&Session>, now: u64) -> serde_json::Value {
     match session.map(|s| (s, s.left(now))) {
         Some((session, left)) if left > 0 => {
             let sites = match session.blocked {
@@ -117,17 +117,15 @@ fn bar(session: Option<&Session>, now: u64) -> serde_json::Value {
                 1 => "\n1 site blocked".into(),
                 n => format!("\n{n} sites blocked"),
             };
+            let whole = session.until.saturating_sub(session.started).max(1);
+            let tenths = (whole.saturating_sub(left) * 10 / whole).min(10);
             serde_json::json!({
-                "text": format!("{}m", left.div_ceil(60)), "class": "active",
+                "text": clock(left), "class": ["active", format!("p{tenths}")],
                 "tooltip": format!("Focus mode · notifications muted{sites}\nLeft click: open\nRight click: stop"),
             })
         }
         _ => serde_json::json!({"text": "", "class": "idle", "tooltip": ""}),
     }
-}
-
-fn refresh_bar() {
-    run(&["pkill", "-u", &util::uid().to_string(), "-RTMIN+18", "-x", "waybar"], WAIT);
 }
 
 fn script(name: &str) -> String {
@@ -159,7 +157,7 @@ fn block(settings: &Settings, minutes: u64) -> Result<usize, String> {
     helper(&args).map(|()| sites.len())
 }
 
-fn keep_running() {
+pub fn keep_running() {
     let Ok(program) = std::env::current_exe() else { return };
     util::spawn_detached(Command::new(program).args(["focus", "run"]));
 }
@@ -181,7 +179,6 @@ fn start(minutes: u32) -> Result<Option<String>, String> {
     save_session(&session)?;
     run(&[&script("exam-mode.sh"), "on", "focus"], WAIT);
     keep_running();
-    refresh_bar();
     Ok(problem)
 }
 
@@ -192,7 +189,6 @@ fn extend(minutes: u32) -> Result<(), String> {
         block(&settings(), session.left(now()).div_ceil(60))?;
     }
     save_session(&session)?;
-    refresh_bar();
     Ok(())
 }
 
@@ -205,13 +201,11 @@ fn finish() -> Option<Session> {
     }
     run(&[&script("exam-mode.sh"), "off", "focus"], WAIT);
     let _ = std::fs::remove_file(session_file());
-    refresh_bar();
     Some(session)
 }
 
 fn watch() -> i32 {
     let Some(_lock) = util::single_instance(&util::runtime_dir().join("dmon-focus.lock")) else { return 0 };
-    let mut shown = 0;
     // wall clock on purpose: a suspended laptop does not stretch the session
     while let Some(session) = session() {
         let left = session.left(now());
@@ -223,10 +217,6 @@ fn watch() -> i32 {
                 run(&["pw-play", SOUND], WAIT);
             }
             return 0;
-        }
-        if left.div_ceil(60) != shown {
-            shown = left.div_ceil(60);
-            refresh_bar();
         }
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -240,14 +230,6 @@ pub fn main(args: &[String]) -> i32 {
     };
     let done = match args.first().map(String::as_str) {
         Some("run") => return watch(),
-        Some("bar") => {
-            // after a crash or a new login the session has nobody to end it
-            if session().is_some() {
-                keep_running();
-            }
-            util::emit(&bar(session().as_ref(), now()));
-            return 0;
-        }
         Some("start") => minutes(Some(settings().minutes)).and_then(start).map(|problem| {
             if let Some(why) = problem {
                 println!("{why}");
@@ -297,10 +279,11 @@ mod tests {
     #[test]
     fn the_bar_counts_down_and_hides() {
         let session = Session { started: 0, until: 1500, blocked: 2 };
-        assert_eq!(bar(Some(&session), 0)["text"], "25m");
-        assert_eq!(bar(Some(&session), 1499)["text"], "1m");
+        assert_eq!(bar(Some(&session), 0)["text"], "25:00");
+        assert_eq!(bar(Some(&session), 1499)["text"], "00:01");
         assert_eq!(bar(Some(&session), 1500)["text"], "");
         assert_eq!(bar(None, 0)["text"], "");
+        assert_eq!((&bar(Some(&session), 0)["class"][1], &bar(Some(&session), 1499)["class"][1]), (&"p0".into(), &"p9".into()));
         assert!(bar(Some(&session), 0)["tooltip"].as_str().unwrap().contains("2 sites blocked"));
     }
 

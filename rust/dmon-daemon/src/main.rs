@@ -8,6 +8,7 @@ mod config;
 mod devices;
 mod examlog;
 mod focus;
+mod focusbar;
 mod gpu;
 mod hotspot;
 mod hubbutton;
@@ -47,6 +48,7 @@ fn main() {
         "wifi-smart-switch" => wifi::main(rest),
         "window-title" => title::main(),
         "media-visualizer" => visualizer::main(),
+        "focus" if rest.first().is_some_and(|a| a == "bar") => focusbar::main(),
         "focus" => focus::main(rest),
         "exam-log" => examlog::main(rest),
         "sni-watcher" => sni::main(),

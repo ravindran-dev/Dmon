@@ -11,7 +11,6 @@ use std::rc::Rc;
 pub const FILLET_R: f64 = 16.0;
 pub const BAR_CORNER_R: f64 = 14.0;
 // Match the inset stroke and glow in waybar/style.css.
-const EDGE_ALPHA: f64 = 0.56;
 const GLOW_ALPHA: f64 = 0.13;
 
 type Rgb = (f64, f64, f64);
@@ -25,20 +24,10 @@ struct Palette {
 impl Palette {
     fn read() -> Self {
         let colors = theme::tokens();
-        let id = std::fs::read_to_string(theme::tokens_path()).ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-            .and_then(|data| data["id"].as_str().map(str::to_owned));
         let surface = theme::rgb(&colors, "bg1");
-        let edge = match id.as_deref() {
-            Some("mono") => (228.0 / 255.0, 228.0 / 255.0, 230.0 / 255.0),
-            Some("frost") => (20.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0),
-            Some("amoled") => (1.0, 228.0 / 255.0, 87.0 / 255.0),
-            _ => {
-                let accent = theme::rgb(&colors, "accent");
-                let fg = theme::rgb(&colors, "fg");
-                (accent.0 * 0.74 + fg.0 * 0.26, accent.1 * 0.74 + fg.1 * 0.26, accent.2 * 0.74 + fg.2 * 0.26)
-            }
-        };
+        // the focused window's border: see win_border in dmon-cli's theme.rs
+        let light = surface.0 + surface.1 + surface.2 > 1.5;
+        let edge = if light { (0.0, 0.0, 0.0) } else { theme::rgb(&colors, "accent") };
         Self { surface, edge }
     }
 }
@@ -128,7 +117,7 @@ impl Style {
         cr.set_source_rgba(red, green, blue, GLOW_ALPHA * opacity);
         cr.set_line_width(3.25);
         let _ = cr.stroke_preserve();
-        cr.set_source_rgba(red, green, blue, EDGE_ALPHA * opacity);
+        cr.set_source_rgba(red, green, blue, opacity);
         cr.set_line_width(1.0);
         let _ = cr.stroke();
         let _ = cr.restore();

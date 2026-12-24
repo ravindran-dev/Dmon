@@ -24,6 +24,6 @@
 @define-color shadow {{shadow}};
 @define-color hub_bg {{hub_bg}};
 @define-color hub_border {{hub_border}};
-/* Matches the AMOLED attached drawer outline. */
-@define-color dmon_drawer_amoled #FFE457;
+/* The border of the focused window; the bar and its open popup share it. */
+@define-color win_border {{win_border}};
 /* glass panel fill: alpha(@bg1, {{glass}}) */

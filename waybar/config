@@ -7,9 +7,9 @@
   "margin-top": 8,
   "margin-left": 10,
   "margin-right": 10,
-  "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage"],
+  "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage", "custom/focus"],
   "modules-center": ["group/center"],
-  "modules-right": ["custom/focus", "tray", "group/connectivity", "group/system", "group/session"],
+  "modules-right": ["tray", "group/connectivity", "group/system", "group/session"],
 
   // A native GTK image button, refreshed only when the hub opens or closes.
   "image#dmon": {
@@ -110,12 +110,12 @@
     "tooltip": true
   },
 
-  // Minutes left of a focus session; hidden without one. Refreshed by its timer.
+  // Time left of a focus session, next to AI usage; hidden without one.
   "custom/focus": {
     "exec": "\"$HOME/.config/sway/dmon-run.sh\" focus bar",
     "return-type": "json",
-    "interval": "once",
-    "signal": 18,
+    "restart-interval": 2,
+    "exec-on-event": false,
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh focus",
     "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" focus stop"

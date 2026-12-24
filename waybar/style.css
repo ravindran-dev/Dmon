@@ -25,19 +25,10 @@ window#waybar {
   box-shadow: inset 0 1px alpha(@overlay, 0.05);
 }
 
-/* Match the drawer's one-pixel stroke and soft inner glow. */
-@define-color dmon_drawer_default mix(@accent, @fg, 0.26);
-
+/* With a popup open, bar and popup are outlined like the focused window. */
 window#waybar.dmon-popup-open {
   background-color: @bg1;
-  box-shadow: inset 0 0 0 1px alpha(@dmon_drawer_default, 0.56), inset 0 0 4px alpha(@dmon_drawer_default, 0.13);
-}
-window#waybar.dmon-popup-open.dmon-theme-mono,
-window#waybar.dmon-popup-open.dmon-theme-frost {
-  box-shadow: inset 0 0 0 1px alpha(@fg, 0.56), inset 0 0 4px alpha(@fg, 0.13);
-}
-window#waybar.dmon-popup-open.dmon-theme-amoled {
-  box-shadow: inset 0 0 0 1px alpha(@dmon_drawer_amoled, 0.56), inset 0 0 4px alpha(@dmon_drawer_amoled, 0.13);
+  box-shadow: inset 0 0 0 1px @win_border, inset 0 0 4px alpha(@win_border, 0.13);
 }
 
 #workspaces,
@@ -277,7 +268,6 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 #pulseaudio,
 #network,
 #custom-hotspot,
-#custom-focus,
 #bluetooth,
 #cpu,
 #memory,
@@ -307,7 +297,6 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 
 #custom-hotspot { background-image: -gtk-recolor(url("icons/status-hotspot-off-symbolic.svg")); }
 #custom-hotspot.active { background-image: -gtk-recolor(url("icons/status-hotspot-on-symbolic.svg")); }
-#custom-focus { background-image: -gtk-recolor(url("icons/status-focus-symbolic.svg")); color: @accent_hover; }
 #bluetooth { background-image: -gtk-recolor(url("icons/status-bluetooth-symbolic.svg")); }
 #bluetooth.connected { background-image: -gtk-recolor(url("icons/status-bluetooth-connected-symbolic.svg")); }
 #bluetooth.disabled,
@@ -394,84 +383,55 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 #battery.plugged.l90 { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
 #battery.plugged.l100 { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
 
-@keyframes charge-1 {
-  0% { background-image: -gtk-recolor(url("icons/battery-1-bolt-symbolic.svg")); }
-  13% { background-image: -gtk-recolor(url("icons/battery-2-bolt-symbolic.svg")); }
-  27% { background-image: -gtk-recolor(url("icons/battery-3-bolt-symbolic.svg")); }
-  40% { background-image: -gtk-recolor(url("icons/battery-4-bolt-symbolic.svg")); }
-  53% { background-image: -gtk-recolor(url("icons/battery-5-bolt-symbolic.svg")); }
-  67% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-  80% { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
-  100% { background-image: -gtk-recolor(url("icons/battery-1-bolt-symbolic.svg")); }
+/* Charging: only the height of the level moves. A picture inside keyframes would
+ * keep the colours of the theme it started with. */
+#battery.charging {
+  background-image: -gtk-recolor(url("icons/battery-bolt-symbolic.svg")), linear-gradient(alpha(@success, 0.55), alpha(@success, 0.55));
+  background-position: 7px 50%, 9.7px calc(100% - 6px);
+  background-size: 10px 16px, 4.6px 10.5px;
 }
-#battery.charging.critical {
-  background-image: -gtk-recolor(url("icons/battery-1-bolt-symbolic.svg"));
-  animation: charge-1 4.1s linear infinite;
+@keyframes charge-level-1 {
+  0% { background-size: 10px 16px, 4.6px 1.5px; }
+  80% { background-size: 10px 16px, 4.6px 10.5px; }
+  100% { background-size: 10px 16px, 4.6px 10.5px; }
 }
-@keyframes charge-2 {
-  0% { background-image: -gtk-recolor(url("icons/battery-2-bolt-symbolic.svg")); }
-  16% { background-image: -gtk-recolor(url("icons/battery-3-bolt-symbolic.svg")); }
-  32% { background-image: -gtk-recolor(url("icons/battery-4-bolt-symbolic.svg")); }
-  48% { background-image: -gtk-recolor(url("icons/battery-5-bolt-symbolic.svg")); }
-  64% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-  80% { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
-  100% { background-image: -gtk-recolor(url("icons/battery-2-bolt-symbolic.svg")); }
+#battery.charging.critical { animation: charge-level-1 4.1s ease-in-out infinite; }
+@keyframes charge-level-2 {
+  0% { background-size: 10px 16px, 4.6px 3.0px; }
+  80% { background-size: 10px 16px, 4.6px 10.5px; }
+  100% { background-size: 10px 16px, 4.6px 10.5px; }
 }
-#battery.charging.warning {
-  background-image: -gtk-recolor(url("icons/battery-2-bolt-symbolic.svg"));
-  animation: charge-2 3.6s linear infinite;
+#battery.charging.warning { animation: charge-level-2 3.6s ease-in-out infinite; }
+@keyframes charge-level-3 {
+  0% { background-size: 10px 16px, 4.6px 4.5px; }
+  80% { background-size: 10px 16px, 4.6px 10.5px; }
+  100% { background-size: 10px 16px, 4.6px 10.5px; }
 }
-@keyframes charge-3 {
-  0% { background-image: -gtk-recolor(url("icons/battery-3-bolt-symbolic.svg")); }
-  20% { background-image: -gtk-recolor(url("icons/battery-4-bolt-symbolic.svg")); }
-  40% { background-image: -gtk-recolor(url("icons/battery-5-bolt-symbolic.svg")); }
-  60% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-  80% { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
-  100% { background-image: -gtk-recolor(url("icons/battery-3-bolt-symbolic.svg")); }
+#battery.charging.l45 { animation: charge-level-3 3.1s ease-in-out infinite; }
+@keyframes charge-level-4 {
+  0% { background-size: 10px 16px, 4.6px 6.0px; }
+  80% { background-size: 10px 16px, 4.6px 10.5px; }
+  100% { background-size: 10px 16px, 4.6px 10.5px; }
 }
-#battery.charging.l45 {
-  background-image: -gtk-recolor(url("icons/battery-3-bolt-symbolic.svg"));
-  animation: charge-3 3.1s linear infinite;
+#battery.charging.l60 { animation: charge-level-4 2.6s ease-in-out infinite; }
+@keyframes charge-level-5 {
+  0% { background-size: 10px 16px, 4.6px 7.5px; }
+  80% { background-size: 10px 16px, 4.6px 10.5px; }
+  100% { background-size: 10px 16px, 4.6px 10.5px; }
 }
-@keyframes charge-4 {
-  0% { background-image: -gtk-recolor(url("icons/battery-4-bolt-symbolic.svg")); }
-  27% { background-image: -gtk-recolor(url("icons/battery-5-bolt-symbolic.svg")); }
-  53% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-  80% { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
-  100% { background-image: -gtk-recolor(url("icons/battery-4-bolt-symbolic.svg")); }
+#battery.charging.l75 { animation: charge-level-5 2.1s ease-in-out infinite; }
+@keyframes charge-level-6 {
+  0% { background-size: 10px 16px, 4.6px 9.0px; }
+  80% { background-size: 10px 16px, 4.6px 10.5px; }
+  100% { background-size: 10px 16px, 4.6px 10.5px; }
 }
-#battery.charging.l60 {
-  background-image: -gtk-recolor(url("icons/battery-4-bolt-symbolic.svg"));
-  animation: charge-4 2.6s linear infinite;
+#battery.charging.l90 { animation: charge-level-6 1.6s ease-in-out infinite; }
+@keyframes charge-level-7 {
+  0% { background-size: 10px 16px, 4.6px 9.0px; }
+  80% { background-size: 10px 16px, 4.6px 10.5px; }
+  100% { background-size: 10px 16px, 4.6px 10.5px; }
 }
-@keyframes charge-5 {
-  0% { background-image: -gtk-recolor(url("icons/battery-5-bolt-symbolic.svg")); }
-  40% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-  80% { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
-  100% { background-image: -gtk-recolor(url("icons/battery-5-bolt-symbolic.svg")); }
-}
-#battery.charging.l75 {
-  background-image: -gtk-recolor(url("icons/battery-5-bolt-symbolic.svg"));
-  animation: charge-5 2.1s linear infinite;
-}
-@keyframes charge-6 {
-  0% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-  80% { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
-  100% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-}
-#battery.charging.l90 {
-  background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg"));
-  animation: charge-6 1.6s linear infinite;
-}
-@keyframes charge-7 {
-  0% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-  80% { background-image: -gtk-recolor(url("icons/battery-7-bolt-symbolic.svg")); }
-  100% { background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg")); }
-}
-#battery.charging.l100 {
-  background-image: -gtk-recolor(url("icons/battery-6-bolt-symbolic.svg"));
-  animation: charge-7 1.6s linear infinite;
-}
+#battery.charging.l100 { animation: charge-level-7 1.6s ease-in-out infinite; }
 
 #tray {
   padding: 0 4px;
@@ -541,6 +501,31 @@ menu > menuitem:selected {
 menu > menuitem:disabled {
   color: @fg3;
 }
+
+/* Focus timer beside AI usage; the line along its foot is the time gone by. */
+#custom-focus {
+  color: @fg;
+  background-color: alpha(@overlay, 0.035);
+  background-image: -gtk-recolor(url("icons/status-focus-symbolic.svg")), linear-gradient(@accent, @accent);
+  background-repeat: no-repeat;
+  background-position: 8px center, left bottom;
+  background-size: 16px 16px, 0% 2px;
+  border: 1px solid alpha(@overlay, 0.05);
+  border-radius: 10px;
+  margin: 4px 0;
+  padding: 0 10px 0 30px;
+  font-weight: 700;
+}
+#custom-focus.p1 { background-size: 16px 16px, 10% 2px; }
+#custom-focus.p2 { background-size: 16px 16px, 20% 2px; }
+#custom-focus.p3 { background-size: 16px 16px, 30% 2px; }
+#custom-focus.p4 { background-size: 16px 16px, 40% 2px; }
+#custom-focus.p5 { background-size: 16px 16px, 50% 2px; }
+#custom-focus.p6 { background-size: 16px 16px, 60% 2px; }
+#custom-focus.p7 { background-size: 16px 16px, 70% 2px; }
+#custom-focus.p8 { background-size: 16px 16px, 80% 2px; }
+#custom-focus.p9 { background-size: 16px 16px, 90% 2px; }
+#custom-focus.p10 { background-size: 16px 16px, 100% 2px; }
 
 /* ---- AI usage (Claude / Codex / Antigravity logos; ~/dmon/ai-usage) -
  * Neutral graphite capsule with three individual logo buttons. */
