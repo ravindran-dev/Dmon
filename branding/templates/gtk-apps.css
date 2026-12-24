@@ -44,9 +44,16 @@ tooltip.background {
   border-color: {{border}};
 }
 
+.view,
 treeview.view,
 textview text {
   background-color: {{bg1}};
+  color: {{fg}};
+}
+
+/* Chrome and Brave take their address bar from this; in GTK apps the text covers it. */
+textview.view {
+  background-color: {{elevated}};
   color: {{fg}};
 }
 
@@ -99,3 +106,117 @@ treeview.view:selected {
   background-color: {{accent}};
   color: {{on_accent}};
 }
+
+/* Menus: right-click menus here, and in Firefox, which reads its colours from them. */
+menu,
+.menu,
+.context-menu {
+  border: 1px solid {{border}};
+  padding: 4px;
+}
+
+menu menuitem,
+popover modelbutton {
+  color: {{fg}};
+  border-radius: 6px;
+}
+
+menu menuitem:hover,
+menu menuitem:selected,
+popover modelbutton:hover {
+  background-color: {{elevated}};
+  background-image: none;
+  color: {{fg}};
+}
+
+menu menuitem:disabled,
+menu menuitem:disabled label { color: {{fg3}}; }
+
+notebook > stack:not(:only-child) { background-color: {{bg1}}; }
+
+menu separator,
+popover separator { background-color: {{border}}; }
+
+tooltip,
+tooltip label { color: {{fg}}; }
+
+/* The Open and Save window of browsers and other apps (desktop portal). */
+filechooser,
+filechooser .view,
+filechooser list {
+  background-color: {{bg1}};
+  color: {{fg}};
+}
+
+filechooser placessidebar,
+filechooser placessidebar.sidebar,
+filechooser placessidebar viewport,
+filechooser placessidebar viewport.frame,
+filechooser placessidebar list {
+  background-color: {{surface}};
+  color: {{fg2}};
+  border-color: {{border}};
+}
+
+filechooser placessidebar row {
+  margin: 1px 6px;
+  border-radius: 8px;
+  color: {{fg2}};
+}
+
+filechooser placessidebar row:hover { background-color: {{elevated}}; }
+
+filechooser placessidebar row:selected,
+filechooser placessidebar row:selected label,
+filechooser placessidebar row:selected image {
+  background-color: {{elevated}};
+  color: {{fg}};
+}
+
+filechooser treeview.view:hover { background-color: {{surface}}; }
+
+filechooser treeview.view:selected,
+filechooser treeview.view:selected:focus {
+  background-color: {{accent}};
+  color: {{on_accent}};
+}
+
+filechooser button:not(.suggested-action):not(.titlebutton),
+dialog button:not(.suggested-action):not(.destructive-action):not(.flat):not(.titlebutton),
+window.dialog headerbar button:not(.suggested-action):not(.titlebutton) {
+  background-color: {{elevated}};
+  background-image: none;
+  color: {{fg}};
+  border-color: {{border}};
+  box-shadow: none;
+  text-shadow: none;
+}
+
+filechooser button:not(.suggested-action):not(.titlebutton):hover,
+filechooser pathbar button:checked,
+window.dialog headerbar button:not(.suggested-action):not(.titlebutton):hover { border-color: {{accent}}; }
+
+filechooser treeview header button:not(.suggested-action):not(.titlebutton) {
+  background-color: {{surface}};
+  background-image: none;
+  color: {{fg2}};
+  border-color: {{border}};
+  border-radius: 0;
+  border-width: 0 1px 1px 0;
+  box-shadow: none;
+}
+
+window button.suggested-action label { color: {{on_accent}}; }
+window button.suggested-action:disabled label { color: {{fg3}}; }
+
+filechooser actionbar > revealer > box { border-top: 1px solid {{border}}; }
+
+check:not(:checked),
+radio:not(:checked) {
+  background-color: {{bg1}};
+  background-image: none;
+  border-color: {{fg3}};
+}
+
+scrollbar { background-color: transparent; border-color: transparent; }
+scrollbar slider { background-color: {{faint}}; }

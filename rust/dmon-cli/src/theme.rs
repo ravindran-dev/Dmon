@@ -172,7 +172,7 @@ fn targets(t: &Theme) -> Vec<(&'static str, PathBuf, &'static str)> {
         ("gtk-apps.css", gtk.join("gtk-4.0/dmon-apps.css"), ""),
         ("gtk-4-theme.css", gtk.join("gtk-4.0/gtk.css"), ""),
         ("gtk-adwaita.css", cfg.join("gtk-4.0/dmon-adwaita.css"), ""),
-        ("gtk-dialogs.css", cfg.join("gtk-3.0/dmon-dialogs.css"), ""),
+        ("gtk-dialogs.css", gtk.join("gtk-3.0/dmon-dialogs.css"), ""),
         ("gtk-nautilus.css", cfg.join("gtk-4.0/dmon-nautilus.css"), ""),
         ("sway-theme.conf", sway.join("dmon-theme.conf"), "sway"),
         ("swayfx-theme.conf", sway.join("dmon-theme-fx.conf"), "sway"),
@@ -291,11 +291,27 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     apptheme::render(&util::config_home(), t).map_err(|e| e.to_string())?;
     apptheme::render_icons(&util::data_home(), t).map_err(|e| format!("app icons: {e}"))?;
     put(&out.join("tokens.json"), &format!("{}\n", out::pretty(&tokens)))?;
-    install_gtk_import("gtk-3.0/gtk.css", "@import url(\"dmon-dialogs.css\");")?;
+    drop_old_dialogs(&util::config_home().join("gtk-3.0")).map_err(|e| format!("GTK dialogs: {e}"))?;
     install_gtk_import("gtk-4.0/gtk.css", "@import url(\"dmon-nautilus.css\");")?;
     install_gtk_import("gtk-4.0/gtk.css", "@import url(\"dmon-adwaita.css\");")?;
     link_gtk_colors().map_err(|e| format!("GTK colours: {e}"))?;
     Ok(written)
+}
+
+/// The dialog styles used to be imported by the user's gtk.css, which GTK reads
+/// once per app: open windows kept the old theme. They are in the theme now.
+fn drop_old_dialogs(dir: &Path) -> std::io::Result<()> {
+    let sheet = dir.join("gtk.css");
+    if let Ok(css) = std::fs::read_to_string(&sheet) {
+        let kept: String = css.split_inclusive('\n').filter(|l| l.trim() != "@import url(\"dmon-dialogs.css\");").collect();
+        if kept != css {
+            write_changed(&sheet.canonicalize()?, &kept)?;
+        }
+    }
+    match std::fs::remove_file(dir.join("dmon-dialogs.css")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 fn install_gtk_import(rel_path: &str, import_line: &str) -> Result<(), String> {

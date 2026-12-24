@@ -187,11 +187,31 @@
 menupopup, panel, .menupopup-arrowscrollbox {
   --panel-background: var(--dmon-elevated);
 }
-menupopup {
+/* Menus paint an inner box in the system's Menu colours over their own background.
+ * Drop-down lists of web pages keep the colours the page gives them. */
+menupopup:not(#ContentSelectDropdown *), tooltip {
+  --panel-background-color: var(--dmon-elevated) !important;
+  --panel-text-color: var(--dmon-panel-text) !important;
+}
+tooltip { --panel-border-color: var(--dmon-border) !important; }
+menupopup:not(#ContentSelectDropdown *) :is(menuitem, menu, menucaption):not([disabled="true"]) {
+  color: var(--dmon-panel-text) !important;
+}
+menupopup:not(#ContentSelectDropdown *) :is(menuitem, menu)[disabled="true"] {
+  color: color-mix(in srgb, var(--dmon-panel-text) 50%, transparent) !important;
+}
+menupopup:not(#ContentSelectDropdown *) menuseparator::before { border-color: var(--dmon-border) !important; }
+tooltip {
   background: var(--dmon-elevated) !important;
   color: var(--dmon-panel-text) !important;
-  border: 1px solid var(--panel-border-color, var(--dmon-border)) !important;
-  border-radius: 10px !important;
+}
+/* Firefox draws the menu in an inner box: a second one here showed as a frame. */
+menupopup:not(#ContentSelectDropdown *) {
+  background: transparent !important;
+  color: var(--dmon-panel-text) !important;
+  border: 0 !important;
+  --panel-border-color: transparent !important;
+  --panel-border-radius: 10px !important;
 }
 menuitem:hover, menu:hover, .subviewbutton:hover {
   background: color-mix(in srgb, var(--dmon-accent) 18%, var(--dmon-elevated)) !important;
