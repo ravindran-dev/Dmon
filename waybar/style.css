@@ -50,6 +50,10 @@ window#waybar.dmon-popup-open {
   background-color: @elevated;
 }
 
+/* Only the picture takes this colour: every bar icon's shapes carry the
+ * "success" class, so the text beside it keeps its own. */
+label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @error; }
+
 /* Dmon Command Hub */
 #image.dmon { margin: 4px 2px 4px 4px; }
 #image.dmon button {
@@ -244,10 +248,11 @@ window#waybar.dmon-popup-open {
 
 #clock {
   background-color: transparent;
-  background-image: -gtk-recolor(url("icons/status-calendar-symbolic.svg"));
-  background-position: 11px center;
+  /* the second picture stands before the time, which is always eight letters wide */
+  background-image: -gtk-recolor(url("icons/status-calendar-symbolic.svg")), -gtk-recolor(url("icons/status-clock-symbolic.svg"));
+  background-position: 11px center, calc(100% - 81px) center;
   background-repeat: no-repeat;
-  background-size: 15px 15px;
+  background-size: 15px 15px, 12px 12px;
   color: @fg;
   font-weight: 700;
   border-radius: 0 999px 999px 0;
@@ -259,6 +264,7 @@ window#waybar.dmon-popup-open {
 #clock:hover {
   background-color: alpha(@accent, 0.14);
   color: @accent;
+  -gtk-icon-palette: success @accent;
 }
 
 #clock:active {
@@ -334,19 +340,22 @@ window#waybar.dmon-popup-open {
 #custom-gpu.missing,
 #custom-gpu.suspended {
   color: @fg2;
+  -gtk-icon-palette: success @fg2;
 }
 
 #bluetooth.connected,
 #custom-gpu.forced-on {
   color: @accent;
+  -gtk-icon-palette: success @accent;
 }
 /* the brighter accent: in Mono the plain one is duller than the other icons */
-#custom-hotspot.active { color: @accent_hover; }
+#custom-hotspot.active { color: @accent_hover; -gtk-icon-palette: success @accent_hover; }
 
 #battery.p20:not(.charging):not(.plugged):not(.not-charging),
 #battery.p25:not(.charging):not(.plugged):not(.not-charging),
 #battery.p30:not(.charging):not(.plugged):not(.not-charging) {
   color: @warning;
+  -gtk-icon-palette: success @warning;
   background-color: alpha(@warning, 0.10);
 }
 
@@ -355,6 +364,7 @@ window#waybar.dmon-popup-open {
 #battery.p15:not(.charging):not(.plugged):not(.not-charging),
 #custom-hotspot.error {
   color: @error;
+  -gtk-icon-palette: success @error;
   background-color: alpha(@error, 0.12);
 }
 

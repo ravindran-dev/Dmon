@@ -44,7 +44,7 @@ box.gpu-card.is-active {
 
 label.gpu-card-icon {
   font-size: 16px;
-  color: @fg2;
+  color: @icon_quiet;
 }
 
 box.gpu-card.is-active label.gpu-card-icon {

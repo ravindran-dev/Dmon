@@ -4,6 +4,7 @@
   "mode": "dark",
   "description": "Dmon Linux default. Neon violet, cyan and magenta on deep night.",
   "glass": 0.82,
+  "icons": "accent",
   "wallpaper": ["#07050D", "#160F2B", "#2C1760", "#3A0F3A"],
   "colors": {
     "bg0": "#0A0812",

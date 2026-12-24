@@ -87,17 +87,17 @@ button.power-action.kb-active {
 }
 
 .power-tile:nth-child(1) .tile-icon {
-  color: @fg;
+  color: @icon_main;
   background-image: -gtk-recolor(url("../icons/power-lock-symbolic.svg"));
 }
 
 .power-tile:nth-child(2) .tile-icon {
-  color: @fg;
+  color: @icon_main;
   background-image: -gtk-recolor(url("../icons/power-sleep-symbolic.svg"));
 }
 
 .power-tile:nth-child(3) .tile-icon {
-  color: @fg;
+  color: @icon_main;
   background-image: -gtk-recolor(url("../icons/power-logout-symbolic.svg"));
 }
 

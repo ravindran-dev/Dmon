@@ -44,7 +44,7 @@ button.clip-clear.armed label { color: @error; }
   background: alpha(@surface, 0.72);
   box-shadow: 0 0 14px alpha(@accent, 0.16);
 }
-.searchbar image { color: @fg2; }
+.searchbar image { color: @icon_quiet; }
 .searchbar entry {
   background: transparent;
   border: none;

@@ -24,6 +24,9 @@
 @define-color shadow {{shadow}};
 @define-color hub_bg {{hub_bg}};
 @define-color hub_border {{hub_border}};
+/* Icons on the bar and in popups: main and quiet. A theme with "icons": "accent" lights both. */
+@define-color icon_main {{icon_main}};
+@define-color icon_quiet {{icon_quiet}};
 /* Groups of buttons on the bar: pills on the right and centre, chips on the left. */
 @define-color pill_bg {{pill_bg}};
 @define-color pill_border {{pill_border}};

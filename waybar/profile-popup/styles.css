@@ -51,7 +51,7 @@ box.profile-body {
 .wifi-popup label.profile-icon {
   font-size: 18px;
   min-width: 22px;
-  color: @fg2;
+  color: @icon_quiet;
 }
 
 .wifi-popup button.profile-row.selected label.profile-icon,

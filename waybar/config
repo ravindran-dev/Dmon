@@ -236,7 +236,7 @@
   },
 
   "clock": {
-    "format": "{0:%a %d %b}  <span font_family='JetBrainsMono Nerd Font' fgalpha='78%'>󰥔 </span>{0:%I:%M %p}",
+    "format": "{0:%a %d %b}     {0:%I:%M %p}",
     "tooltip-format": "<tt>{calendar}</tt>",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh calendar",
     "calendar": {

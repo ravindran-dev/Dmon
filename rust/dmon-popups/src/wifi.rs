@@ -222,9 +222,9 @@ impl View {
         }
         parts.push(name);
         if !n.security.is_empty() {
-            parts.push(label("\u{F023}", &["secondary"], 0.0));
+            parts.push(label("\u{F023}", &["secondary", "glyph"], 0.0));
         }
-        parts.push(label(signal_icon(n.strength), &["secondary"], 0.0));
+        parts.push(label(signal_icon(n.strength), &["secondary", "glyph"], 0.0));
         let row = row(&parts.iter().collect::<Vec<_>>(), "wifi-row");
         let security = if n.security.is_empty() { "Open" } else { n.security };
         row.set_tooltip_text(Some(&format!("{}% · {security}", n.strength)));
