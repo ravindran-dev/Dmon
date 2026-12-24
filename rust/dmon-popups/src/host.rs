@@ -244,7 +244,7 @@ fn show(name: &'static str, args: Vec<String>) {
             }
         })
     });
-    let bar_popup = !matches!(name, "hub" | "launcher" | "clipboard" | "wallpaper");
+    let bar_popup = !matches!(name, "hub" | "launcher" | "clipboard" | "wallpaper" | "themes");
     close_current(!same && bar_popup, same);
     if same {
         return;
@@ -265,6 +265,7 @@ fn show(name: &'static str, args: Vec<String>) {
         "shield" => crate::shieldpanel::build(handle),
         "focus" => crate::focuspanel::build(handle),
         "tools" => crate::toolspanel::build(handle),
+        "themes" => crate::themepicker::build(handle),
         "volume" => volume::build(handle),
         "calendar" => calendar::build(handle),
         "clipboard" => clipboard::build(handle),

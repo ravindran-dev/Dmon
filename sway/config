@@ -201,11 +201,13 @@ for_window [app_id="(?i)open-?whispr" title="Control Panel"] floating enable, re
 for_window [class="(?i)open-?whispr" title="Control Panel"] floating enable, resize set 1200 800, move position center
 
 ### SHIELD, FOCUS MODE, TEXT GRAB
+for_window [app_id="^org.dmon.Update$"] floating enable, resize set 680 640, move position center
 bindsym $mod+Alt+s exec $HOME/.config/sway/waybar/scripts/popup.sh shield
 bindsym $mod+Alt+f exec $HOME/.config/sway/waybar/scripts/popup.sh focus
 bindsym $mod+Alt+t exec $HOME/.config/sway/text-grab.sh
 
-### WALLPAPER
+### WALLPAPER AND THEME
+bindsym $mod+s exec $HOME/.config/sway/waybar/scripts/popup.sh themes
 bindsym $mod+w exec $HOME/.config/sway/waybar/scripts/popup.sh wallpaper
 bindsym Ctrl+Alt+w exec $HOME/.config/sway/dmon-run.sh wallpaper random
 bindsym $mod+Alt+c exec "$HOME/.config/sway/dmon-run.sh" format-wheel

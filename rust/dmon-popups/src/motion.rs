@@ -170,6 +170,11 @@ pub fn motion_enabled() -> bool {
     if gtk::Settings::default().is_some_and(|s| !s.is_gtk_enable_animations()) {
         return false;
     }
+    full_motion()
+}
+
+/// The user's own choice (`dmon motion`), whatever the power mode is.
+pub fn full_motion() -> bool {
     std::fs::read_to_string(util::config_home().join("dmon/config.toml"))
         .ok()
         .and_then(|t| t.parse::<toml::Table>().ok())
@@ -505,14 +510,13 @@ pub fn show_at_button(
         Some(center) => margin_end(width, center, panel_width, edge),
     };
     if let Some(center) = center {
-        let window = window.clone();
+        // Measure from the screen, never from the window: it is still narrow in the
+        // first layout, which put the first frame in the wrong place.
         panel.connect_size_allocate(move |widget, allocation| {
             if allocation.width() <= 1 {
                 return;
             }
-            let current = if window.is_mapped() { window.allocated_width() } else { width };
-            let center = center + (current - width) as f64;
-            let margin = margin_end(current, center, allocation.width(), edge);
+            let margin = margin_end(width, center, allocation.width(), edge);
             if widget.margin_end() != margin {
                 widget.set_margin_end(margin);
             }
@@ -551,19 +555,13 @@ pub fn show_below_bar(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
     let panel_width = natural - panel.margin_start() - panel.margin_end();
     panel.set_halign(gtk::Align::End);
     let target_margin = ((width - panel_width).div_euclid(2)).max(edge);
-    {
-        let window = window.clone();
-        panel.connect_size_allocate(move |widget, allocation| {
-            if allocation.width() <= 1 {
-                return;
-            }
-            let current = if window.is_mapped() { window.allocated_width() } else { width };
-            let margin = ((current - allocation.width()).div_euclid(2)).max(edge);
-            if widget.margin_end() != margin {
-                widget.set_margin_end(margin);
-            }
-        });
-    }
+    // from the screen's width, as in show_at_button
+    panel.connect_size_allocate(move |widget, allocation| {
+        let margin = ((width - allocation.width()).div_euclid(2)).max(edge);
+        if allocation.width() > 1 && widget.margin_end() != margin {
+            widget.set_margin_end(margin);
+        }
+    });
     let bar_bottom = extent.map_or(42, |e| (e.y + e.height) as i32);
     let from_margin = take_handoff_margin(width, panel_width, edge, target_margin);
     if let Some(bar) = extent {

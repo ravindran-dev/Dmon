@@ -182,7 +182,7 @@ fn tracker() -> Option<Value> {
 }
 
 /// `name old -> new`
-fn pending(text: &str) -> Vec<(&str, &str, &str)> {
+pub fn pending(text: &str) -> Vec<(&str, &str, &str)> {
     text.lines()
         .filter_map(|line| match line.split_whitespace().collect::<Vec<_>>()[..] {
             [name, old, "->", new] => Some((name, old, new)),
@@ -226,7 +226,7 @@ fn older(a: &str, b: &str) -> bool {
 }
 
 /// `again` skips the copy from the last hour.
-pub fn updates(again: bool) -> Result<Updates, String> {
+pub fn pending_text(again: bool) -> Result<String, String> {
     let file = cache("pending-updates.txt");
     // an update that ran in the meantime makes the copy wrong
     let changed = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
@@ -247,7 +247,16 @@ pub fn updates(again: bool) -> Result<Updates, String> {
             text
         }
     };
-    Ok(sort_updates(&text, tracker().as_ref(), older))
+    Ok(text)
+}
+
+/// Which of these updates matter most.
+pub fn compare(text: &str) -> Updates {
+    sort_updates(text, tracker().as_ref(), older)
+}
+
+pub fn updates(again: bool) -> Result<Updates, String> {
+    pending_text(again).map(|text| compare(&text))
 }
 
 #[cfg(test)]

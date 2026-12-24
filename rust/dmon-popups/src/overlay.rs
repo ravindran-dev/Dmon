@@ -28,19 +28,24 @@ fn load_colours() {
     });
 }
 
+/// The stylesheet of this process, on top of the theme's colours.
+pub fn style(window: &gtk::Window, css: &'static str) {
+    if let Some(screen) = WidgetExt::screen(window).filter(|_| !css.is_empty()) {
+        let provider = gtk::CssProvider::new();
+        gtk::StyleContext::add_provider_for_screen(&screen, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        STYLE.set(Some((provider, css)));
+        load_colours();
+    }
+}
+
 pub fn window(namespace: &str, css: &'static str) -> gtk::Window {
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
     window.set_decorated(false);
     window.set_app_paintable(true);
     if let Some(screen) = WidgetExt::screen(&window) {
         window.set_visual(screen.rgba_visual().as_ref());
-        if !css.is_empty() {
-            let provider = gtk::CssProvider::new();
-            gtk::StyleContext::add_provider_for_screen(&screen, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-            STYLE.set(Some((provider, css)));
-            load_colours();
-        }
     }
+    style(&window, css);
     window.init_layer_shell();
     window.set_namespace(namespace);
     window.set_layer(Layer::Overlay);

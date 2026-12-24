@@ -36,3 +36,16 @@ to always use its own DNS over HTTPS can ignore the block.
 
 **Data per phone.** Counted every minute while the hotspot is on, per day and in
 total, in `~/.local/share/waybar-hotspot/devices.sqlite3`.
+
+While a focus session runs, a timer next to AI usage on the bar counts down. Left click
+opens Focus, right click stops it.
+
+## Updates
+
+"View and update" in Shield opens the update window (`dmon-run.sh update-window`): every
+waiting package with its versions and size, security fixes first, Arch news since the last
+update and a battery warning. Installing asks for the password once (pkexec) and runs a
+full `pacman -Syu`; pacman keeps going when the window is hidden, sleep is held
+back, and the window returns when it is done.
+If pacman needs an answer, the window offers the terminal instead.
+`DMON_UPDATE_TEST='shell commands'` runs those commands in place of pacman.

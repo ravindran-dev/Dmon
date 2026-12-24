@@ -2,7 +2,7 @@
 use crate::host::{Handle, Popup};
 use crate::shield::{self, Firewall, Ports, Updates};
 use crate::ui::{self, boxed, set_class, text};
-use crate::motion;
+use crate::{motion, util};
 use gtk::gdk::keys::constants as key;
 use gtk::gio;
 use gtk::glib;
@@ -188,12 +188,8 @@ impl View {
     }
 
     fn run_update(&self) {
-        let Some(terminal) = ["kitty", "foot"].into_iter().find(|t| glib::find_program_in_path(t).is_some()) else {
-            return say("Updates need a terminal", "Run: dmon update --run");
-        };
         self.handle.close();
-        let script = "PATH=\"$HOME/.local/bin:$PATH\"; dmon update --run; printf '\\nPress Enter to close '; read -r _";
-        ui::spawn(&[terminal, "--title", "Dmon update", "sh", "-c", script]);
+        ui::spawn(&[&util::config_home().join("sway/dmon-run.sh").to_string_lossy(), "update-window"]);
     }
 }
 
@@ -205,7 +201,7 @@ pub fn build(handle: Handle) -> Popup {
     use gtk::Orientation::{Horizontal, Vertical};
     let window = ui::overlay("wifi-popup", "shield", KeyboardMode::OnDemand);
     window.style_context().add_class("wifi-popup");
-    let root = boxed(Vertical, 0, &["wifi-popup-panel", "shield-panel", motion::SLIDE_IN_RIGHT]);
+    let root = boxed(Vertical, 0, &["wifi-popup-panel", "shield-panel"]);
     root.set_halign(gtk::Align::End);
     root.set_valign(gtk::Align::Start);
     root.set_margin_end(GAP);
@@ -241,7 +237,7 @@ pub fn build(handle: Handle) -> Popup {
     update_note.set_no_show_all(true);
     updates.pack_start(&update_note, false, false, 0);
     let actions = boxed(Horizontal, 8, &[]);
-    let update = gtk::Button::with_label("Update now");
+    let update = gtk::Button::with_label("View and update");
     update.style_context().add_class("shield-button");
     update.style_context().add_class("shield-primary");
     update.set_no_show_all(true);

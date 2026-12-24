@@ -242,7 +242,7 @@ impl Palette {
     }
 }
 
-fn data_dir() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     let shared = || util::data_home().join("dmon");
     util::env_path("DMON_DATA")
         .or_else(|| {

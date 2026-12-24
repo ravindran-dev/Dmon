@@ -523,9 +523,10 @@ pub fn power(args: &[String]) -> i32 {
     window.set_size_request(SIZE as i32, SIZE as i32);
     overlay::click_through(&window);
     let (began, colours) = (Instant::now(), theme::tokens());
-    let moving = motion::motion_enabled();
+    // Not motion_enabled(): this card opens before a change of power mode is through,
+    // so the old mode would still hold the fan. Two seconds cost no battery either.
+    let moving = motion::full_motion();
     window.connect_draw(move |_, cr| {
-        // power-saver shows the card without spinning or fading it
         let elapsed = if moving { began.elapsed().as_secs_f64() } else { FADE_IN };
         let alpha = (elapsed / FADE_IN).min((VISIBLE + FADE_OUT - elapsed) / FADE_OUT).clamp(0.0, 1.0);
         overlay::clear(cr);

@@ -61,9 +61,12 @@ mod sway;
 mod symbols;
 mod texttoast;
 mod theme;
+mod themepicker;
 mod toast;
 mod toolspanel;
 mod ui;
+mod update;
+mod updatewindow;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/util.rs"]
 mod util;
@@ -74,8 +77,8 @@ mod wifi;
 mod wallpaper;
 
 /// Names as used in `<name>_popup` / `<name>-popup.pid`.
-pub const PORTED: [&str; 20] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
-    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile", "battery", "shield", "focus", "tools"];
+pub const PORTED: [&str; 21] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
+    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile", "battery", "shield", "focus", "tools", "themes"];
 
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("format-wheel")) {
@@ -91,6 +94,7 @@ fn main() {
         Some("launch-toast") => std::process::exit(toast::main(&args[1..])),
         Some("screenshot-toast") => std::process::exit(shottoast::main(&args[1..])),
         Some("text-toast") => std::process::exit(texttoast::main()),
+        Some("update-window") => std::process::exit(updatewindow::main()),
         Some("volume-osd") => std::process::exit(osd::volume()),
         Some("brightness-osd") => std::process::exit(osd::brightness()),
         Some("power-osd") => std::process::exit(osd::power(&args[1..])),
@@ -99,7 +103,7 @@ fn main() {
         _ => {
             eprintln!(
                 "usage: dmon-popups list | serve <name_popup>... | hotspot-toggle | launch-toast NAME ... | \
-                 screenshot-toast FILE | text-toast < TEXT | volume-osd | brightness-osd | power-osd PROFILE | file-progress | share-picker | format-wheel [FILE...]"
+                 screenshot-toast FILE | text-toast < TEXT | update-window | volume-osd | brightness-osd | power-osd PROFILE | file-progress | share-picker | format-wheel [FILE...]"
             );
             std::process::exit(2);
         }
