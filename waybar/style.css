@@ -277,11 +277,13 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 #pulseaudio,
 #network,
 #custom-hotspot,
+#custom-focus,
 #bluetooth,
 #cpu,
 #memory,
 #custom-gpu,
 #custom-profile,
+#custom-tools,
 #custom-power {
   background-repeat: no-repeat;
   background-size: 18px 18px;
@@ -305,6 +307,7 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 
 #custom-hotspot { background-image: -gtk-recolor(url("icons/status-hotspot-off-symbolic.svg")); }
 #custom-hotspot.active { background-image: -gtk-recolor(url("icons/status-hotspot-on-symbolic.svg")); }
+#custom-focus { background-image: -gtk-recolor(url("icons/status-focus-symbolic.svg")); color: @accent_hover; }
 #bluetooth { background-image: -gtk-recolor(url("icons/status-bluetooth-symbolic.svg")); }
 #bluetooth.connected { background-image: -gtk-recolor(url("icons/status-bluetooth-connected-symbolic.svg")); }
 #bluetooth.disabled,
@@ -316,6 +319,7 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 #custom-gpu.suspended { background-image: -gtk-recolor(url("icons/status-gpu-sleep-symbolic.svg")); }
 
 #custom-profile,
+#custom-tools,
 #custom-power {
   min-width: 30px;
   padding: 0;
@@ -324,6 +328,7 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 #custom-profile { background-image: -gtk-recolor(url("icons/status-profile-balanced-symbolic.svg")); }
 #custom-profile.performance { background-image: -gtk-recolor(url("icons/status-profile-performance-symbolic.svg")); }
 #custom-profile.power-saver { background-image: -gtk-recolor(url("icons/status-profile-saver-symbolic.svg")); }
+#custom-tools { background-image: -gtk-recolor(url("icons/status-tools-symbolic.svg")); }
 #custom-power {
   min-width: 38px;
   margin-top: 1px;
@@ -343,10 +348,11 @@ window#waybar.dmon-popup-open.dmon-theme-amoled {
 }
 
 #bluetooth.connected,
-#custom-hotspot.active,
 #custom-gpu.forced-on {
   color: @accent;
 }
+/* the brighter accent: in Mono the plain one is duller than the other icons */
+#custom-hotspot.active { color: @accent_hover; }
 
 #battery.warning:not(.charging):not(.plugged) {
   color: @warning;

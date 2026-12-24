@@ -6,8 +6,8 @@
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 name="$1"; shift
 case "$name" in
-  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery) ;;
-  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery [args]" >&2; exit 2 ;;
+  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery|shield|focus|tools) ;;
+  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery|shield|focus|tools [args]" >&2; exit 2 ;;
 esac
 
 if [ "$name" = gpu ] && ! grep -qs '^0x10de$' /sys/bus/pci/devices/*/vendor; then

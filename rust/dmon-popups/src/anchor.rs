@@ -212,7 +212,12 @@ fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> 
     if key == "power" {
         return Some(rx - power_width / 2.0);
     }
-    rx -= power_width + group_edge + group_gap;
+    rx -= power_width;
+    if matches!(key, "tools" | "shield" | "focus") {
+        // the Tools button opens the other two
+        return Some(rx - icon_only / 2.0);
+    }
+    rx -= icon_only + group_edge + group_gap;
     if key == "battery" {
         return Some(rx - group_edge - battery_width() / 2.0);
     }

@@ -598,6 +598,13 @@ impl View {
             self.add(&line);
             self.impact.replace(Some(line));
         }
+        for advice in &state.advice {
+            let card = boxed(gtk::Orientation::Vertical, 2, &["hs-doctor"]);
+            set_class(&card, "hs-doctor-urgent", advice.urgent);
+            card.pack_start(&wrapped(&advice.title, &["hs-doctor-title"]), false, false, 0);
+            card.pack_start(&wrapped(&advice.detail, &["secondary", "hs-small"]), false, false, 0);
+            self.add(&card);
+        }
 
         // ---- network
         self.add(&separator());
@@ -674,6 +681,7 @@ impl View {
             None => device.ip.clone(),
         };
         let detail = if paused { format!("Paused · {detail}") } else { detail };
+        let detail = if device.today > 0 { format!("{detail} · {} today", human_bytes(device.today)) } else { detail };
         names.pack_start(&label(&detail, &["secondary", "hs-small"], 0.0), false, false, 0);
         line.pack_start(&names, true, true, 0);
         if !device.signal.is_empty() {
@@ -701,10 +709,11 @@ impl View {
             None => vec![
                 ("IP", or_dash(&device.ip)),
                 ("Connected", or_dash(&device.duration)),
-                ("Traffic", format!("↓ {}  ↑ {}", human_bytes(device.tx), human_bytes(device.rx))),
+                ("This session", format!("↓ {}  ↑ {}", human_bytes(device.tx), human_bytes(device.rx))),
             ],
         };
-        for (key, value) in [("MAC", device.mac.clone())].into_iter().chain(facts) {
+        let used = [("Today", human_bytes(device.today)), ("In total", human_bytes(device.total))];
+        for (key, value) in [("MAC", device.mac.clone())].into_iter().chain(facts).chain(used) {
             let line = boxed(Horizontal, 8, &[]);
             line.pack_start(&label(key, &["hs-key", "hs-small"], 0.0), false, false, 0);
             line.pack_end(&label(&value, &["hs-value", "hs-mono", "hs-small"], 0.0), false, false, 0);
@@ -916,17 +925,23 @@ impl View {
 
     fn start(self: &Rc<Self>, allow_disconnect: bool, via_alternative: bool) {
         self.begin(if via_alternative { "Switching network…" } else { "Starting…" });
-        let work = move || {
-            ctl::start(allow_disconnect, via_alternative).map_err(|e| match e {
-                StartError::WouldDisconnect(message) | StartError::Failed(message) => message,
-            })
-        };
+        let work = move || Ok(ctl::start(allow_disconnect, via_alternative));
         self.work(work, |view, result| {
             view.busy.set(false);
-            match result {
+            match result.unwrap_or_else(|message| Err(StartError::Failed(message))) {
                 Ok(true) => view.status.set_text("Sharing · Wi-Fi stays connected"),
                 Ok(false) => {}
-                Err(message) => view.show_error(&message),
+                Err(StartError::Failed(message)) => view.show_error(&message),
+                // Wi-Fi came up after the panel was read: ask now
+                Err(StartError::WouldDisconnect(reason)) => {
+                    if let Some(state) = view.state.borrow_mut().as_mut() {
+                        state.plan.reason = reason;
+                    }
+                    view.show_status();
+                    if !view.confirming.get() {
+                        view.confirm();
+                    }
+                }
             }
             view.reload();
         });

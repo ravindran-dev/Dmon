@@ -32,9 +32,10 @@ const PIN_NAMES: [(&str, &str); 9] = [
     ("nvim.desktop", "Neovim"), ("@settings", "Settings"), ("@themes", "Themes"), ("@monitor", "Monitor"),
     ("@wallpaper", "Wallpapers"), ("onlyoffice-desktopeditors.desktop", "ONLYOFFICE"),
 ];
+/// Themed icon names, or files in the user's icon folder.
 const PIN_ICONS: [(&str, &str); 4] = [
-    ("kitty.desktop", "/home/ravi/.local/share/icons/dmon-kitty.svg"),
-    ("@settings", "/home/ravi/.local/share/icons/dmon-settings.svg"),
+    ("kitty.desktop", "dmon-kitty.svg"),
+    ("@settings", "dmon-settings.svg"),
     ("@themes", "preferences-desktop-theme"),
     ("@monitor", "utilities-system-monitor"),
 ];
@@ -53,10 +54,16 @@ const POWER: [Tool; 5] = [
     ("@restart", "Restart", "Reboot the computer", "system-reboot-symbolic", "", "reboot"),
     ("@shutdown", "Shutdown", "Power off the computer", "system-shutdown-symbolic", "danger", "power off"),
 ];
-const QUICK: [Tool; 5] = [
+const QUICK: [Tool; 8] = [
     ("@themes", "Themes", "Change the desktop palette", "applications-graphics-symbolic", "violet", "appearance"),
     ("@wallpaper", "Wallpapers", "Choose a desktop background", "image-x-generic-symbolic", "blue", "wallpaper"),
     ("@shortcuts", "Keybindings", "Search every Dmon shortcut", "input-keyboard-symbolic", "lime", "keyboard shortcuts"),
+    ("@shield", "Dmon Shield", "Firewall, security updates and open ports", "security-high-symbolic", "mint",
+        "security firewall ports updates protect"),
+    ("@focus", "Focus mode", "Timer, muted notifications and blocked websites", "alarm-symbolic", "violet",
+        "timer pomodoro study block sites distraction concentrate"),
+    ("@textgrab", "Text grab", "Copy or translate text from anywhere on the screen", "edit-select-all-symbolic", "blue",
+        "ocr copy translate screen read"),
     ("@account", "Google account", "Calendar, meetings, tasks, mail, YouTube, Drive", "dmon-clock", "blue",
         "gmail sign in calendar events meet tasks contacts youtube drive photos"),
     ("@about", "About Dmon", "Desktop and system information", "dialog-information-symbolic", "lime",
@@ -71,12 +78,14 @@ const INTERNAL: [Tool; 5] = [
     ("@screenshot-sound", "Screenshot sound", "Toggle camera shutter sound", "camera-photo-symbolic", "blue",
         "capture photo click shutter audio"),
 ];
-const SETTINGS: [Tool; 5] = [
+const SETTINGS: [Tool; 6] = [
     ("@desktop-widgets", "Desktop widgets", "Media, weather, activity, clock, calendar and system rings", "dmon-screen", "lime", "desktop widget clock calendar system weather media activity wallpaper"),
     ("@wifi-settings", "Wi-Fi", "Join networks and manage connections", "network-wireless-symbolic", "blue", "wifi network settings"),
     ("@hotspot-settings", "Hotspot", "Sharing, password and connected devices", "network-wireless-hotspot-symbolic", "lime", "hotspot wifi settings"),
     ("@sound-settings", "Sound", "Output, category volumes and capture", "audio-volume-high-symbolic", "violet", "audio volume settings"),
     ("@notification-settings", "Notifications", "Control when notifications appear", "preferences-system-notifications-symbolic", "blue", "notifications mute settings"),
+    ("@exam-settings", "Focus & exam mode", "Focus timer, and exams without interruptions", "alarm-symbolic", "lime",
+        "exam test focus timer settings fullscreen interruptions"),
 ];
 
 fn tools(list: &[Tool]) -> Vec<Item> {
@@ -617,7 +626,7 @@ impl Hub {
 
     pub fn run_external(&self, args: &[&str], (name, symbol, matching): Toast) {
         let argv: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
-        launch::announce_command(name, symbol, matching, launch::Origin::Hub);
+        launch::announce_command(name, symbol, matching);
         match gio::Subprocess::newv(&argv, SubprocessFlags::NONE) {
             Ok(_) => self.handle.close(),
             Err(e) => self.error(e.message()),
@@ -625,7 +634,7 @@ impl Hub {
     }
 
     fn open_uri(&self, target: &str, uri: &str, label: &str) {
-        launch::announce_uri(target, label, launch::Origin::Hub);
+        launch::announce_uri(target, label);
         match gio::AppInfo::launch_default_for_uri(uri, None::<&gio::AppLaunchContext>) {
             Ok(()) => self.handle.close(),
             Err(e) => self.error(e.message()),
@@ -657,7 +666,7 @@ impl Hub {
             return self.run_checked(&["swaymsg", &format!("[con_id={id}] focus")], None, None);
         }
         if let Some(app) = self.apps.get(&item.id) {
-            launch::announce(app.upcast_ref(), launch::Origin::Hub);
+            launch::announce(app.upcast_ref());
             let context = launch::context();
             if let Err(e) = app.launch(&[], context.as_ref()) {
                 return self.error(e.message());
@@ -675,7 +684,11 @@ impl Hub {
             "@hotspot-settings" => self.show_hotspot_settings(None, false),
             "@sound-settings" => self.show_sound_settings(),
             "@notification-settings" => self.show_notification_settings(),
+            "@exam-settings" => self.show_exam_settings(),
             "@pins" => self.show_pins(None),
+            "@shield" => ui::open_popup_from(self.handle, &["shield"]),
+            "@focus" => ui::open_popup_from(self.handle, &["focus"]),
+            "@textgrab" => self.grab_text(),
             "@themes" => self.show_themes(),
             "@about" => self.show_about(),
             "@account" => self.show_account(),
@@ -748,7 +761,9 @@ impl Hub {
 
     pub fn reset(&self, page: &'static str) {
         self.cleanup_settings();
-        self.page.set(page);
+        if self.page.replace(page) != page {
+            motion::enter_page(&self.content);
+        }
         self.entry.set_placeholder_text(Some(if page == "workspaces" {
             "Find a window or workspace…"
         } else {
@@ -855,8 +870,8 @@ impl Hub {
         for (index, item) in pinned.into_iter().enumerate() {
             let picture = match PIN_ICONS.iter().find(|p| p.0 == item.id) {
                 Some((_, icon_name)) => {
-                    let gicon: gio::Icon = if icon_name.starts_with('/') {
-                        gio::FileIcon::new(&gio::File::for_path(icon_name)).upcast()
+                    let gicon: gio::Icon = if icon_name.ends_with(".svg") {
+                        gio::FileIcon::new(&gio::File::for_path(util::data_home().join("icons").join(icon_name))).upcast()
                     } else {
                         gio::ThemedIcon::new(icon_name).upcast()
                     };
@@ -1136,8 +1151,14 @@ impl Hub {
     fn show_preferences(self: &Rc<Self>) {
         self.reset("preferences");
         self.add_waybar_setting();
+        self.add_tool_buttons();
+        self.add_exam_settings();
         self.populate_grid(
-            tools(&SETTINGS).into_iter().chain(tools(&QUICK)).chain(tools(&INTERNAL).into_iter().filter(|item| item.id != "@settings")).collect(),
+            tools(&SETTINGS)
+                .into_iter()
+                // these have buttons above
+                .chain(tools(&QUICK).into_iter().filter(|item| !["@shield", "@focus", "@textgrab"].contains(&item.id.as_str())))
+                .chain(tools(&INTERNAL).into_iter().filter(|item| item.id != "@settings")).collect(),
         );
         self.add_notification_settings();
         self.entry.grab_focus();
@@ -1415,6 +1436,96 @@ impl Hub {
         let notifications = self.card("Notifications", "preferences-system-notifications-symbolic", None);
         notifications.pack_start(&crate::notification_mute::row(), false, false, 0);
         self.add(&notifications);
+    }
+
+    fn grab_text(&self) {
+        // the Hub must be off the screen before the area is picked
+        self.handle.close_now();
+        ui::spawn(&[&util::config_home().join("sway/text-grab.sh").to_string_lossy()]);
+    }
+
+    fn add_tool_buttons(self: &Rc<Self>) {
+        let card = self.card("Security & tools", "dmon-layers", None);
+        let line = |title: &str, detail: &str, button: gtk::Button| {
+            let row = row_box(10, "");
+            let titles = column(2, "");
+            titles.pack_start(&text(title, ""), false, false, 0);
+            titles.pack_start(&text(detail, "secondary"), false, false, 0);
+            row.pack_start(&titles, true, true, 0);
+            row.pack_end(&middle(button), false, false, 0);
+            card.pack_start(&row, false, false, 0);
+        };
+        line("Dmon Shield", "Firewall, security updates and open ports  ·  Super+Alt+S",
+            self.button("Open Dmon Shield", &text("Open", ""), &["acct-pill"], |hub| {
+                ui::open_popup_from(hub.handle, &["shield"]);
+            }));
+        line("Text grab", "Copy or translate text from the screen  ·  Super+Alt+T",
+            self.button("Select text on the screen", &text("Select area", ""), &["acct-pill"], |hub| hub.grab_text()));
+        self.add(&card);
+    }
+
+    fn show_exam_settings(self: &Rc<Self>) {
+        self.reset("exam-settings");
+        self.page_header("Focus & Exam Mode");
+        self.add_exam_settings();
+        let log = crate::exam::log();
+        if !log.is_empty() {
+            let card = self.card("Last focus changes in an exam", "dmon-clock", None);
+            let lines = text(&log, "secondary");
+            lines.set_line_wrap(true);
+            card.pack_start(&lines, false, false, 0);
+            self.add(&card);
+        }
+    }
+
+    fn add_exam_settings(self: &Rc<Self>) {
+        let card = self.card("Focus & exam", "dmon-clock", None);
+        let line = |title: &str, detail: &str| {
+            let row = row_box(10, "");
+            let titles = column(2, "");
+            titles.pack_start(&text(title, ""), false, false, 0);
+            titles.pack_start(&text(detail, "secondary"), false, false, 0);
+            row.pack_start(&titles, true, true, 0);
+            card.pack_start(&row, false, false, 0);
+            row
+        };
+        let left = crate::focus::session().map_or(0, |s| s.left(crate::focus::now()));
+        let detail = match left.div_ceil(60) {
+            0 => "Timer, muted notifications and blocked websites".to_string(),
+            minutes => format!("Running, {minutes} min left"),
+        };
+        let open = self.button("Open Focus mode", &text("Open", ""), &["acct-pill"], |hub| {
+            ui::open_popup_from(hub.handle, &["focus"]);
+        });
+        line("Focus mode", &detail).pack_end(&middle(open), false, false, 0);
+
+        let toggle = middle(gtk::Switch::new());
+        toggle.set_active(crate::exam::active());
+        ui::accessible_name(&toggle, "Exam mode");
+        let hub = Rc::downgrade(self);
+        toggle.connect_state_set(move |toggle, on| {
+            if toggle.state() == on {
+                return glib::Propagation::Proceed;
+            }
+            toggle.set_sensitive(false);
+            let (hub, toggle) = (hub.clone(), toggle.clone());
+            glib::spawn_future_local(async move {
+                let result = gio::spawn_blocking(move || crate::exam::set(on)).await;
+                match result.unwrap_or_else(|_| Err("Exam mode could not be changed.".into())) {
+                    Ok(()) => toggle.set_state(on),
+                    Err(why) => {
+                        toggle.set_active(toggle.state());
+                        if let Some(hub) = hub.upgrade() {
+                            hub.error(&why);
+                        }
+                    }
+                }
+                toggle.set_sensitive(true);
+            });
+            glib::Propagation::Stop
+        });
+        line("Exam mode", "No focus stealing, notifications muted, auto-lock off").pack_end(&toggle, false, false, 0);
+        self.add(&card);
     }
 
     fn show_sound_settings(self: &Rc<Self>) {
@@ -2181,7 +2292,7 @@ fn build_search(hub: &Rc<Hub>) -> gtk::Overlay {
 
 pub fn build(handle: Handle) -> Popup {
     let workspaces = host::arg_value("--section").as_deref() == Some("workspaces");
-    let Card { window, reveal } = ui::card(handle, "Dmon Command Hub", "dmon-hub-window", "dmon-command-hub", 180);
+    let Card { window, reveal } = ui::card(handle, "Dmon Command Hub", "dmon-hub-window", "dmon-command-hub");
     set_class(&window, "hub-window-reduced", !motion::motion_enabled());
     let monitor = anchor::active_monitor(&window);
     let bounds = monitor.as_ref().map_or((PANEL.0 + 48, PANEL.1 + 90), |m| (m.geometry().width(), m.geometry().height()));
@@ -2323,6 +2434,7 @@ pub fn build(handle: Handle) -> Popup {
                 Some("sound") => opened.show_sound_settings(),
                 Some("notifications") => opened.show_notification_settings(),
                 Some("desktop-widgets") => opened.show_desktop_widgets(),
+                Some("focus") => opened.show_exam_settings(),
                 Some(_) => opened.show_preferences(),
                 None if workspaces => opened.show_section("workspaces"),
                 None => {
@@ -2330,7 +2442,7 @@ pub fn build(handle: Handle) -> Popup {
                     opened.entry.grab_focus();
                 }
             }
-            reveal.set_reveal_child(true);
+            motion::show_card(&shown, &reveal);
             opened.cover_other_monitors();
             opened.load_files();
             opened.read_versions();

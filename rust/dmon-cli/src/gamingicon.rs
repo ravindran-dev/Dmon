@@ -1,4 +1,4 @@
-//! The Gaming Hub's launcher icon in the theme's accent colour.
+//! The Gaming Hub's launcher icon, cut out of its artwork.
 use gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
 use std::path::Path;
 
@@ -44,8 +44,8 @@ fn recolored(source: &Path, (r, g, b): (u8, u8, u8)) -> Result<Pixbuf, String> {
 }
 
 /// Returns whether the icon changed.
-pub fn render(source: &Path, destination: &Path, accent: (u8, u8, u8)) -> Result<bool, String> {
-    let png = recolored(source, accent)?.save_to_bufferv("png", &[]).map_err(|e| e.to_string())?;
+pub fn render(source: &Path, destination: &Path, colour: (u8, u8, u8)) -> Result<bool, String> {
+    let png = recolored(source, colour)?.save_to_bufferv("png", &[]).map_err(|e| e.to_string())?;
     if std::fs::read(destination).is_ok_and(|old| old == png) {
         return Ok(false);
     }
@@ -63,7 +63,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn draws_the_gamepad_in_the_accent_once() {
+    fn draws_the_gamepad_once() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("a/icon.png");
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/gaming/gamepad-master.png");

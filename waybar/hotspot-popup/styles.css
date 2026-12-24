@@ -279,3 +279,14 @@ label.hs-impact.hs-impact-warn { color: @fg; }
 box.hs-confirm { margin-top: 2px; }
 row.hs-recent label.ssid { color: @fg3; }
 row.hs-recent label.hs-device-icon { color: @fg3; }
+
+/* Hotspot doctor */
+box.hs-doctor {
+  margin: 2px 12px 8px 12px;
+  padding: 8px 10px;
+  background-color: @surface;
+  border: 1px solid alpha(@border, 0.85);
+  border-radius: 10px;
+}
+box.hs-doctor.hs-doctor-urgent { border-color: alpha(@warning, 0.70); }
+label.hs-doctor-title { font-size: 12px; font-weight: 700; color: @fg; }

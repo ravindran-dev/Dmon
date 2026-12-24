@@ -1,0 +1,30 @@
+@import url("../popup.css");
+/* Dmon Tools menu */
+
+box.tools-panel {
+  min-width: 320px;
+  padding: 12px;
+}
+
+.tools-panel label.title { font-size: 13.5px; font-weight: 700; color: @fg; }
+
+.wifi-popup button.tools-row,
+.wifi-popup box.tools-exam {
+  background-color: @surface;
+  border: 1px solid alpha(@border, 0.85);
+  border-radius: 12px;
+  padding: 9px 12px;
+}
+.wifi-popup button.tools-row:hover { background-color: @elevated; border-color: alpha(@accent, 0.60); }
+.wifi-popup label.tools-icon { font-size: 18px; min-width: 22px; color: @accent; }
+.wifi-popup label.tools-title { font-size: 13px; font-weight: 700; color: @fg; }
+.wifi-popup label.tools-detail { font-size: 11px; color: @fg2; }
+
+.wifi-popup switch,
+.wifi-popup switch slider { background-image: none; border: none; box-shadow: none; }
+.wifi-popup switch,
+.wifi-popup switch * { color: transparent; font-size: 1px; }
+.wifi-popup switch { background-color: @elevated; border-radius: 999px; }
+.wifi-popup switch:checked { background-color: @accent; }
+.wifi-popup switch slider { background-color: @fg; border-radius: 999px; min-width: 18px; min-height: 18px; margin: 2px; }
+.wifi-popup switch:checked slider { background-color: @on_accent; }

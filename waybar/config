@@ -9,7 +9,7 @@
   "margin-right": 10,
   "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage"],
   "modules-center": ["group/center"],
-  "modules-right": ["tray", "group/connectivity", "group/system", "group/session"],
+  "modules-right": ["custom/focus", "tray", "group/connectivity", "group/system", "group/session"],
 
   // A native GTK image button, refreshed only when the hub opens or closes.
   "image#dmon": {
@@ -73,7 +73,7 @@
 
   "group/session": {
     "orientation": "horizontal",
-    "modules": ["custom/power"]
+    "modules": ["custom/tools", "custom/power"]
   },
 
   "sway/workspaces": {
@@ -108,6 +108,17 @@
     "on-click-right": "playerctl next",
     "on-scroll-down": "playerctl previous",
     "tooltip": true
+  },
+
+  // Minutes left of a focus session; hidden without one. Refreshed by its timer.
+  "custom/focus": {
+    "exec": "\"$HOME/.config/sway/dmon-run.sh\" focus bar",
+    "return-type": "json",
+    "interval": "once",
+    "signal": 18,
+    "tooltip": true,
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh focus",
+    "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" focus stop"
   },
 
   "custom/hotspot": {
@@ -229,6 +240,14 @@
       "on-scroll-down": "shift_down"
     }
   },
+  "custom/tools": {
+    "format": " ",
+    "tooltip": true,
+    "tooltip-format": "Dmon Tools · Shield, Focus, Text grab, Hotspot doctor, Exam",
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh tools",
+    "on-click-right": "$HOME/.config/sway/text-grab.sh"
+  },
+
   "custom/power": {
     "format": " ",
     "tooltip": true,

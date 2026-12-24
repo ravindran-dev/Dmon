@@ -1,4 +1,4 @@
-//! NVIDIA power policy and Exam Mode, opened by the bar's GPU module.
+//! NVIDIA power policy, opened by the bar's GPU module.
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, set_class, text};
 use crate::{gpu, motion, util};
@@ -26,12 +26,6 @@ struct Gpu {
     telemetry: Option<String>,
     audio: String,
     clients: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Default)]
-struct Exam {
-    active: bool,
-    log: String,
 }
 
 fn read_gpu() -> Gpu {
@@ -65,33 +59,6 @@ fn read_gpu() -> Gpu {
         state,
         policy,
     }
-}
-
-fn read_exam() -> Exam {
-    let state = util::env_path("XDG_STATE_HOME").unwrap_or_else(|| util::home().join(".local/state"));
-    let log = std::fs::read(state.join("dmon/exam-focus.log")).unwrap_or_default();
-    let log = String::from_utf8_lossy(&log);
-    let lines: Vec<&str> = log.lines().collect();
-    Exam {
-        active: util::runtime_dir().join("dmon-exam").is_file(),
-        log: lines[lines.len().saturating_sub(5)..].join("\n"),
-    }
-}
-
-fn set_exam(on: bool) -> Result<Exam, String> {
-    let script = util::config_home().join("sway/exam-mode.sh");
-    if !script.is_file() {
-        return Err(format!("Exam mode script not found at {}", script.display()));
-    }
-    let command = format!(
-        "PATH=\"$HOME/.local/bin:$PATH\" exec bash \"$1\" {} 2>&1",
-        if on { "on" } else { "off" }
-    );
-    let (ok, out) = util::run(&["sh", "-c", &command, "sh", &script.to_string_lossy()], Duration::from_secs(8));
-    if ok {
-        return Ok(read_exam());
-    }
-    Err(if out.trim().is_empty() { "Failed to toggle exam mode".into() } else { out.trim().to_string() })
 }
 
 /// False when the GPU already settled in the wanted state.
@@ -145,40 +112,28 @@ fn detail(g: &Gpu) -> String {
 struct View {
     handle: Handle,
     gpu: RefCell<Option<Gpu>>,
-    exam: RefCell<Option<Exam>>,
     requested_gpu: Cell<Option<&'static str>>,
-    busy_exam: Cell<bool>,
-    syncing: Cell<bool>,
     subtitle: gtk::Label,
     gpu_card: gtk::Box,
     gpu_detail: gtk::Label,
     gpu_pill: gtk::Label,
     gpu_error: gtk::Label,
     mode: Rc<ModeSelector>,
-    exam_card: gtk::Box,
-    exam_detail: gtk::Label,
-    exam_pill: gtk::Label,
-    exam_error: gtk::Label,
-    exam_switch: gtk::Switch,
-    log_button: gtk::Button,
-    log: gtk::Revealer,
-    log_text: gtk::Label,
 }
 
 impl View {
     fn refresh(self: &Rc<Self>) {
-        if self.requested_gpu.get().is_some() || self.busy_exam.get() {
+        if self.requested_gpu.get().is_some() {
             return;
         }
         let view = self.clone();
         glib::spawn_future_local(async move {
-            let Ok((gpu, exam)) = gio::spawn_blocking(|| (read_gpu(), read_exam())).await else { return };
-            if !view.handle.is_open() || view.requested_gpu.get().is_some() || view.busy_exam.get() {
+            let Ok(gpu) = gio::spawn_blocking(read_gpu).await else { return };
+            if !view.handle.is_open() || view.requested_gpu.get().is_some() {
                 return; // a change started meanwhile: its own result is newer
             }
             let changed = view.gpu.borrow().as_ref().is_some_and(|g| (&g.state, &g.policy) != (&gpu.state, &gpu.policy));
             view.gpu.replace(Some(gpu));
-            view.exam.replace(Some(exam));
             view.render();
             if changed {
                 poke_waybar();
@@ -187,25 +142,15 @@ impl View {
     }
 
     fn render(&self) {
-        if let Some(gpu) = self.gpu.borrow().as_ref() {
-            self.render_gpu(gpu);
-        }
-        if let Some(exam) = self.exam.borrow().as_ref() {
-            self.render_exam(exam);
-        }
-        let mut bits = Vec::new();
-        if let Some(g) = self.gpu.borrow().as_ref() {
-            bits.push(match (g.present, g.policy.as_str(), g.state.as_str()) {
-                (false, ..) => "no dGPU".to_string(),
-                (_, "on", _) => g.telemetry.clone().unwrap_or_else(|| "awake".into()),
-                (_, _, "suspended") => "sleeping".into(),
-                _ => g.state.clone(),
-            });
-        }
-        if self.exam.borrow().as_ref().is_some_and(|e| e.active) {
-            bits.push("exam on".into());
-        }
-        self.subtitle.set_text(&bits.join(" · "));
+        let gpu = self.gpu.borrow();
+        let Some(g) = gpu.as_ref() else { return };
+        self.render_gpu(g);
+        self.subtitle.set_text(match (g.present, g.policy.as_str(), g.state.as_str()) {
+            (false, ..) => "no dGPU",
+            (_, "on", _) => g.telemetry.as_deref().unwrap_or("awake"),
+            (_, _, "suspended") => "sleeping",
+            (_, _, state) => state,
+        });
     }
 
     fn render_gpu(&self, g: &Gpu) {
@@ -243,28 +188,6 @@ impl View {
         self.gpu_detail.set_text(&detail(g));
     }
 
-    fn render_exam(&self, e: &Exam) {
-        set_class(&self.exam_card, "is-active", e.active);
-        set_class(&self.exam_pill, "exam-on", e.active);
-        self.exam_pill.set_text(if e.active { "ON" } else { "OFF" });
-        self.exam_detail.set_text(if e.active {
-            "Focus-steal blocked · Alerts muted · Auto-lock off"
-        } else {
-            "Block focus-steal · Mute alerts · Pause auto-lock"
-        });
-        self.syncing.set(true);
-        self.exam_switch.set_active(e.active);
-        self.exam_switch.set_state(e.active);
-        self.syncing.set(false);
-        self.exam_switch.set_sensitive(!self.busy_exam.get());
-        self.log_button.set_visible(!e.log.is_empty());
-        if e.log.is_empty() {
-            self.log.set_reveal_child(false);
-        } else {
-            self.log_text.set_text(&e.log);
-        }
-    }
-
     fn set_gpu(self: &Rc<Self>, target: &'static str) {
         let wanted = self.gpu.borrow().as_ref().is_some_and(|g| g.present && needs_change(&g.policy, &g.state, target));
         if !wanted || self.requested_gpu.get().is_some() {
@@ -288,32 +211,6 @@ impl View {
                 Err(message) => {
                     view.gpu_error.set_text(&message);
                     view.gpu_error.show();
-                }
-            }
-            view.render();
-        });
-    }
-
-    fn toggle_exam(self: &Rc<Self>, on: bool) {
-        if self.busy_exam.replace(true) {
-            return;
-        }
-        self.exam_error.hide();
-        self.exam_switch.set_sensitive(false);
-        let view = self.clone();
-        glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(move || set_exam(on)).await;
-            view.busy_exam.set(false);
-            if !view.handle.is_open() {
-                return;
-            }
-            match result.unwrap_or_else(|_| Err("Failed to toggle exam mode".into())) {
-                Ok(exam) => {
-                    view.exam.replace(Some(exam));
-                }
-                Err(message) => {
-                    view.exam_error.set_text(&message);
-                    view.exam_error.show();
                 }
             }
             view.render();
@@ -499,7 +396,7 @@ pub fn build(handle: Handle) -> Popup {
     window.add(&root);
 
     let head = boxed(Horizontal, 8, &["gpu-header"]);
-    head.pack_start(&text("GPU & Exam", &["title"], 0.0, None), false, false, 0);
+    head.pack_start(&text("GPU", &["title"], 0.0, None), false, false, 0);
     let subtitle = text("", &["subtitle"], 1.0, None);
     subtitle.set_hexpand(true);
     head.pack_end(&subtitle, true, true, 0);
@@ -526,78 +423,20 @@ pub fn build(handle: Handle) -> Popup {
     gpu_card.pack_start(&gpu_error, false, false, 0);
     body.pack_start(&gpu_card, false, false, 0);
 
-    // ---- Exam Mode ----
-    let exam_card = boxed(Vertical, 6, &["gpu-card"]);
-    let top = boxed(Horizontal, 8, &[]);
-    top.pack_start(&text("\u{F0516}", &["gpu-card-icon"], 0.0, None), false, false, 0);
-    let titles = boxed(Vertical, 1, &[]);
-    let row = boxed(Horizontal, 6, &[]);
-    row.pack_start(&text("Exam Mode", &["gpu-card-title"], 0.0, None), false, false, 0);
-    let exam_pill = text("OFF", &["gpu-pill"], 0.5, None);
-    row.pack_start(&exam_pill, false, false, 0);
-    titles.pack_start(&row, false, false, 0);
-    let exam_detail = text("Block focus-steal · Mute alerts · Pause auto-lock", &["gpu-card-detail"], 0.0, WRAP);
-    titles.pack_start(&exam_detail, false, false, 0);
-    top.pack_start(&titles, true, true, 0);
-    let exam_switch = gtk::Switch::new();
-    exam_switch.set_can_focus(false);
-    exam_switch.set_valign(gtk::Align::Center);
-    exam_switch.set_tooltip_text(Some("Toggle Exam Mode [E]"));
-    top.pack_end(&exam_switch, false, false, 0);
-    exam_card.pack_start(&top, false, false, 0);
-    let exam_error = error_label();
-    exam_card.pack_start(&exam_error, false, false, 0);
-    let log_button = gtk::Button::with_label("Show recent focus log ▾");
-    log_button.set_can_focus(false);
-    log_button.set_no_show_all(true);
-    log_button.set_halign(gtk::Align::Start);
-    log_button.style_context().add_class("gpu-log-btn");
-    exam_card.pack_start(&log_button, false, false, 0);
-    let log = gtk::Revealer::new();
-    log.set_transition_type(gtk::RevealerTransitionType::SlideDown);
-    log.set_transition_duration(140);
-    let log_text = text("", &["gpu-log-text"], 0.0, Some(44));
-    log.add(&log_text);
-    exam_card.pack_start(&log, false, false, 0);
-    body.pack_start(&exam_card, false, false, 0);
     root.pack_start(&body, false, false, 0);
 
     let view = Rc::new(View {
         handle,
         gpu: RefCell::default(),
-        exam: RefCell::default(),
         requested_gpu: Cell::default(),
-        busy_exam: Cell::new(false),
-        syncing: Cell::new(false),
         subtitle,
         gpu_card,
         gpu_detail,
         gpu_pill,
         gpu_error,
         mode: mode.clone(),
-        exam_card,
-        exam_detail,
-        exam_pill,
-        exam_error,
-        exam_switch: exam_switch.clone(),
-        log_button: log_button.clone(),
-        log: log.clone(),
-        log_text,
     });
     mode.connect(&view);
-    let v = view.clone();
-    exam_switch.connect_state_set(move |_, on| {
-        if v.syncing.get() || v.busy_exam.get() {
-            return glib::Propagation::Proceed;
-        }
-        v.toggle_exam(on);
-        glib::Propagation::Stop
-    });
-    log_button.connect_clicked(move |button| {
-        let shown = !log.reveals_child();
-        log.set_reveal_child(shown);
-        button.set_label(if shown { "Hide recent focus log ▴" } else { "Show recent focus log ▾" });
-    });
     ui::close_on_outside_click(&window, &root, handle);
     let v = view.clone();
     window.connect_key_press_event(move |_, event| {
@@ -605,10 +444,6 @@ pub fn build(handle: Handle) -> Popup {
             key::Escape => ui::close_later(handle),
             key::a | key::w => v.set_gpu("on"),
             key::s => v.set_gpu("auto"),
-            key::e => {
-                let on = v.exam.borrow().as_ref().is_some_and(|e| e.active);
-                v.toggle_exam(!on);
-            }
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop

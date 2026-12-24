@@ -272,7 +272,7 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     }
     panel_marks(&marks)?;
     codex_icon(t)?;
-    gaming_icon(t);
+    gaming_icon();
     // the cursor is cosmetic: never fail a theme switch on it
     if let Err(why) = cursor::build(t, &util::data_home().join("icons").join(CURSOR_THEME), CURSOR_THEME) {
         info(format!("cursor theme not rebuilt: {why}"));
@@ -334,13 +334,16 @@ fn panel_marks([mark, active]: &[PathBuf; 2]) -> Result<(), String> {
     put(active, &master)
 }
 
-fn gaming_icon(t: &Theme) {
+/// The lime of the Gaming Hub artwork: like every app icon, it stays the same on every theme.
+const GAMING_LIME: (u8, u8, u8) = (0xB8, 0xF5, 0x3D);
+
+fn gaming_icon() {
     let source = data().join("assets/gaming/gamepad-master.png");
     if !source.is_file() {
         return;
     }
     let icons = util::data_home().join("icons/hicolor");
-    match gamingicon::render(&source, &icons.join("256x256/apps/dmon-gaming.png"), rgb(t.color("accent"))) {
+    match gamingicon::render(&source, &icons.join("256x256/apps/dmon-gaming.png"), GAMING_LIME) {
         Ok(true) if have("gtk-update-icon-cache") => {
             run(&["gtk-update-icon-cache", "-fqt", &icons.to_string_lossy()]);
         }
@@ -653,6 +656,11 @@ fn match_firefox() {
 pub fn apply_motion(level: &str) -> String {
     if !sway_running() || !is_swayfx() {
         return "saved (applies to swayfx only)".into();
+    }
+    // written by `dmon-daemon power-mode`, which applies the level when power-saver ends
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_default();
+    if runtime.join("graphite-saver").exists() {
+        return "saved (animations stay off in power-saver)".into();
     }
     let ms = conf::MOTION.iter().find(|(name, _)| *name == level).map_or(0, |(_, ms)| *ms);
     if run(&["swaymsg", &format!("animation_duration_ms {ms}")]).ok {

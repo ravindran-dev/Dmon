@@ -138,7 +138,7 @@ fn contents(path: &Path) -> Option<BTreeMap<String, Vec<u8>>> {
         let mut file = archive.by_index(i).ok()?;
         let mut data = Vec::new();
         file.read_to_end(&mut data).ok()?;
-        files.insert(file.name().to_string(), data);
+        files.insert(file.name().ok()?.to_string(), data);
     }
     Some(files)
 }

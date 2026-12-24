@@ -1,0 +1,62 @@
+@import url("../popup.css");
+/* Dmon Focus mode */
+
+box.focus-panel {
+  min-width: 320px;
+  padding: 12px 14px 14px 14px;
+}
+
+.focus-panel label.title { font-size: 13.5px; font-weight: 700; color: @fg; }
+.wifi-popup label.focus-clock { font-size: 40px; font-weight: 700; color: @fg; }
+.wifi-popup label.focus-note { font-size: 11px; color: @fg2; }
+.wifi-popup label.focus-label { font-size: 12.5px; font-weight: 700; }
+.wifi-popup label.focus-error { font-size: 11px; color: @error; }
+
+.focus-panel progressbar trough,
+.focus-panel progressbar progress {
+  background-image: none;
+  min-height: 6px;
+  border: none;
+  border-radius: 999px;
+}
+.focus-panel progressbar trough { background-color: @elevated; }
+.focus-panel progressbar progress { background-color: @accent; }
+
+.wifi-popup button.focus-button,
+.wifi-popup button.focus-site {
+  background-color: @surface;
+  border: 1px solid alpha(@border, 0.85);
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+.wifi-popup button.focus-button label { font-size: 12px; }
+.wifi-popup button.focus-button:hover,
+.wifi-popup button.focus-site:hover { background-color: @elevated; }
+.wifi-popup button.focus-button.selected { background-color: alpha(@accent, 0.16); border-color: alpha(@accent, 0.72); }
+.wifi-popup button.focus-primary { background-color: @accent; border-color: @accent; }
+.wifi-popup button.focus-primary label { color: @on_accent; font-weight: 700; }
+.wifi-popup button.focus-primary:hover { background-color: @accent_hover; }
+.wifi-popup button.focus-button:disabled { opacity: 0.5; }
+.wifi-popup button.focus-site { border-radius: 999px; padding: 2px 8px; }
+.wifi-popup button.focus-site label { font-size: 11px; color: @fg2; }
+.focus-panel flowboxchild { padding: 0; background-color: transparent; }
+
+.wifi-popup entry {
+  background-image: none;
+  background-color: @surface;
+  border: 1px solid alpha(@border, 0.85);
+  border-radius: 10px;
+  padding: 5px 10px;
+  box-shadow: none;
+  color: @fg;
+}
+.wifi-popup entry:focus { border-color: @accent; }
+
+.wifi-popup switch,
+.wifi-popup switch slider { background-image: none; border: none; box-shadow: none; }
+.wifi-popup switch,
+.wifi-popup switch * { color: transparent; font-size: 1px; }
+.wifi-popup switch { background-color: @elevated; border-radius: 999px; }
+.wifi-popup switch:checked { background-color: @accent; }
+.wifi-popup switch slider { background-color: @fg; border-radius: 999px; min-width: 18px; min-height: 18px; margin: 2px; }
+.wifi-popup switch:checked slider { background-color: @on_accent; }

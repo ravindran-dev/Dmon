@@ -28,7 +28,7 @@ head_() { printf '\n%s%s%s\n' "$c_hi" "$*" "$c_off"; }
 # ---------------------------------------------------------------- packages
 REPO_PKGS=(polkit-kde-agent power-profiles-daemon upower scenefx waybar mako wofi rofi swaylock swayidle swaybg hyprlock quickshell awww kitty btop
            thunar tumbler gvfs hostapd iw nftables rust pkgconf
-           wl-clipboard cliphist grim slurp jq playerctl cava brightnessctl
+           wl-clipboard cliphist grim slurp tesseract tesseract-data-eng jq playerctl cava brightnessctl
            gtk3 sqlite gtk-layer-shell libsecret curl libnm libpulse networkmanager dnsmasq
            bluez bluez-utils pavucontrol libnotify libayatana-appindicator imagemagick
            bubblewrap ffmpeg poppler ghostscript python python-gobject
@@ -156,7 +156,7 @@ else
   rm -f "$CFG/sway/swayfx.conf"
   note "vanilla sway: swayfx.conf withheld - rerun this script after installing swayfx"
 fi
-for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh screenshot.sh launch.sh exam-mode.sh show_keybindings.sh before-sleep.sh clipboard-popup.sh \
+for s in idle.sh lock.sh lock-power.sh autolock-enabled.sh screenshot.sh text-grab.sh launch.sh exam-mode.sh show_keybindings.sh before-sleep.sh clipboard-popup.sh \
          lid-close.sh lid-open.sh power-menu.sh resume-fix.sh volume-osd.sh \
          brightness.sh dmon-run.sh popups-serve.sh session-cleanup.sh waybar-run.sh polkit-agent.sh polkit-center.sh appearance.sh; do
   put "$REPO/sway/$s" "$CFG/sway/$s" 755
@@ -179,7 +179,7 @@ put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for i in "$REPO"/waybar/icons/*.svg; do put "$i" "$W/icons/$(basename "$i")"; done
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup profile-popup battery-popup)
+POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup profile-popup battery-popup shield-popup focus-popup tools-popup)
 for d in "${POPUPS[@]}"; do
   put "$REPO/waybar/$d/styles.css" "$W/$d/styles.css"
 done
@@ -192,8 +192,9 @@ for pair in hotspot/graphite-hotspot-helper:graphite-hotspot-helper hotspot/grap
   cmp -s "$REPO/${pair%:*}" "/usr/local/bin/${pair#*:}" || stale=1
 done
 cmp -s "$REPO/hotspot/90-graphite-hotspot.conf" /etc/NetworkManager/conf.d/90-graphite-hotspot.conf || stale=1
+for helper in dmon-shield dmon-focus-sites; do cmp -s "$REPO/shield/$helper" "/usr/local/libexec/$helper" || stale=1; done
 if ((stale)); then
-  note "root pieces (hotspot helpers, power daemon) missing or outdated - install with:"
+  note "root pieces (hotspot, firewall and focus helpers, power daemon) missing or outdated - install with:"
   note "  sudo $REPO/install-root.sh"
 fi
 

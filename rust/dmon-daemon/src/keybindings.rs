@@ -16,15 +16,17 @@ const KEYS: [(&str, &str); 26] = [
     ("xf86monbrightnessdown", "Brightness Down"), ("xf86audioplay", "Play/Pause"), ("xf86audionext", "Next Track"),
     ("xf86audioprev", "Previous Track"),
 ];
-const POPUPS: [(&str, &str); 14] = [
+const POPUPS: [(&str, &str); 17] = [
     ("hub", "Open Dmon Hub"), ("launcher", "Open the app launcher"), ("notifications", "Open notifications"),
     ("power", "Power menu"), ("gpu", "GPU status"), ("hotspot", "Wi-Fi hotspot"), ("wallpaper", "Choose a wallpaper"),
     ("netspeed", "Network speed test"), ("wifi", "Wi-Fi"), ("bluetooth", "Bluetooth"), ("volume", "Volume"),
     ("calendar", "Calendar"), ("media", "Now playing"), ("clipboard", "Clipboard history"),
+    ("shield", "Dmon Shield: firewall, updates, open ports"), ("focus", "Focus mode"), ("tools", "Dmon Tools"),
 ];
-const SCRIPTS: [(&str, &str); 5] = [
+const SCRIPTS: [(&str, &str); 6] = [
     ("power-menu.sh", "Power menu"), ("lock.sh", "Lock the screen"), ("show_keybindings.sh", "Show these shortcuts"),
     ("clipboard-popup.sh", "Clipboard history"), ("dmon-jarvis", "Open Dmon Jarvis"),
+    ("text-grab.sh", "Copy or translate text from the screen"),
 ];
 const SCREENSHOTS: [(&str, &str); 4] = [
     ("full", "Screenshot: whole screen"), ("area", "Screenshot: select an area"),

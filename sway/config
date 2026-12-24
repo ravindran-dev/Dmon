@@ -200,6 +200,11 @@ no_focus [class="(?i)open-?whispr" title="Voice Recorder|Meeting Notification"]
 for_window [app_id="(?i)open-?whispr" title="Control Panel"] floating enable, resize set 1200 800, move position center
 for_window [class="(?i)open-?whispr" title="Control Panel"] floating enable, resize set 1200 800, move position center
 
+### SHIELD, FOCUS MODE, TEXT GRAB
+bindsym $mod+Alt+s exec $HOME/.config/sway/waybar/scripts/popup.sh shield
+bindsym $mod+Alt+f exec $HOME/.config/sway/waybar/scripts/popup.sh focus
+bindsym $mod+Alt+t exec $HOME/.config/sway/text-grab.sh
+
 ### WALLPAPER
 bindsym $mod+w exec $HOME/.config/sway/waybar/scripts/popup.sh wallpaper
 bindsym Ctrl+Alt+w exec $HOME/.config/sway/dmon-run.sh wallpaper random

@@ -15,10 +15,20 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-const OPEN_DURATION_MS: u64 = 180;
+const OPEN_MS: f64 = 280.0;
+const CARD_MS: f64 = 260.0;
+const CLOSE_MS: f64 = 130.0;
+const PAGE_MS: f64 = 200.0;
+/// How far a drawer is rolled up when it starts to open, at most.
+const DRAWER_TRAVEL: f64 = 170.0;
+const CARD_RISE: f64 = 26.0;
+/// A stalled frame slows the motion down instead of making it jump.
+const MAX_STEP_MS: f64 = 34.0;
+/// Room around a panel for its shadow and the curves that join it to the bar.
+const BLEED: i32 = 34;
 const RIGHT_ENTRY_OFFSET: i32 = 48;
 pub const SLIDE_IN_RIGHT: &str = "slide-in-right";
-const SLIDE_DURATION_MS: u64 = 220;
+const SLIDE_MS: f64 = 300.0;
 const HANDOFF_WINDOW_MS: u64 = 2500;
 const BAR_GAP: i32 = 0;
 
@@ -34,7 +44,20 @@ struct BarAttachment {
     style: Style,
 }
 
+/// Where a window's panel is drawn, relative to its place in the layout.
+/// Moving the drawing keeps GTK from laying the popup out again every frame.
+struct Shift {
+    panel: gtk::Widget,
+    x: Cell<f64>,
+    y: Cell<f64>,
+    /// Bottom of the bar, for a drawer that comes out from under it.
+    under: Cell<Option<f64>>,
+    /// Counts animations, so that a newer one ends an older one.
+    run: Cell<u32>,
+}
+
 thread_local! {
+    static SHIFTS: RefCell<HashMap<usize, Rc<Shift>>> = RefCell::default();
     static BAR_HOOKS: RefCell<HashMap<usize, Rc<RefCell<BarAttachment>>>> = RefCell::default();
     static LAST_CLOSING: RefCell<Option<ClosingPanel>> = const { RefCell::new(None) };
 }
@@ -57,7 +80,7 @@ pub fn record_closing(window: &gtk::Window) {
     let center_x = att
         .panel
         .translate_coordinates(window, 0, 0)
-        .map(|(px, _)| f64::from(px) + f64::from(alloc.width()) / 2.0);
+        .map(|(px, _)| f64::from(px) + f64::from(alloc.width()) / 2.0 + shift_of(window).map_or(0.0, |s| s.x.get()));
     LAST_CLOSING.set(center_x.map(|center_x| ClosingPanel { center_x, when: Instant::now() }));
 }
 
@@ -97,7 +120,8 @@ fn attach_bar_fillets(window: &gtk::Window, panel: &gtk::Widget, bar: Extent) {
     let draw_state = state.clone();
     window.connect_draw(move |window, cr| {
         let state = draw_state.borrow();
-        state.style.draw(window, &state.panel, cr, state.bar);
+        let (x, y) = shift_of(window).map_or((0.0, 0.0), |s| (s.x.get(), s.y.get()));
+        state.style.draw(window, &state.panel, cr, state.bar, (x, y));
         glib::Propagation::Proceed
     });
     panel.connect_size_allocate({
@@ -123,7 +147,26 @@ pub fn watch_session() {
     });
 }
 
+/// Written by `dmon-daemon power-mode` for as long as power-saver is on.
+fn power_saver() -> bool {
+    util::runtime_dir().join("graphite-saver").exists()
+}
+
+/// Stop CSS transitions and stack animations too while saving power.
+pub fn follow_power_mode() {
+    let Some(settings) = gtk::Settings::default() else { return };
+    if power_saver() {
+        settings.set_gtk_enable_animations(false);
+    } else {
+        settings.reset_property("gtk-enable-animations");
+    }
+}
+
+/// Off in power-saver, and when the desktop or `dmon motion` asks for less.
 pub fn motion_enabled() -> bool {
+    if power_saver() {
+        return false;
+    }
     if gtk::Settings::default().is_some_and(|s| !s.is_gtk_enable_animations()) {
         return false;
     }
@@ -227,119 +270,211 @@ pub fn clear_background(window: &gtk::Window, prefer_dark: bool) {
     window.set_opacity(1.0);
 }
 
-fn reveal(panel: &gtk::Widget, top: i32) {
-    if !motion_enabled() {
-        panel.set_margin_top(top);
-        panel.set_opacity(1.0);
-        return;
-    }
-    // Start at the bar's lower edge and settle into the gap below it.
-    let slide = if panel.valign() == gtk::Align::Start { BAR_GAP.min(top) } else { 0 };
-    panel.set_margin_top(top - slide);
-    panel.set_opacity(0.0);
-    let duration_us = (OPEN_DURATION_MS * 1000) as f64;
-    let start = Cell::new(None);
-    let done = Rc::new(Cell::new(false));
-    let finished = done.clone();
-    let tick = panel.add_tick_callback(move |widget, clock| {
+/// Fast start, long soft landing.
+fn settle(t: f64) -> f64 {
+    1.0 - (1.0 - t).powi(4)
+}
+
+/// Run `frame` with 0..=1 on every frame of `widget`, then `done` once.
+/// `alive` ends it early, without `done`.
+fn animate(
+    widget: &gtk::Widget,
+    duration_ms: f64,
+    alive: impl Fn() -> bool + 'static,
+    frame: impl Fn(&gtk::Widget, f64) + 'static,
+    done: impl FnOnce() + 'static,
+) {
+    let frame = Rc::new(frame);
+    let alive = Rc::new(alive);
+    let done = Rc::new(RefCell::new(Some(Box::new(done) as Box<dyn FnOnce()>)));
+    frame(widget, 0.0);
+    let (last, progress) = (Cell::new(None::<i64>), Cell::new(0.0_f64));
+    let (step, still, end) = (frame.clone(), alive.clone(), done.clone());
+    let tick = widget.add_tick_callback(move |widget, clock| {
+        if !still() {
+            end.take();
+        }
+        if end.borrow().is_none() {
+            return glib::ControlFlow::Break;
+        }
         let now = clock.frame_time();
-        let begin = start.get().unwrap_or(now);
-        start.set(Some(begin));
-        let t = ((now - begin) as f64 / duration_us).min(1.0);
-        let remaining = 1.0 - t;
-        widget.set_opacity(1.0 - remaining.powi(2));
-        let margin = top - (slide as f64 * remaining.powi(3)).round_ties_even() as i32;
-        if widget.margin_top() != margin {
-            widget.set_margin_top(margin);
-        }
-        if let Some(parent) = widget.toplevel() {
-            parent.queue_draw();
-        }
+        let elapsed = last.replace(Some(now)).map_or(0.0, |then| (now - then) as f64 / 1000.0);
+        let t = (progress.get() + elapsed.clamp(0.0, MAX_STEP_MS) / duration_ms).min(1.0);
+        progress.set(t);
+        step(widget, t);
         if t < 1.0 {
             return glib::ControlFlow::Continue;
         }
-        finished.set(true);
+        if let Some(done) = end.take() {
+            done();
+        }
         glib::ControlFlow::Break
     });
-    let tick = RefCell::new(Some(tick));
-    let panel = panel.clone();
-    glib::timeout_add_local_once(Duration::from_millis(OPEN_DURATION_MS + 250), move || {
-        if !done.get() && panel.is_mapped() {
-            if let Some(id) = tick.take() {
-                id.remove();
+    // The frame clock stops while a surface is hidden: never stay half open.
+    drop(tick);
+    let widget = widget.downgrade();
+    glib::timeout_add_local_once(Duration::from_millis(duration_ms as u64 * 2 + 250), move || {
+        let Some(finish) = done.take() else { return };
+        if alive() {
+            if let Some(widget) = widget.upgrade() {
+                frame(&widget, 1.0);
             }
-            panel.set_margin_top(top);
-            panel.set_opacity(1.0);
+            finish();
         }
     });
 }
 
-fn reveal_attached(
-    panel: &gtk::Widget,
-    top: i32,
-    target_margin_end: i32,
-    from_margin_end: Option<i32>,
-    sliding: Rc<Cell<bool>>,
-) {
-    let Some(start_margin) = from_margin_end.filter(|_| motion_enabled()) else {
-        sliding.set(false);
-        panel.set_margin_end(target_margin_end);
-        reveal(panel, top);
+fn shift_of(window: &gtk::Window) -> Option<Rc<Shift>> {
+    SHIFTS.with(|map| map.borrow().get(&(window.as_ptr() as usize)).cloned())
+}
+
+impl Shift {
+    /// The shift of `window`, created on first use.
+    fn attach(window: &gtk::Window, panel: &gtk::Widget) -> Rc<Shift> {
+        if let Some(shift) = shift_of(window) {
+            return shift;
+        }
+        let shift = Rc::new(Shift {
+            panel: panel.clone(),
+            x: Cell::default(),
+            y: Cell::default(),
+            under: Cell::default(),
+            run: Cell::default(),
+        });
+        let key = window.as_ptr() as usize;
+        SHIFTS.with(|map| map.borrow_mut().insert(key, shift.clone()));
+        window.connect_destroy(move |_| {
+            SHIFTS.with(|map| map.borrow_mut().remove(&key));
+        });
+        shift
+    }
+
+    /// Draw the window's contents where the shift has them. Connect this last.
+    fn hook(self: &Rc<Self>, window: &gtk::Window) {
+        let shift = self.clone();
+        window.connect_draw(move |window, cr| {
+            let (x, y) = (shift.x.get(), shift.y.get());
+            if x == 0.0 && y == 0.0 {
+                return glib::Propagation::Proceed;
+            }
+            // GTK restores the context after every handler, so the contents
+            // have to be drawn from here while it is moved.
+            let Some(child) = window.child() else { return glib::Propagation::Proceed };
+            let _ = cr.save();
+            if let Some(top) = shift.under.get() {
+                cr.rectangle(0.0, top, f64::from(window.allocated_width()), f64::from(window.allocated_height()));
+                cr.clip();
+            }
+            cr.translate(x, y);
+            window.propagate_draw(&child, cr);
+            let _ = cr.restore();
+            glib::Propagation::Stop
+        });
+    }
+
+    fn begin(&self) -> u32 {
+        self.run.set(self.run.get() + 1);
+        self.run.get()
+    }
+
+    /// Redraw only the panel, where it is and where it is about to be.
+    fn place(&self, x: f64, y: f64, opacity: f64) {
+        self.damage();
+        self.x.set(x.round());
+        self.y.set(y.round());
+        self.panel.set_opacity(opacity.clamp(0.0, 1.0));
+        self.damage();
+    }
+
+    fn damage(&self) {
+        let Some(window) = self.panel.toplevel() else { return };
+        let Some((x, y)) = self.panel.translate_coordinates(&window, 0, 0) else { return };
+        let size = self.panel.allocation();
+        let (x, y) = (x + self.x.get() as i32, y + self.y.get() as i32);
+        window.queue_draw_area(x - BLEED, y - BLEED, size.width() + 2 * BLEED, size.height() + 2 * BLEED);
+    }
+
+    fn run(
+        self: &Rc<Self>,
+        duration_ms: f64,
+        frame: impl Fn(&Shift, f64) + 'static,
+        done: impl FnOnce() + 'static,
+    ) {
+        let run = self.begin();
+        let (view, watched) = (self.clone(), self.clone());
+        animate(&self.panel, duration_ms, move || watched.run.get() == run, move |_, t| frame(&view, t), done);
+    }
+}
+
+/// Show a panel that hangs from the bar: it slides over from the previous
+/// popup, or rolls out from under the bar.
+fn reveal_attached(shift: &Rc<Shift>, top: i32, from_x: Option<f64>) {
+    if !motion_enabled() {
+        shift.begin();
+        shift.place(0.0, 0.0, 1.0);
         return;
+    }
+    shift.under.set(Some(f64::from(top)));
+    if let Some(from) = from_x {
+        shift.run(SLIDE_MS, move |s, t| s.place(from * (1.0 - settle(t)), 0.0, 0.45 + 0.55 * (t * 2.2).min(1.0)), || {});
+        return;
+    }
+    let travel = (f64::from(shift.panel.preferred_height().1) * 0.5).min(DRAWER_TRAVEL);
+    shift.run(OPEN_MS, move |s, t| s.place(0.0, -travel * (1.0 - settle(t)), (t * 2.6).min(1.0)), || {});
+}
+
+/// Fade a card in while it rises into place.
+fn rise(shift: &Rc<Shift>) {
+    if !motion_enabled() {
+        shift.begin();
+        shift.place(0.0, 0.0, 1.0);
+        return;
+    }
+    shift.run(CARD_MS, |s, t| s.place(0.0, CARD_RISE * (1.0 - settle(t)), (t * 2.0).min(1.0)), || {});
+}
+
+/// Call after the card's window and contents are shown.
+pub fn show_card(window: &gtk::Window, card: &gtk::Revealer) {
+    let first = shift_of(window).is_none();
+    let shift = Shift::attach(window, card.upcast_ref());
+    if first {
+        shift.hook(window);
+    }
+    card.set_reveal_child(true);
+    rise(&shift);
+}
+
+/// A page that replaces another inside an open popup.
+pub fn enter_page(page: &impl IsA<gtk::Widget>) {
+    let page: gtk::Widget = page.clone().upcast();
+    if !motion_enabled() || !page.is_mapped() {
+        page.set_opacity(1.0);
+        return;
+    }
+    // Only one entrance at a time: paging quickly restarts it.
+    thread_local!(static PAGES: Cell<u32> = const { Cell::new(0) });
+    let run = PAGES.get() + 1;
+    PAGES.set(run);
+    let settled = page.clone();
+    animate(&page, PAGE_MS, move || PAGES.get() == run, |page, t| page.set_opacity(settle(t)), move || settled.set_opacity(1.0));
+}
+
+/// Fade a popup out, then call `done` once. The rest of the desktop has the
+/// keyboard and the pointer back from the first frame.
+pub fn dismiss(window: &gtk::Window, done: impl FnOnce() + 'static) {
+    let Some(shift) = shift_of(window).filter(|s| motion_enabled() && s.panel.is_mapped()) else { return done() };
+    window.set_keyboard_mode(gtk_layer_shell::KeyboardMode::None);
+    if let Some(surface) = window.window() {
+        surface.input_shape_combine_region(&gtk::cairo::Region::create(), 0, 0);
+    }
+    let (x, y, opacity) = (shift.x.get(), shift.y.get(), shift.panel.opacity());
+    // a drawer goes back up, a card sinks a little
+    let to = if shift.under.get().is_some() {
+        -(f64::from(shift.panel.allocated_height()) * 0.25).min(DRAWER_TRAVEL / 2.0)
+    } else {
+        CARD_RISE / 2.0
     };
-    sliding.set(true);
-    panel.set_margin_top(top);
-    panel.set_margin_end(start_margin);
-    panel.set_opacity(0.45);
-    let duration_us = (SLIDE_DURATION_MS * 1000) as f64;
-    let delta = (target_margin_end - start_margin) as f64;
-    let start = Cell::new(None);
-    let done = Rc::new(Cell::new(false));
-    let finished = done.clone();
-    let slide_flag = sliding.clone();
-    let tick = panel.add_tick_callback(move |widget, clock| {
-        let now = clock.frame_time();
-        let begin = start.get().unwrap_or(now);
-        start.set(Some(begin));
-        let t = ((now - begin) as f64 / duration_us).min(1.0);
-        let remaining = 1.0 - t;
-        let eased = 1.0 - remaining.powi(3);
-        let margin = start_margin + (delta * eased).round_ties_even() as i32;
-        if widget.margin_end() != margin {
-            widget.set_margin_end(margin);
-        }
-        let fade_t = (t * 2.2).min(1.0);
-        widget.set_opacity(0.45 + 0.55 * fade_t);
-        if let Some(parent) = widget.toplevel() {
-            parent.queue_draw();
-        }
-        if t < 1.0 {
-            return glib::ControlFlow::Continue;
-        }
-        finished.set(true);
-        slide_flag.set(false);
-        widget.set_margin_end(target_margin_end);
-        widget.set_opacity(1.0);
-        if let Some(parent) = widget.toplevel() {
-            parent.queue_draw();
-        }
-        glib::ControlFlow::Break
-    });
-    let tick = RefCell::new(Some(tick));
-    let panel = panel.clone();
-    glib::timeout_add_local_once(Duration::from_millis(SLIDE_DURATION_MS + 250), move || {
-        if !done.get() && panel.is_mapped() {
-            if let Some(id) = tick.take() {
-                id.remove();
-            }
-            sliding.set(false);
-            panel.set_margin_end(target_margin_end);
-            panel.set_opacity(1.0);
-            if let Some(parent) = panel.toplevel() {
-                parent.queue_draw();
-            }
-        }
-    });
+    shift.run(CLOSE_MS, move |s, t| s.place(x * (1.0 - t), y + (to - y) * t * t, opacity * (1.0 - t)), done);
 }
 
 /// Show a panel centred under its bar button, sliding horizontally when
@@ -360,6 +495,7 @@ pub fn show_at_button(
     let panel: gtk::Widget = panel.clone().upcast();
     window.set_exclusive_zone(-1);
     ensure_transparent(window, &panel);
+    let shift = Shift::attach(window, &panel);
     panel.show_all();
     let center = anchor::button_center_x(key, width, extent);
     let natural = panel.preferred_width().1;
@@ -368,12 +504,10 @@ pub fn show_at_button(
         None => fallback_gap.max(edge).min((width - panel_width).max(0)),
         Some(center) => margin_end(width, center, panel_width, edge),
     };
-    let sliding = Rc::new(Cell::new(false));
     if let Some(center) = center {
         let window = window.clone();
-        let sliding = sliding.clone();
         panel.connect_size_allocate(move |widget, allocation| {
-            if sliding.get() || allocation.width() <= 1 {
+            if allocation.width() <= 1 {
                 return;
             }
             let current = if window.is_mapped() { window.allocated_width() } else { width };
@@ -392,8 +526,11 @@ pub fn show_at_button(
     if let Some(bar) = extent {
         attach_bar_fillets(window, &panel, bar);
     }
+    shift.hook(window); // after the fillets, which follow the shift themselves
     leave_bar_clickable(window, top);
-    reveal_attached(&panel, top, target_margin, from_margin, sliding);
+    panel.set_margin_top(top);
+    panel.set_margin_end(target_margin);
+    reveal_attached(&shift, top, from_margin.map(|from| f64::from(target_margin - from)));
     window.show();
 }
 
@@ -408,17 +545,16 @@ pub fn show_below_bar(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
         ((width as f64 - (e.x + e.width)).max(e.x).round() as i32) + bar_inset
     });
     ensure_transparent(window, &panel);
+    let shift = Shift::attach(window, &panel);
     panel.show_all();
     let natural = panel.preferred_width().1;
     let panel_width = natural - panel.margin_start() - panel.margin_end();
     panel.set_halign(gtk::Align::End);
     let target_margin = ((width - panel_width).div_euclid(2)).max(edge);
-    let sliding = Rc::new(Cell::new(false));
     {
         let window = window.clone();
-        let sliding = sliding.clone();
         panel.connect_size_allocate(move |widget, allocation| {
-            if sliding.get() || allocation.width() <= 1 {
+            if allocation.width() <= 1 {
                 return;
             }
             let current = if window.is_mapped() { window.allocated_width() } else { width };
@@ -433,8 +569,11 @@ pub fn show_below_bar(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
     if let Some(bar) = extent {
         attach_bar_fillets(window, &panel, bar);
     }
+    shift.hook(window);
     leave_bar_clickable(window, bar_bottom);
-    reveal_attached(&panel, bar_bottom + BAR_GAP, target_margin, from_margin, sliding);
+    panel.set_margin_top(bar_bottom + BAR_GAP);
+    panel.set_margin_end(target_margin);
+    reveal_attached(&shift, bar_bottom + BAR_GAP, from_margin.map(|from| f64::from(target_margin - from)));
     window.show();
 }
 
@@ -446,9 +585,11 @@ pub fn show_centered(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
     window.set_exclusive_zone(-1);
     let (_, extent) = placement(window);
     ensure_transparent(window, &panel);
+    let shift = Shift::attach(window, &panel);
+    shift.hook(window);
     panel.show_all();
     leave_bar_clickable(window, extent.map_or(42, |e| (e.y + e.height) as i32));
-    reveal(&panel, 0);
+    rise(&shift);
     window.show();
 }
 

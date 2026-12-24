@@ -1,0 +1,38 @@
+# Shield, Focus mode, Text grab and Hotspot doctor
+
+| Tool | Shortcut | Also |
+|---|---|---|
+| Dmon Shield | `Super+Alt+S` | Hub: "Dmon Shield" |
+| Focus mode | `Super+Alt+F` | Hub, `dmon-run.sh focus start 25`, `stop`, `add 5` |
+| Exam mode | Hub Settings, "Focus & exam" | `dmon-exam on`, `off`, `log` |
+| Text grab | `Super+Alt+T` | Hub: "Text grab" |
+| Hotspot doctor | inside the hotspot panel | a notification when the shared internet is weak |
+
+The Tools button on the bar, left of the power button, lists all of them. Right click
+starts Text grab.
+
+Shield's firewall switch and Focus mode's website blocking need two root helpers.
+Install them once with `sudo ./shield/install.sh` (also part of `install-root.sh`).
+The firewall stays off until you switch it on.
+
+**Firewall.** Its own nftables table, `inet dmon_shield`: incoming connections are
+dropped, except for replies, ping, DHCP, device discovery, and names and addresses
+for hotspot devices and virtual machines. Outgoing and forwarded traffic is not touched. Ports you allow are kept in
+`/etc/dmon/firewall-ports`. Changes ask for your password. By hand:
+`sudo systemctl disable --now dmon-firewall.service`.
+
+**Updates.** `checkupdates` compared with Arch's public security tracker. The
+tracker does not list every problem, so no match does not mean no risk: Shield
+also names pending updates of programs that face the internet.
+
+**Blocked websites.** A copy of `/etc/hosts` with the sites is mounted over the
+real file, which is never edited. A systemd timer removes it, and so does a
+restart. An open page may keep working for about a minute. A browser that is set
+to always use its own DNS over HTTPS can ignore the block.
+
+**Text grab.** Reads with Tesseract (`tesseract-data-eng`, plus any other
+`tesseract-data-*` you install). Translation uses a model in the local Ollama;
+`DMON_TRANSLATE_MODEL` picks another one. No text leaves the computer.
+
+**Data per phone.** Counted every minute while the hotspot is on, per day and in
+total, in `~/.local/share/waybar-hotspot/devices.sqlite3`.

@@ -10,7 +10,7 @@
 | `dmon doctor [--json]` | checks commands, fonts, rendered theme, sway include, GTK links, `sway --validate`, the desktop programs, Plymouth; prints the fix for each |
 | `dmon reload [--json]` | re-render the theme, validate + reload sway, reload waybar (SIGUSR2), mako, kitty (SIGUSR1) |
 | `dmon theme [list\|current\|preview [id]\|set <id>] [--dry-run] [--no-reload] [--json]` | themes |
-| `dmon motion [full\|reduced\|off]` | motion intensity (swayfx animations) |
+| `dmon motion [full\|reduced\|off]` | motion intensity (windows, workspaces, popups); power-saver always turns it off |
 | `dmon config [show\|path\|get <k>\|set <k> <v>\|reset] [--yes] [--json]` | validated config edits; reset keeps a `.bak` |
 | `dmon wallpaper [list\|set <name\|file>\|pick] [--json]` | Dmon collection in `~/Pictures/wallpapers/Dmon`; `set` also regenerates the lock image |
 | `dmon boot [status\|install\|uninstall\|preview] [--static] [--dry-run] [--run] [--json]` | prints the exact `sudo` command; `--run` executes it |

@@ -1,7 +1,7 @@
 # Dmon Gaming Hub
 
 Search for **Dmon Gaming Hub** in the app launcher or run `dmon gaming`.
-The dashboard and gamepad logo follow Dmon’s active theme. Use **Ctrl+K**
+The dashboard follows Dmon’s active theme; its launcher icon stays lime. Use **Ctrl+K**
 to focus the library search. On Sway, reopening the hub brings its window
 and any open dialogs to the active workspace.
 

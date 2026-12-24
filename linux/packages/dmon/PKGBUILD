@@ -101,6 +101,8 @@ package_dmon-shell() {
   optdepends=('quickshell: animated Dmon Lock'
               'cava: panel media visualizer'
               'btop: themed system monitor'
+              'tesseract-data-eng: text grab from the screen'
+              'pacman-contrib: pending updates in Dmon Shield'
               'libreoffice-fresh: Word document conversion in Format Wheel'
               'bluez: Bluetooth panel controls'
               'bluez-utils: Bluetooth panel controls'

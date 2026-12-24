@@ -1,0 +1,83 @@
+#!/usr/bin/bash
+# Dmon firewall. Runs as root through pkexec, which asks for a password.
+#   dmon-shield on | off               start or stop it, also for the next boots
+#   dmon-shield allow|deny tcp|udp N   let one port in, or close it again
+#   dmon-shield load | unload          used by dmon-firewall.service
+#   dmon-shield rules                  print the rules, changes nothing
+# It only owns the nftables table "inet dmon_shield": the hotspot, containers and
+# other firewalls keep theirs. Outgoing traffic is never touched.
+set -euo pipefail
+export PATH=/usr/bin
+umask 022
+PORTS=${DMON_SHIELD_PORTS:-/etc/dmon/firewall-ports} # sudo and pkexec drop the variable
+UNIT=dmon-firewall.service
+usage() { echo "usage: dmon-shield on|off|allow tcp|udp PORT|deny tcp|udp PORT|load|unload|rules" >&2; exit 2; }
+
+valid() { [[ $1 =~ ^(tcp|udp)$ && $2 =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$2 <= 65535)); }
+
+saved() {
+  local protocol port rest
+  [[ -f $PORTS ]] || return 0
+  while read -r protocol port rest; do
+    if [[ -z $rest ]] && valid "$protocol" "$port"; then echo "$protocol $port"; fi
+  done < "$PORTS"
+}
+
+rules() {
+  cat <<'NFT'
+table inet dmon_shield
+delete table inet dmon_shield
+table inet dmon_shield {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif "lo" accept
+    meta l4proto { icmp, ipv6-icmp, igmp } accept
+    udp sport 67 udp dport 68 accept comment "own address from DHCP"
+    ip6 saddr fe80::/10 udp dport 546 accept comment "own address from DHCPv6"
+    ip daddr 224.0.0.251 udp dport 5353 accept comment "finding printers and TVs"
+    ip6 daddr ff02::fb udp dport 5353 accept comment "finding printers and TVs"
+    udp sport 68 udp dport 67 accept comment "addresses for hotspot devices"
+    ip saddr 10.42.0.0/16 ip daddr 10.42.0.0/16 meta l4proto { tcp, udp } th dport 53 accept comment "names for hotspot devices"
+    iifname "virbr*" meta l4proto { tcp, udp } th dport { 53, 67 } accept comment "virtual machines"
+    iifname "waydroid*" meta l4proto { tcp, udp } th dport { 53, 67 } accept comment "Android container"
+NFT
+  saved | while read -r protocol port; do echo "    $protocol dport $port accept"; done
+  printf '  }\n}\n'
+}
+
+root() { ((EUID == 0)) || { echo "dmon-shield must run as root" >&2; exit 1; }; }
+
+change() { # allow|deny protocol port
+  valid "$2" "$3" || usage
+  install -d -m755 "${PORTS%/*}"
+  local staged
+  staged=$(mktemp "$PORTS.XXXXXX")
+  {
+    saved | grep -vx "$2 $3" || :
+    [[ $1 == deny ]] || echo "$2 $3"
+  } > "$staged"
+  chmod 644 "$staged"
+  mv -f "$staged" "$PORTS"
+  ! systemctl is-active --quiet "$UNIT" || systemctl reload "$UNIT"
+}
+
+case "${1:-}:$#" in
+  rules:1) rules ;;
+  load:1) root; rules | nft -f - ;;
+  unload:1) root; nft 'table inet dmon_shield; delete table inet dmon_shield' ;;
+  on:1)
+    root
+    for other in firewalld ufw; do
+      if systemctl is-active --quiet "$other.service"; then
+        echo "$other is already the firewall of this computer." >&2
+        exit 1
+      fi
+    done
+    rules | nft --check -f -
+    systemctl enable --now "$UNIT" ;;
+  off:1) root; systemctl disable --now "$UNIT" ;;
+  allow:3 | deny:3) root; change "$@" ;;
+  *) usage ;;
+esac

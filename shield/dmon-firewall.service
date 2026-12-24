@@ -1,0 +1,17 @@
+[Unit]
+Description=Dmon firewall
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+After=nftables.service
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/dmon-shield load
+ExecReload=/usr/local/libexec/dmon-shield load
+ExecStop=/usr/local/libexec/dmon-shield unload
+
+[Install]
+WantedBy=sysinit.target

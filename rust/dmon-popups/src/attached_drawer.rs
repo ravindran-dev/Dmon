@@ -67,7 +67,7 @@ impl Style {
         Self { palette, _theme_watch: watch }
     }
 
-    pub fn draw(&self, window: &gtk::Window, panel: &gtk::Widget, cr: &Context, bar: Extent) {
+    pub fn draw(&self, window: &gtk::Window, panel: &gtk::Widget, cr: &Context, bar: Extent, shift: (f64, f64)) {
         let opacity = panel.opacity();
         let alloc = panel.allocation();
         if opacity <= 0.01 || alloc.width() <= 1 || alloc.height() <= 1 {
@@ -75,12 +75,12 @@ impl Style {
         }
         let Some((x, y)) = panel.translate_coordinates(window, 0, 0) else { return };
         let join_y = bar.y + bar.height - 0.5;
-        let bottom = f64::from(y + alloc.height()) - 0.5;
+        let bottom = f64::from(y + alloc.height()) - 0.5 + shift.1;
         if bottom <= join_y {
             return;
         }
-        let left = f64::from(x) + 0.5;
-        let right = f64::from(x + alloc.width()) - 0.5;
+        let left = f64::from(x) + 0.5 + shift.0;
+        let right = f64::from(x + alloc.width()) - 0.5 + shift.0;
         let h = bottom - join_y;
         let radius = (FILLET_R * opacity).min(h / 2.0);
         let (ear_left, ear_right) = fillet_radii(left, right, bar.x, bar.x + bar.width, radius);

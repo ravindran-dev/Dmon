@@ -143,6 +143,7 @@ impl View {
         } else {
             self.entry.set_text("");
         }
+        motion::enter_page(&self.grid);
     }
 
     fn home_item(&self, id: &str) -> Option<&Item> {
@@ -469,15 +470,15 @@ impl View {
         if let Some(command) = tool_command(&item.id) {
             match item.id.as_str() {
                 "@settings" | "@control" => {
-                    launch::announce_command(&item.title, &item.icon, "dmon-command-hub", launch::Origin::Launcher)
+                    launch::announce_command(&item.title, &item.icon, "dmon-command-hub")
                 }
-                "@studio" => launch::announce_command(&item.title, &item.icon, "wallpaper", launch::Origin::Launcher),
+                "@studio" => launch::announce_command(&item.title, &item.icon, "wallpaper"),
                 _ => {}
             }
             if glib::find_program_in_path(&command[0]).is_none() {
                 return Err(format!("{} is not installed", command[0]));
             }
-            self.handle.close(); // the command may open another popup
+            self.handle.close_now(); // the command may open another popup or take a screenshot
             ui::spawn(&command.iter().map(String::as_str).collect::<Vec<_>>());
             return Ok(());
         }
@@ -485,11 +486,11 @@ impl View {
             let dmon = dmon();
             match kind {
                 "file" => {
-                    launch::announce_uri(value, &item.title, launch::Origin::Launcher);
+                    launch::announce_uri(value, &item.title);
                     return uri(&gio::File::for_path(value).uri());
                 }
                 "drive" => {
-                    launch::announce_uri(value, &item.title, launch::Origin::Launcher);
+                    launch::announce_uri(value, &item.title);
                     return uri(value);
                 }
                 "gtask" => ui::spawn(&["sh", "-c", REPORT, "dmon", &dmon, "account", "tasks", "add", value]),
@@ -499,7 +500,7 @@ impl View {
             return Ok(());
         }
         let app = self.apps.get(&item.id).ok_or("no such application")?;
-        launch::announce(app, launch::Origin::Launcher);
+        launch::announce(app);
         let context = launch::context();
         app.launch(&[], context.as_ref()).map_err(|e| e.message().to_string())
     }
@@ -581,7 +582,7 @@ pub fn build(handle: Handle) -> Popup {
     use gtk::Orientation::{Horizontal, Vertical};
     let colors = tokens();
     theme::install_sheet("launcher", "", &colors);
-    let Card { window, reveal } = ui::card(handle, "Dmon Launcher", "dmon-launcher-window", "dmon-launcher", 130);
+    let Card { window, reveal } = ui::card(handle, "Dmon Launcher", "dmon-launcher-window", "dmon-launcher");
     let monitor = anchor::active_monitor(&window);
     if let Some(monitor) = &monitor {
         window.set_monitor(monitor);
@@ -694,10 +695,9 @@ pub fn build(handle: Handle) -> Popup {
         window,
         show: Box::new(move || {
             motion::ensure_transparent(&shown, &reveal);
-            reveal.set_opacity(1.0);
             shown.show_all();
             view.entry.grab_focus();
-            reveal.set_reveal_child(true);
+            motion::show_card(&shown, &reveal);
         }),
         cleanup: Box::new(|| {}),
     }

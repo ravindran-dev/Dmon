@@ -1,0 +1,48 @@
+#!/usr/bin/bash
+# Block websites during a Dmon focus session. Runs as root through pkexec.
+#   dmon-focus-sites block MINUTES DOMAIN...
+#   dmon-focus-sites clear
+# /etc/hosts itself is never edited: a copy with the sites added is mounted over
+# it. A timer takes that away again, and a restart does too.
+set -euo pipefail
+export PATH=/usr/bin
+umask 022
+RUN=/run/dmon-focus
+UNIT=dmon-focus-sites
+usage() { echo "usage: dmon-focus-sites block MINUTES DOMAIN... | clear" >&2; exit 2; }
+domain='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$'
+
+case "${1:-}" in
+  block)
+    (($# >= 3 && $# <= 102)) && [[ $2 =~ ^[1-9][0-9]{0,2}$ ]] && (($2 <= 720)) || usage
+    for site in "${@:3}"; do
+      [[ ${#site} -le 253 && $site =~ $domain ]] || { echo "not a website name: $site" >&2; exit 2; }
+    done ;;
+  clear) (($# == 1)) || usage ;;
+  *) usage ;;
+esac
+((EUID == 0)) || { echo "dmon-focus-sites must run as root" >&2; exit 1; }
+
+# programs see the mount of the main system, whoever called this
+main() { nsenter --target 1 --mount -- "$@"; }
+mounted() { [[ $(main findmnt --noheadings --output SOURCE --mountpoint /etc/hosts 2>/dev/null) == *'/dmon-focus/'* ]]; }
+
+install -d -m755 "$RUN"
+exec 9> "$RUN/lock"
+flock -w 10 9
+while mounted; do main umount --lazy /etc/hosts; done
+systemctl stop "$UNIT.timer" 2>/dev/null || :
+[[ $1 == block ]] || exit 0
+
+{
+  cat /etc/hosts
+  printf '\n# Dmon focus session\n'
+  for site in "${@:3}"; do
+    for name in "$site" "www.$site"; do printf '0.0.0.0 %s\n:: %s\n' "$name" "$name"; done
+  done
+} > "$RUN/hosts.new"
+mv -f "$RUN/hosts.new" "$RUN/hosts"
+# the way out first: no block without an end
+systemd-run --quiet --collect --unit="$UNIT" --on-active="$2min" --timer-property=AccuracySec=1s \
+  /usr/local/libexec/dmon-focus-sites clear
+main mount --bind "$RUN/hosts" /etc/hosts

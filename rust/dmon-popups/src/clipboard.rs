@@ -275,7 +275,7 @@ pub fn build(handle: Handle) -> Popup {
     use gtk::Orientation::{Horizontal, Vertical};
     let colors = tokens();
     theme::install_sheet("clipboard", "", &colors);
-    let Card { window, reveal } = ui::card(handle, "Dmon Clip", "dmon-clip-window", "dmon-clip", 130);
+    let Card { window, reveal } = ui::card(handle, "Dmon Clip", "dmon-clip-window", "dmon-clip");
 
     let panel = boxed(Vertical, 14, &["clip"]);
     let painter = colors.clone();
@@ -381,10 +381,9 @@ pub fn build(handle: Handle) -> Popup {
             panel.set_size_request(w, h);
             view.refill();
             motion::ensure_transparent(&shown, &reveal);
-            reveal.set_opacity(1.0);
             shown.show_all();
             view.search.grab_focus();
-            reveal.set_reveal_child(true);
+            motion::show_card(&shown, &reveal);
         }),
         cleanup: Box::new(move || cleanup_view.disarm()),
     }

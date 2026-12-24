@@ -1,6 +1,6 @@
 //! Theme adapters for apps with their own configuration formats.
 use crate::out::{have, pgrep, run, write_changed};
-use crate::theme::{Theme, ansi, mix, rgb};
+use crate::theme::{Theme, ansi, rgb};
 use crate::util;
 use regex::Regex;
 use serde_json::Value;
@@ -31,8 +31,9 @@ pub fn portal_accent(t: &Theme) -> &'static str {
     .map_or("slate", |(name, _)| name)
 }
 
-/// Override the full-colour launcher icons. WhiteSur still provides controls,
-/// folders and status symbols through normal icon theme inheritance.
+/// Collect the app icons in the theme's own icon set. They keep their original
+/// colours on every theme; WhiteSur provides controls, folders and status
+/// symbols through normal icon theme inheritance.
 pub fn render_icons(data: &Path, t: &Theme) -> io::Result<()> {
     let theme = data.join("icons").join(icon_theme(t));
     let output = theme.join("scalable/apps");
@@ -49,7 +50,6 @@ pub fn render_icons(data: &Path, t: &Theme) -> io::Result<()> {
         root.join("icons").join(base).join("apps/scalable"),
         root.join("icons/hicolor/scalable/apps"),
     ]).collect();
-    let colors = Regex::new(r#"(?i)([:=]\s*["']?\s*)#([0-9a-f]{6}|[0-9a-f]{3})(\s*["';,}]|$)"#).expect("static regex");
     fs::create_dir_all(&output)?;
     let mut names = BTreeSet::from([
         "preferences-desktop-theme".to_owned(), "utilities-system-monitor".to_owned(),
@@ -64,25 +64,13 @@ pub fn render_icons(data: &Path, t: &Theme) -> io::Result<()> {
             names.insert(name.to_owned());
         }
     }
-    let (shadow, highlight) = if t.light() { ("fg", "bg0") } else { ("border", "fg") };
     let mut changed = false;
     for name in names {
         let file = format!("{name}.svg");
         let Some(svg) = sources.iter().find_map(|source| fs::read_to_string(source.join(&file)).ok()) else { continue };
-        let icon = colors.replace_all(&svg, |m: &regex::Captures| {
-            let hex = &m[2];
-            let color = if hex.len() == 3 {
-                hex.chars().flat_map(|c| [c, c]).collect::<String>()
-            } else {
-                hex.to_owned()
-            };
-            let (r, g, b) = rgb(&color);
-            let luminance = (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)) / 255.0;
-            format!("{}{}{}", &m[1], mix(t.color(shadow), t.color(highlight), luminance), &m[3])
-        });
         let path = output.join(file);
-        changed |= fs::read_to_string(&path).ok().as_deref() != Some(icon.as_ref());
-        write_changed(&path, &icon)?;
+        changed |= fs::read_to_string(&path).ok().as_ref() != Some(&svg);
+        write_changed(&path, &svg)?;
     }
     let index = format!(
         "[Icon Theme]\nName={} Apps\nInherits={base},Adwaita,hicolor\nDirectories=scalable/apps\n\n[scalable/apps]\nSize=48\nMinSize=16\nMaxSize=512\nType=Scalable\nContext=Applications\n",
@@ -330,6 +318,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(),
                    r#"{"z":1,"browser":{"theme":{"color_scheme2":0}},"name":"é","extensions":{"theme":{"system_theme":1}}}"#);
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn app_icons_keep_their_colours_on_every_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"><path fill="#ff7139" d="M0 0h9v9z"/></svg>"##;
+        for (path, text) in [
+            ("applications/dmon-test-app.desktop", "[Desktop Entry]\nIcon=dmon-test-app\n"),
+            ("icons/hicolor/scalable/apps/dmon-test-app.svg", svg),
+        ] {
+            let path = dir.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        for id in ["mono", "void", "frost"] {
+            let theme = crate::theme::repo_theme(id);
+            let icon = dir.path().join("icons").join(icon_theme(&theme)).join("scalable/apps/dmon-test-app.svg");
+            // left behind by the version that tinted icons
+            fs::create_dir_all(icon.parent().unwrap()).unwrap();
+            fs::write(&icon, svg.replace("#ff7139", "#808080")).unwrap();
+            render_icons(dir.path(), &theme).unwrap();
+            assert_eq!(fs::read_to_string(icon).unwrap(), svg, "{id}");
+        }
     }
 
     #[test]

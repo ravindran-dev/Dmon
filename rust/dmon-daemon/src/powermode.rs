@@ -1,6 +1,6 @@
 //! Follows the power profile: refresh rate, compositor effects and brightness.
 //!
-//! * power-saver: 60 Hz, no blur or shadows, brightness capped at 45%
+//! * power-saver: 60 Hz, no animations, blur or shadows, brightness capped at 45%
 //! * balanced / performance: 144 Hz, effects on, brightness restored
 //! * unplugging switches to power-saver, plugging in to balanced
 //! * call mode: while a camera or screen share runs, effects pause and the
@@ -56,7 +56,7 @@ fn panel_hz(outputs: &[Value]) -> f64 {
 }
 
 /// The sway commands for a state. Safe to repeat: a sway reload resets them.
-fn visual_commands(light: bool, hz: f64) -> Vec<&'static str> {
+fn visual_commands(light: bool, moving: bool, hz: f64) -> Vec<&'static str> {
     let mut commands = Vec::new();
     if light {
         if hz == 0.0 || hz > 70.0 {
@@ -68,15 +68,50 @@ fn visual_commands(light: bool, hz: f64) -> Vec<&'static str> {
             commands.push("output eDP-1 mode 1920x1080@144.003Hz");
         }
         // the values of swayfx.conf
-        commands.extend(["blur enable; shadows enable; default_dim_inactive 0.10", "animation_duration_ms 220"]);
+        commands.push("blur enable; shadows enable; default_dim_inactive 0.10");
+        commands.push(if moving { "animation_duration_ms 220" } else { "animation_duration_ms 0" });
     }
     commands
+}
+
+/// `dmon motion reduced` and `off` keep window animations off in every mode.
+fn wants_motion(config: &str) -> bool {
+    let config = config.parse::<toml::Table>().unwrap_or_default();
+    let level = config.get("appearance").and_then(|a| a.get("motion")).and_then(toml::Value::as_str);
+    level.is_none_or(|level| level == "full")
+}
+
+/// Present while power-saver keeps the desktop's animation setting off. It
+/// outlives the session, like the setting itself.
+fn paused_animations() -> PathBuf {
+    let state = util::env_path("XDG_STATE_HOME").unwrap_or_else(|| util::home().join(".local/state"));
+    state.join("dmon/animations-paused")
+}
+
+/// GTK apps, the bar and Firefox follow this setting.
+fn pause_app_animations(saver: bool) {
+    const KEY: [&str; 2] = ["org.gnome.desktop.interface", "enable-animations"];
+    let marker = paused_animations();
+    if saver {
+        // only undo our own change: a setting that was already off stays off
+        if run(&["gsettings", "get", KEY[0], KEY[1]]) == "true" {
+            let _ = marker.parent().map(fs::create_dir_all);
+            if fs::write(&marker, "").is_ok() {
+                run(&["gsettings", "set", KEY[0], KEY[1], "false"]);
+            }
+        }
+    } else if marker.exists() {
+        run(&["gsettings", "set", KEY[0], KEY[1], "true"]);
+        let _ = fs::remove_file(marker);
+    }
 }
 
 fn visuals(saver: bool) {
     let _ = if saver { fs::write(saver_flag(), "") } else { fs::remove_file(saver_flag()) };
     let light = saver || call_flag().exists();
-    for command in visual_commands(light, panel_hz(&sway::outputs())) {
+    pause_app_animations(saver);
+    let config = fs::read_to_string(util::config_home().join("dmon/config.toml")).unwrap_or_default();
+    for command in visual_commands(light, wants_motion(&config), panel_hz(&sway::outputs())) {
         sway::command(command);
     }
 }
@@ -347,12 +382,22 @@ mod tests {
 
     #[test]
     fn mode_is_set_only_when_it_differs() {
-        assert_eq!(visual_commands(true, 60.0).len(), 2);
-        assert_eq!(visual_commands(true, 144.0)[0], "output eDP-1 mode 1920x1080@60.001Hz");
-        assert_eq!(visual_commands(false, 144.0).len(), 2);
-        assert_eq!(visual_commands(false, 0.0)[0], "output eDP-1 mode 1920x1080@144.003Hz");
+        assert_eq!(visual_commands(true, true, 60.0).len(), 2);
+        assert_eq!(visual_commands(true, true, 144.0)[0], "output eDP-1 mode 1920x1080@60.001Hz");
+        assert_eq!(visual_commands(false, true, 144.0).len(), 2);
+        assert_eq!(visual_commands(false, true, 0.0)[0], "output eDP-1 mode 1920x1080@144.003Hz");
         assert_eq!(panel_hz(&[json!({"name": "eDP-1", "current_mode": {"refresh": 144003}})]), 144.003);
         assert_eq!(panel_hz(&[json!({"name": "DP-1"})]), 0.0);
+    }
+
+    #[test]
+    fn windows_animate_only_outside_power_saver_and_when_wanted() {
+        let last = |light, moving| *visual_commands(light, moving, 144.0).last().unwrap();
+        assert_eq!(last(false, true), "animation_duration_ms 220");
+        assert_eq!(last(true, true), "animation_duration_ms 0");
+        assert_eq!(last(false, false), "animation_duration_ms 0");
+        assert!(wants_motion("") && wants_motion("[appearance]\nmotion = \"full\""));
+        assert!(!wants_motion("[appearance]\nmotion = \"reduced\""));
     }
 
     #[test]

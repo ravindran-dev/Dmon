@@ -85,8 +85,8 @@ pub struct Card {
     pub reveal: gtk::Revealer,
 }
 
-/// A full-screen layer window whose middle fades in; a click anywhere else closes it.
-pub fn card(handle: Handle, title: &str, class: &str, namespace: &str, fade_ms: u32) -> Card {
+/// A full-screen layer window whose middle rises into place; a click anywhere else closes it.
+pub fn card(handle: Handle, title: &str, class: &str, namespace: &str) -> Card {
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
     window.set_title(title);
     window.set_decorated(false);
@@ -115,8 +115,8 @@ pub fn card(handle: Handle, title: &str, class: &str, namespace: &str, fade_ms: 
     let reveal = gtk::Revealer::new();
     reveal.set_halign(gtk::Align::Center);
     reveal.set_valign(gtk::Align::Center);
-    reveal.set_transition_type(gtk::RevealerTransitionType::Crossfade);
-    reveal.set_transition_duration(if motion::motion_enabled() { fade_ms } else { 0 });
+    reveal.set_transition_type(gtk::RevealerTransitionType::None);
+    reveal.set_transition_duration(0); // motion::show_card moves and fades it
     overlay.add_overlay(&reveal);
     window.add(&overlay);
     Card { window, reveal }

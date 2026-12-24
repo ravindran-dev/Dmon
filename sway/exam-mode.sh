@@ -5,35 +5,52 @@
 #      and the exam site sees a "tab switch"), notifications muted, auto-lock
 #      off, and every focus change is logged so a culprit can be named.
 # off: everything restored.
+#
+# Focus mode uses a lighter form: `on focus` keeps auto-lock and logs nothing,
+# and `off focus` leaves an exam alone that was started in the meantime.
 S="${XDG_CONFIG_HOME:-$HOME/.config}/sway"
 ST="${XDG_STATE_HOME:-$HOME/.local/state}/dmon"
 RT="${XDG_RUNTIME_DIR:-/tmp}/dmon-exam"
 LOG="$ST/exam-focus.log"
 DMON="$(command -v dmon || printf '%s' "$HOME/.local/bin/dmon")"
 mkdir -p "$ST"
+kind=exam autolock=off muted=no
+# shellcheck source=/dev/null
+[ -f "$RT" ] && . "$RT"
 
 case "$1" in
 on)
-  [ -f "$RT" ] && { echo "exam mode already on"; exit 0; }
-  prev=$("$DMON" autolock status 2>/dev/null || echo off)
-  printf 'autolock=%s\n' "$prev" > "$RT"
+  want=exam
+  [ "$2" = focus ] && want=focus
+  if [ -f "$RT" ] && { [ "$kind" = exam ] || [ "$want" = focus ]; }; then
+    echo "$kind mode already on"
+    exit 0
+  fi
+  # notifications the user muted before stay muted afterwards
+  [ -f "$RT" ] || { makoctl mode 2>/dev/null | grep -qx do-not-disturb && muted=yes; }
+  [ "$want" = exam ] && autolock=$("$DMON" autolock status 2>/dev/null || echo off)
+  printf 'kind=%s\nautolock=%s\nmuted=%s\n' "$want" "$autolock" "$muted" > "$RT"
   swaymsg 'focus_on_window_activation none' >/dev/null
   command -v makoctl >/dev/null && makoctl mode -a do-not-disturb >/dev/null 2>&1
-  [ "$prev" = on ] && "$DMON" autolock off >/dev/null 2>&1
+  if [ "$want" = focus ]; then
+    echo "focus mode ON: focus-steal blocked, notifications muted"
+    exit 0
+  fi
+  [ "$autolock" = on ] && "$DMON" autolock off >/dev/null 2>&1
   setsid -f sh -c 'echo $$ > "$2"; exec "$0" exam-log "$1"' "$S/dmon-run.sh" "$LOG" "$RT.pid" >/dev/null 2>&1
   echo "exam mode ON: focus-steal blocked, notifications muted, auto-lock off (log: $LOG)"
   ;;
 off)
   [ -f "$RT" ] || { echo "exam mode is not on"; exit 0; }
-  . "$RT"
+  [ "$2" = focus ] && [ "$kind" != focus ] && { echo "exam mode stays on"; exit 0; }
   swaymsg 'focus_on_window_activation focus' >/dev/null
-  command -v makoctl >/dev/null && makoctl mode -r do-not-disturb >/dev/null 2>&1
+  [ "$muted" = yes ] || { command -v makoctl >/dev/null && makoctl mode -r do-not-disturb >/dev/null 2>&1; }
   [ "$autolock" = on ] && "$DMON" autolock on >/dev/null 2>&1
   [ -f "$RT.pid" ] && kill "$(cat "$RT.pid")" 2>/dev/null || true   # our logger only
   rm -f "$RT" "$RT.pid"
-  echo "exam mode OFF (focus log kept: $LOG)"
+  echo "$kind mode OFF"
   ;;
-status) [ -f "$RT" ] && echo on || echo off ;;
+status) if [ -f "$RT" ] && [ "$kind" = exam ]; then echo on; else echo off; fi ;;
 log) tail -n "${2:-40}" "$LOG" ;;
 *) echo "usage: exam-mode.sh on|off|status|log" >&2; exit 2 ;;
 esac

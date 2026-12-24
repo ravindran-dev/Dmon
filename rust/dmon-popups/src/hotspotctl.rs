@@ -3,9 +3,10 @@
 //! A virtual interface next to the Wi-Fi connection is used when the adapter can
 //! do it; otherwise callers must ask before the connected interface is taken over.
 //! Root work goes through pkexec. Everything here blocks: use a worker thread.
+use crate::hotspotdoctor::{self as doctor, Advice, Facts, Uplink};
 use crate::{nm, util};
 use regex::Regex;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, UdpSocket};
@@ -453,7 +454,8 @@ pub fn start(allow_disconnect: bool, via_alternative: bool) -> Result<bool, Star
     // remember the connection the hotspot is about to displace
     let current = current_connection();
     let displaces = !["", "--", PROFILE].contains(&current.as_str());
-    if (displaces || client_link().is_some()) && !allow_disconnect {
+    // a network that is only being retried is out of reach: nothing is cut
+    if client_link().is_some() && !allow_disconnect {
         let reason = "Wi-Fi is connected. Starting the hotspot would take over the adapter.";
         return Err(StartError::WouldDisconnect(reason.into()));
     }
@@ -563,6 +565,11 @@ pub struct Device {
     pub duration: String,
     pub rx: i64,
     pub tx: i64,
+    /// Seconds since this device joined.
+    pub connected: i64,
+    /// Bytes both ways, kept over reconnects.
+    pub today: i64,
+    pub total: i64,
     /// Set for devices that are not connected any more.
     pub last_seen: Option<i64>,
 }
@@ -583,7 +590,10 @@ fn stations(dump: &str) -> Vec<Device> {
             let first = value.split_whitespace().next().unwrap_or("");
             match key {
                 "signal" => device.signal = first.into(),
-                "connected time" => device.duration = duration(first),
+                "connected time" => {
+                    device.duration = duration(first);
+                    device.connected = first.parse().unwrap_or(0);
+                }
                 "rx bytes" => device.rx = first.parse().unwrap_or(0),
                 "tx bytes" => device.tx = first.parse().unwrap_or(0),
                 _ => {}
@@ -692,7 +702,7 @@ fn connected(db: Option<&mut Connection>) -> Vec<Device> {
                 device.name = name;
             }
         }
-        if let Err(e) = remember(db, &devices) {
+        if let Err(e) = remember(db, &devices).and_then(|()| add_usage(db, &mut devices)) {
             eprintln!("hotspot history: {e}");
         }
     }
@@ -715,7 +725,9 @@ fn open_db(path: &Path) -> rusqlite::Result<Connection> {
            first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, last_tx INTEGER DEFAULT 0,
            last_rx INTEGER DEFAULT 0, tx_total INTEGER DEFAULT 0, rx_total INTEGER DEFAULT 0);
          CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, mac TEXT NOT NULL,
-           connected_at TEXT NOT NULL, disconnected_at TEXT);",
+           connected_at TEXT NOT NULL, disconnected_at TEXT);
+         CREATE TABLE IF NOT EXISTS usage(mac TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY(mac, day)) WITHOUT ROWID;",
     )?;
     Ok(db)
 }
@@ -737,15 +749,31 @@ fn remember(db: &mut Connection, devices: &[Device]) -> rusqlite::Result<()> {
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for d in devices {
+        // the adapter counts from zero again each time a device joins
+        let before = "SELECT last_tx, last_rx, CAST(strftime('%s','now') AS INTEGER) - CAST(strftime('%s',last_seen) AS INTEGER)
+                      FROM devices WHERE mac=?1";
+        let before = change
+            .query_row(before, [&d.mac], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))
+            .optional()?;
+        let (tx, rx) = match before {
+            Some((tx, rx, ago)) if d.tx >= tx && d.rx >= rx && d.connected >= ago => (d.tx - tx, d.rx - rx),
+            _ => (d.tx, d.rx),
+        };
+        if tx + rx > 0 {
+            change.execute(
+                "INSERT INTO usage(mac,day,bytes) VALUES(?1,date('now','localtime'),?2)
+                 ON CONFLICT(mac,day) DO UPDATE SET bytes=bytes+excluded.bytes",
+                rusqlite::params![d.mac, tx + rx],
+            )?;
+        }
         change.execute(
             "INSERT INTO devices(mac,hostname,first_seen,last_seen,last_tx,last_rx,tx_total,rx_total)
                VALUES(?1,?2,?3,?3,?4,?5,?4,?5)
              ON CONFLICT(mac) DO UPDATE SET
                hostname=COALESCE(NULLIF(excluded.hostname,''),devices.hostname), last_seen=excluded.last_seen,
-               tx_total=devices.tx_total+MAX(0,excluded.last_tx-devices.last_tx),
-               rx_total=devices.rx_total+MAX(0,excluded.last_rx-devices.last_rx),
+               tx_total=devices.tx_total+?6, rx_total=devices.rx_total+?7,
                last_tx=excluded.last_tx, last_rx=excluded.last_rx",
-            rusqlite::params![d.mac, d.name, now, d.tx, d.rx],
+            rusqlite::params![d.mac, d.name, now, d.tx, d.rx, tx, rx],
         )?;
         if !open.contains(&d.mac) {
             change.execute("INSERT INTO sessions(mac,connected_at) VALUES(?1,?2)", [&d.mac, &now])?;
@@ -755,6 +783,16 @@ fn remember(db: &mut Connection, devices: &[Device]) -> rusqlite::Result<()> {
         change.execute("UPDATE sessions SET disconnected_at=?1 WHERE mac=?2 AND disconnected_at IS NULL", [&now, mac])?;
     }
     change.commit()
+}
+
+fn add_usage(db: &Connection, devices: &mut [Device]) -> rusqlite::Result<()> {
+    let sql = "SELECT COALESCE((SELECT bytes FROM usage WHERE mac=?1 AND day=date('now','localtime')),0),
+                      COALESCE((SELECT tx_total+rx_total FROM devices WHERE mac=?1),0)";
+    let mut query = db.prepare(sql)?;
+    for d in devices {
+        (d.today, d.total) = query.query_row([&d.mac], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    }
+    Ok(())
 }
 
 /// Devices seen in the last week that are not connected now.
@@ -774,7 +812,9 @@ fn recent(db: &Connection, connected: &[Device]) -> rusqlite::Result<Vec<Device>
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows.into_iter().filter(|r| !connected.iter().any(|c| c.mac == r.mac)).collect())
+    let mut left: Vec<Device> = rows.into_iter().filter(|r| !connected.iter().any(|c| c.mac == r.mac)).collect();
+    add_usage(db, &mut left)?;
+    Ok(left)
 }
 
 pub fn rename(mac: &str, alias: &str) -> Result<(), String> {
@@ -787,6 +827,62 @@ pub fn rename(mac: &str, alias: &str) -> Result<(), String> {
 
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+// ---- hotspot doctor --------------------------------------------------------------------
+
+/// Where the internet that is being shared comes from.
+fn uplink(own: &str) -> Uplink {
+    let routes = query(&["ip", "-4", "route", "show", "default"]);
+    let best = routes
+        .lines()
+        .filter_map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let after = |key: &str| words.iter().position(|w| *w == key).and_then(|i| words.get(i + 1)).copied();
+            let metric = after("metric").and_then(|m| m.parse().ok()).unwrap_or(0u32);
+            Some((metric, after("dev")?.to_string())).filter(|(_, dev)| dev != own && !words.contains(&"linkdown"))
+        })
+        .min();
+    let Some((_, device)) = best else { return Uplink::None };
+    if !Path::new("/sys/class/net").join(&device).join("wireless").is_dir() {
+        return Uplink::Cable;
+    }
+    let text = query(&["iw", "dev", &device, "link"]);
+    let signal = text.lines().find_map(|l| l.trim().strip_prefix("signal:")?.split_whitespace().next()?.parse().ok());
+    match (parse_link(&text), signal) {
+        (Some(link), Some(dbm)) => Uplink::Wifi { ssid: link.ssid, channel: link.channel, dbm },
+        _ => Uplink::Cable, // a modem or tether: nothing to advise on
+    }
+}
+
+/// A built-in network socket without a cable in it.
+fn free_socket() -> bool {
+    std::fs::read_dir("/sys/class/net").into_iter().flatten().flatten().map(|e| e.path()).any(|port| {
+        port.join("device").exists()
+            && !port.join("wireless").is_dir()
+            && util::read_trim(port.join("type")) == "1"
+            && util::read_trim(port.join("carrier")) != "1"
+    })
+}
+
+fn facts(concurrent: bool, channel: Option<u32>, clients: &[Device]) -> Facts {
+    let own = hotspot_interface().unwrap_or_default();
+    Facts {
+        uplink: uplink(&own),
+        free_socket: free_socket(),
+        channel: channel.filter(|_| concurrent),
+        phones: clients.iter().filter_map(|c| Some((c.name.clone(), c.signal.parse().ok()?))).collect(),
+    }
+}
+
+/// Count data and look for trouble while the panel is closed.
+pub fn check() -> Option<Vec<Advice>> {
+    let interface = hotspot_interface()?;
+    let mut db = history().map_err(|e| eprintln!("hotspot history: {e}")).ok();
+    let clients = connected(db.as_mut());
+    let link = query(&["iw", "dev", &interface, "info"]);
+    let channel = link.lines().find_map(|l| l.trim().strip_prefix("channel ")?.split_whitespace().next()?.parse().ok());
+    Some(doctor::advise(&facts(concurrent_active(), channel, &clients)))
 }
 
 // ---- everything the panel shows --------------------------------------------------------
@@ -803,6 +899,8 @@ pub struct State {
     pub recent: Vec<Device>,
     pub paused: BTreeSet<String>,
     pub plan: Plan,
+    /// What limits this hotspot right now, the most important first.
+    pub advice: Vec<Advice>,
 }
 
 pub fn read_state() -> Result<State, String> {
@@ -826,6 +924,7 @@ pub fn read_state() -> Result<State, String> {
     let mut db = history().map_err(|e| eprintln!("hotspot history: {e}")).ok();
     if state.active {
         state.clients = connected(db.as_mut());
+        state.advice = doctor::advise(&facts(concurrent, state.channel.parse().ok(), &state.clients));
     }
     if let Some(db) = &db {
         state.recent = recent(db, &state.clients).unwrap_or_default();
@@ -884,7 +983,16 @@ mod tests {
         remember(&mut db, &[device(100)]).unwrap();
         remember(&mut db, &[device(150)]).unwrap();
         remember(&mut db, &[device(30)]).unwrap(); // reconnected: the counter restarted
-        assert_eq!(db.query_row("SELECT rx_total FROM devices", [], |r| r.get::<_, i64>(0)).unwrap(), 150);
+        assert_eq!(db.query_row("SELECT rx_total FROM devices", [], |r| r.get::<_, i64>(0)).unwrap(), 180);
+        // away for a minute and back with a higher count: all of it is new
+        db.execute("UPDATE devices SET last_seen=strftime('%Y-%m-%dT%H:%M:%S+00:00','now','-60 seconds')", []).unwrap();
+        remember(&mut db, &[Device { connected: 20, ..device(70) }]).unwrap();
+        // connected all along: only the difference
+        db.execute("UPDATE devices SET last_seen=strftime('%Y-%m-%dT%H:%M:%S+00:00','now','-60 seconds')", []).unwrap();
+        remember(&mut db, &[Device { connected: 90, ..device(100) }]).unwrap();
+        let mut seen = [device(0)];
+        add_usage(&db, &mut seen).unwrap();
+        assert_eq!((seen[0].today, seen[0].total), (280, 280));
         assert!(recent(&db, &[device(0)]).unwrap().is_empty());
         remember(&mut db, &[]).unwrap();
         let ended = "SELECT COUNT(*) FROM sessions WHERE disconnected_at IS NOT NULL";

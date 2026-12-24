@@ -231,9 +231,10 @@ CONF
     chmod 644 "$RUN/leases" 2>/dev/null || true
     cat /proc/sys/net/ipv4/ip_forward > "$RUN/ip_forward"   # ap-stop puts it back
     sysctl -qw net.ipv4.ip_forward=1
+    # Any way out, not only Wi-Fi: with a cable plugged in, ethernet is the default route.
     nft -f - <<NFT
 table ip graphite_hotspot_nat {
-  chain postrouting { type nat hook postrouting priority 100; iifname "$vif" ip saddr $SUBNET.0/24 oifname "$up" masquerade; }
+  chain postrouting { type nat hook postrouting priority 100; ip saddr $SUBNET.0/24 oifname != "$vif" masquerade; }
 }
 NFT
     echo "$vif $up $ch" > "$RUN/active"

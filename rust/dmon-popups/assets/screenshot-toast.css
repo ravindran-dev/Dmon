@@ -112,3 +112,17 @@ window, .toast-root {
   background-color: alpha(@overlay, 0.08);
   color: @fg;
 }
+.toast-language button {
+  background-image: none;
+  background-color: @elevated;
+  color: @fg;
+  border: 1px solid @border;
+  border-radius: 8px;
+  padding: 0 8px;
+  min-height: 26px;
+  box-shadow: none;
+}
+.toast-language * {
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 11.5px;
+}

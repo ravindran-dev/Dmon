@@ -15,7 +15,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::f64::consts::PI;
 use std::io::BufRead;
-use std::path::{Path, PathBuf};
+use std::fs::File;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -38,7 +39,7 @@ window, .launch-root { background-color: transparent; }
 "#;
 const USAGE: &str = "usage: dmon-popups launch-toast NAME [--icon ICON] [--match id1,id2] [--pid PID] [--sub TEXT] \
 [--done TEXT] [--delay S] [--hold S] [--timeout S] [--instant] [--progress-stdin] [--tone ok|warn] \
-[--before-ids 1,2] [--before-focus ID] [--single-instance-id ID] [--upper-right]";
+[--before-ids 1,2] [--before-focus ID] [--single-instance-id ID]";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Args {
@@ -54,7 +55,6 @@ struct Args {
     instant: bool,
     progress_stdin: bool,
     warn: bool,
-    upper_right: bool,
     before_ids: Option<HashSet<i64>>,
     before_focus: Option<i64>,
     single_instance: String,
@@ -75,7 +75,6 @@ impl Args {
             instant: false,
             progress_stdin: false,
             warn: false,
-            upper_right: false,
             before_ids: None,
             before_focus: None,
             single_instance: String::new(),
@@ -96,7 +95,7 @@ impl Args {
                 "--" => plain = true,
                 "--instant" => a.instant = true,
                 "--progress-stdin" => a.progress_stdin = true,
-                "--upper-right" => a.upper_right = true,
+                "--upper-right" => {} // still sent by a Hub from before an update; every toast is bottom right
                 _ => {
                     let value = joined.or_else(|| args.next())?;
                     match flag {
@@ -229,7 +228,10 @@ struct Toast {
     window: gtk::Window,
     title_sub: gtk::Label,
     areas: [gtk::DrawingArea; 3],
-    slot: Option<PathBuf>,
+    /// Place in the stack (0 is the corner) and the lock that keeps it ours.
+    slot: Cell<i32>,
+    slot_lock: RefCell<Option<File>>,
+    bottom: Cell<f64>,
     started: Cell<Instant>,
     ready_at: Cell<Instant>,
     leave_at: Cell<Option<Instant>>,
@@ -246,21 +248,19 @@ fn ease_out(t: f64) -> f64 {
     1.0 - (1.0 - t).powi(3)
 }
 
-/// Each live toast takes the lowest free place in the stack.
-fn claim_slot(upper_right: bool) -> (i32, Option<PathBuf>) {
-    let dir = util::runtime_dir().join(if upper_right { "dmon-launch-upper" } else { "dmon-launch" });
-    let _ = std::fs::create_dir_all(&dir);
-    let me = std::process::id() as i32;
-    for slot in 0..SLOTS {
-        let file = dir.join(slot.to_string());
-        if util::read_trim(&file).parse::<i32>().is_ok_and(|pid| pid > 0 && pid != me && alive(pid)) {
-            continue;
-        }
-        if std::fs::write(&file, me.to_string()).is_ok() {
-            return (slot, Some(file));
-        }
-    }
-    (0, None)
+fn slot_dir() -> std::path::PathBuf {
+    util::runtime_dir().join("dmon-launch")
+}
+
+/// The lowest free place under `limit`, held for as long as the lock is. The
+/// kernel drops the lock of a toast that dies, so no place is ever lost.
+fn claim_slot(dir: &Path, limit: i32) -> Option<(i32, File)> {
+    (0..limit).find_map(|slot| Some((slot, util::single_instance(&dir.join(slot.to_string()))?)))
+}
+
+/// Distance from the bottom edge of the screen.
+fn offset(slot: i32) -> i32 {
+    EDGE + slot * (H + GAP)
 }
 
 fn load_icon(name: &str) -> gtk::Image {
@@ -319,17 +319,11 @@ fn pill(cr: &Context, x: f64, w: f64, h: f64) {
 
 impl Toast {
     fn new(args: Args) -> Rc<Self> {
-        let (slot, slot_file) = claim_slot(args.upper_right);
         let window = overlay::window("dmon-launch", CSS);
         window.style_context().add_class("launch-root");
-        if args.upper_right {
-            window.set_exclusive_zone(0);
-            overlay::click_through(&window);
-        }
-        let edge = if args.upper_right { Edge::Top } else { Edge::Bottom };
-        window.set_anchor(edge, true);
+        overlay::click_through(&window);
+        window.set_anchor(Edge::Bottom, true);
         window.set_anchor(Edge::Right, true);
-        window.set_layer_shell_margin(edge, EDGE + slot * (H + GAP));
         window.set_layer_shell_margin(Edge::Right, EDGE);
 
         let card = boxed(gtk::Orientation::Horizontal, 0, &["launch-card"]);
@@ -380,7 +374,9 @@ impl Toast {
             window,
             title_sub: sub,
             areas: [bar.clone(), spinner.clone(), line.clone()],
-            slot: slot_file,
+            slot: Cell::new(0),
+            slot_lock: RefCell::default(),
+            bottom: Cell::new(0.0),
             started: Cell::new(Instant::now()),
             ready_at: Cell::new(Instant::now()),
             leave_at: Cell::new(None),
@@ -440,6 +436,12 @@ impl Toast {
         if !self.loading() || self.shown.replace(true) {
             return;
         }
+        // only a toast that is on screen takes a place
+        if let Some((slot, lock)) = claim_slot(&slot_dir(), SLOTS) {
+            self.slot.set(slot);
+            self.slot_lock.replace(Some(lock));
+        }
+        self.place(f64::from(offset(self.slot.get())));
         self.started.set(Instant::now());
         WidgetExt::set_opacity(&self.window, 0.0);
         self.window.show_all();
@@ -586,14 +588,33 @@ impl Toast {
     }
 
     fn quit(&self) {
-        if let Some(file) = &self.slot {
-            let _ = std::fs::remove_file(file);
-        }
+        // the lock on our place ends with the process
         // a blocked event reader must not keep the process alive
         std::process::exit(0);
     }
 
+    fn place(&self, bottom: f64) {
+        self.bottom.set(bottom);
+        self.window.set_layer_shell_margin(Edge::Bottom, bottom.round() as i32);
+    }
+
+    /// Glide down to the corner as the toasts below leave.
+    fn settle(&self) {
+        if self.slot.get() > 0
+            && let Some((slot, lock)) = claim_slot(&slot_dir(), self.slot.get())
+        {
+            self.slot.set(slot);
+            self.slot_lock.replace(Some(lock));
+        }
+        let (now, target) = (self.bottom.get(), f64::from(offset(self.slot.get())));
+        if now != target {
+            let next = now + (target - now) * 0.25;
+            self.place(if (next - target).abs() < 0.5 { target } else { next });
+        }
+    }
+
     fn tick(self: &Rc<Self>) -> glib::ControlFlow {
+        self.settle();
         let t = self.started.get().elapsed().as_secs_f64();
         if self.loading() {
             let suffix = match self.fraction.get() {
@@ -767,13 +788,23 @@ mod tests {
         assert_eq!((a.name.as_str(), a.icon.as_str(), a.warn, a.hold), ("Brave", "brave", true, 0.8));
         assert_eq!(a.before_ids, Some(HashSet::from([10, 20])));
         assert_eq!(a.tokens(), ["brave"]);
-        assert!(!a.upper_right);
-        assert!(parse(&["--upper-right", "Hub action"]).unwrap().upper_right);
+        assert_eq!(parse(&["--upper-right", "Hub action"]), parse(&["Hub action"]));
         assert_eq!(parse(&["--progress-stdin", "--", "--odd name"]).unwrap().name, "--odd name");
         assert_eq!(parse(&["A", "--before-ids", ""]).unwrap().before_ids, Some(HashSet::new()));
         for bad in [&[][..], &["A", "B"], &["A", "--pid"], &["A", "--pid", "x"], &["A", "--nope", "1"], &["A", "--delay", "-1"]] {
             assert_eq!(parse(bad), None);
         }
+    }
+
+    #[test]
+    fn toasts_fill_the_corner_first_and_free_it_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, corner) = claim_slot(dir.path(), SLOTS).unwrap();
+        let (second, _above) = claim_slot(dir.path(), SLOTS).unwrap();
+        assert_eq!((first, offset(first), second), (0, EDGE, 1));
+        assert!(claim_slot(dir.path(), second).is_none());
+        drop(corner);
+        assert_eq!(claim_slot(dir.path(), second).unwrap().0, 0);
     }
 
     #[test]

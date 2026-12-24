@@ -62,7 +62,15 @@ pub struct Handle(u64);
 impl Handle {
     pub fn close(self) {
         if STATE.with(|s| s.borrow().open.as_ref().is_some_and(|o| o.generation == self.0)) {
-            close_current(false);
+            close_current(false, true);
+        }
+    }
+
+    /// The same without the closing animation, for commands that look at the
+    /// screen: a screenshot must not catch a half-faded popup.
+    pub fn close_now(self) {
+        if self.is_open() {
+            close_current(false, false);
         }
     }
 
@@ -173,7 +181,25 @@ fn publish(name: &str, show: impl FnOnce()) {
     show();
 }
 
-fn close_current(switching: bool) {
+/// A closed popup that is still fading out.
+struct Leaving {
+    window: gtk::Window,
+    provider: Option<gtk::CssProvider>,
+}
+
+thread_local!(static LEAVING: RefCell<Option<Leaving>> = const { RefCell::new(None) });
+
+fn finish_leaving() {
+    let Some(leaving) = LEAVING.take() else { return };
+    // SAFETY: the window is a toplevel we created and no longer reference.
+    unsafe { leaving.window.destroy() };
+    if let (Some(provider), Some(screen)) = (leaving.provider, gtk::gdk::Screen::default()) {
+        gtk::StyleContext::remove_provider_for_screen(&screen, &provider);
+    }
+}
+
+fn close_current(switching: bool, fade: bool) {
+    finish_leaving();
     // take everything out first: cleanup and destroy may call back into us
     let (open, provider) = STATE.with(|s| {
         let mut s = s.borrow_mut();
@@ -187,10 +213,21 @@ fn close_current(switching: bool) {
     }
     (open.cleanup)();
     let _ = std::fs::remove_file(pid_path(open.name));
-    // SAFETY: the window is a toplevel we created and no longer reference.
-    unsafe { open.window.destroy() };
-    if let (Some(provider), Some(screen)) = (provider, gtk::gdk::Screen::default()) {
-        gtk::StyleContext::remove_provider_for_screen(&screen, &provider);
+    let window = open.window.clone();
+    LEAVING.set(Some(Leaving { window: open.window, provider }));
+    if fade && !switching {
+        // a stylesheet belongs to one popup: opening the next one ends this early
+        let mine = window.clone();
+        motion::dismiss(&window, move || {
+            // never destroy a window from inside its own frame callback
+            gtk::glib::idle_add_local_once(move || {
+                if LEAVING.with(|l| l.borrow().as_ref().is_some_and(|l| l.window == mine)) {
+                    finish_leaving();
+                }
+            });
+        });
+    } else {
+        finish_leaving();
     }
 }
 
@@ -208,7 +245,7 @@ fn show(name: &'static str, args: Vec<String>) {
         })
     });
     let bar_popup = !matches!(name, "hub" | "launcher" | "clipboard" | "wallpaper");
-    close_current(!same && bar_popup);
+    close_current(!same && bar_popup, same);
     if same {
         return;
     }
@@ -218,12 +255,16 @@ fn show(name: &'static str, args: Vec<String>) {
         s.args = args;
         s.generation
     });
+    motion::follow_power_mode();
     let handle = Handle(generation);
     let popup = match name {
         "ai-usage" => aiusage::build(handle),
         "power" => power::build(handle),
         "profile" => profilepanel::build(handle),
         "battery" => crate::batterypanel::build(handle),
+        "shield" => crate::shieldpanel::build(handle),
+        "focus" => crate::focuspanel::build(handle),
+        "tools" => crate::toolspanel::build(handle),
         "volume" => volume::build(handle),
         "calendar" => calendar::build(handle),
         "clipboard" => clipboard::build(handle),
@@ -295,7 +336,7 @@ pub fn serve(args: &[String]) -> i32 {
     }
     for signal in [libc::SIGUSR1, libc::SIGTERM] {
         gtk::glib::unix_signal_add_local(signal, move || {
-            close_current(false);
+            close_current(false, signal != libc::SIGTERM);
             if signal == libc::SIGTERM {
                 gtk::main_quit();
             }
@@ -306,6 +347,9 @@ pub fn serve(args: &[String]) -> i32 {
     let _palette = watch_palette();
     if held.iter().any(|(name, _)| *name == "hub") {
         crate::desktop_widgets::start();
+    }
+    if held.iter().any(|(name, _)| *name == "hotspot") {
+        crate::hotspotdoctor::start();
     }
     gtk::main();
     drop(held);

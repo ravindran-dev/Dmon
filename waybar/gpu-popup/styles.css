@@ -1,5 +1,5 @@
 @import url("../popup.css");
-/* Dmon GPU & Exam Mode */
+/* Dmon GPU */
 
 box.gpu-panel {
   min-width: 320px;
@@ -72,8 +72,7 @@ label.gpu-pill {
   padding: 2px 8px;
 }
 
-label.gpu-pill.awake,
-label.gpu-pill.exam-on {
+label.gpu-pill.awake {
   color: @on_accent;
   background-color: @accent;
   border-color: @accent;
@@ -142,65 +141,7 @@ button.gpu-mode-btn:disabled {
   opacity: 0.45;
 }
 
-.wifi-popup switch {
-  border-radius: 999px;
-  background-color: alpha(@fg3, 0.32);
-  border: none;
-  min-width: 42px;
-  min-height: 24px;
-  transition: background-color 150ms ease;
-}
-
-.wifi-popup switch,
-.wifi-popup switch * {
-  color: transparent;
-  font-size: 1px;
-}
-
-.wifi-popup switch:checked {
-  background-color: @accent;
-}
-
-.wifi-popup switch slider {
-  border-radius: 999px;
-  background-color: @fg;
-  box-shadow: 0 1px 3px alpha(@shadow, 0.3);
-  min-width: 20px;
-  min-height: 20px;
-  margin: 2px;
-}
-
 label.gpu-error {
   font-size: 11px;
   color: @error;
-}
-
-button.gpu-log-btn {
-  min-height: 22px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background-color: transparent;
-}
-
-button.gpu-log-btn label {
-  font-size: 11px;
-  color: @fg2;
-}
-
-button.gpu-log-btn:hover {
-  background-color: alpha(@overlay, 0.06);
-}
-
-button.gpu-log-btn:hover label {
-  color: @fg;
-}
-
-label.gpu-log-text {
-  font-size: 10.5px;
-  color: @fg2;
-  background-color: alpha(@bg0, 0.65);
-  border: 1px solid alpha(@border, 0.8);
-  border-radius: 8px;
-  padding: 6px 8px;
 }

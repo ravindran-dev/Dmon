@@ -7,6 +7,7 @@ mod autotiling;
 mod config;
 mod devices;
 mod examlog;
+mod focus;
 mod gpu;
 mod hotspot;
 mod hubbutton;
@@ -25,7 +26,7 @@ mod wallpaper;
 mod wifi;
 
 const COMMANDS: &str = "autotiling workspace-renumber device-monitor wifi-smart-switch window-title \
-media-visualizer exam-log sni-watcher open-watch openwhispr gpu-status hub-button hotspot-status wallpaper power-mode keybindings config ai-usage audio-mixer session-sleep";
+media-visualizer exam-log sni-watcher open-watch openwhispr gpu-status hub-button hotspot-status wallpaper power-mode keybindings config ai-usage audio-mixer session-sleep focus";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -46,6 +47,7 @@ fn main() {
         "wifi-smart-switch" => wifi::main(rest),
         "window-title" => title::main(),
         "media-visualizer" => visualizer::main(),
+        "focus" => focus::main(rest),
         "exam-log" => examlog::main(rest),
         "sni-watcher" => sni::main(),
         "open-watch" => openwatch::main(),

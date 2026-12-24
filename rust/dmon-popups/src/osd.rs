@@ -1,6 +1,6 @@
 //! On-screen displays for volume, brightness and power profiles.
 use crate::theme::{self, rounded_rect};
-use crate::{overlay, symbols, util};
+use crate::{motion, overlay, symbols, util};
 use gtk::cairo::{self, Context, FontSlant, FontWeight};
 use gtk::{gdk, glib};
 use gtk::prelude::*;
@@ -27,7 +27,7 @@ const PILL: (f64, f64) = (300.0, 56.0);
 const PILL_SHADOW: f64 = 18.0;
 const PILL_BOTTOM: i32 = 72;
 const PILL_SHOWN: Duration = Duration::from_millis(1300);
-const PILL_FADE: f64 = 0.14;
+const PILL_FADE: f64 = 0.2;
 const TRACK_X: f64 = PILL_SHADOW + 56.0;
 const TRACK_WIDTH: f64 = PILL.0 - 56.0 - 64.0;
 
@@ -71,7 +71,8 @@ struct Pill {
     target: Cell<f64>,
     muted: Cell<bool>,
     leaving: Cell<bool>,
-    animation: RefCell<Option<glib::SourceId>>,
+    /// Counts animations, so that a newer one ends an older one.
+    run: Cell<u32>,
     hide: RefCell<Option<glib::SourceId>>,
     hovered: Cell<bool>,
     dragging: Cell<bool>,
@@ -134,7 +135,7 @@ impl Pill {
             target: Cell::default(),
             muted: Cell::default(),
             leaving: Cell::default(),
-            animation: RefCell::default(),
+            run: Cell::default(),
             hide: RefCell::default(),
             hovered: Cell::default(),
             dragging: Cell::default(),
@@ -253,9 +254,15 @@ impl Pill {
     }
 
     fn animate(self: &Rc<Self>) {
+        let run = self.run.get() + 1;
+        self.run.set(run);
+        let still = !motion::motion_enabled();
         let (from, began, view) = (self.frame.get(), Instant::now(), self.clone());
-        let step = glib::timeout_add_local(Duration::from_millis(12), move || {
-            let t = (began.elapsed().as_secs_f64() / PILL_FADE).min(1.0);
+        let step = move || {
+            if view.run.get() != run {
+                return glib::ControlFlow::Break;
+            }
+            let t = if still { 1.0 } else { (began.elapsed().as_secs_f64() / PILL_FADE).min(1.0) };
             let leaving = view.leaving.get();
             let goal = Frame {
                 value: view.target.get(),
@@ -267,14 +274,14 @@ impl Pill {
             if t < 1.0 {
                 return glib::ControlFlow::Continue;
             }
-            view.animation.take();
             if leaving {
                 view.window.hide(); // unmapped: nothing left for the compositor to draw
             }
             glib::ControlFlow::Break
-        });
-        if let Some(old) = self.animation.replace(Some(step)) {
-            old.remove();
+        };
+        if step().is_continue() {
+            // in step with the display, not with a timer
+            self.area.add_tick_callback(move |_, _| step());
         }
     }
 
@@ -516,20 +523,24 @@ pub fn power(args: &[String]) -> i32 {
     window.set_size_request(SIZE as i32, SIZE as i32);
     overlay::click_through(&window);
     let (began, colours) = (Instant::now(), theme::tokens());
+    let moving = motion::motion_enabled();
     window.connect_draw(move |_, cr| {
-        let elapsed = began.elapsed().as_secs_f64();
+        // power-saver shows the card without spinning or fading it
+        let elapsed = if moving { began.elapsed().as_secs_f64() } else { FADE_IN };
         let alpha = (elapsed / FADE_IN).min((VISIBLE + FADE_OUT - elapsed) / FADE_OUT).clamp(0.0, 1.0);
         overlay::clear(cr);
         let _ = draw_card(cr, &colours, profile, elapsed * profile.turns_per_second * 2.0 * PI, alpha);
         glib::Propagation::Stop
     });
     let view = window.clone();
-    glib::timeout_add_local(Duration::from_millis(33), move || {
+    glib::timeout_add_local(Duration::from_millis(if moving { 16 } else { 100 }), move || {
         if began.elapsed().as_secs_f64() >= VISIBLE + FADE_OUT {
             gtk::main_quit();
             return glib::ControlFlow::Break;
         }
-        view.queue_draw();
+        if moving {
+            view.queue_draw();
+        }
         glib::ControlFlow::Continue
     });
     window.show_all();

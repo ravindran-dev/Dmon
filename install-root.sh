@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # GRAPHITE root pieces in one step:  sudo ./install-root.sh
 #   - hotspot helpers + polkit policy
+#   - firewall and focus helpers (the firewall stays off until switched on)
 #   - power daemon, runtime-PM udev rules, Intel-only SDDM greeter
 set -euo pipefail
 ((EUID == 0)) || { echo "Run as root: sudo $0" >&2; exit 1; }
@@ -19,4 +20,5 @@ if ! cmp -s "$REPO/hotspot/90-graphite-hotspot.conf" "$hotspot_nm_config"; then
 fi
 echo "installed hotspot helpers, polkit policy, and NetworkManager configuration"
 
+bash "$REPO/shield/install.sh"
 bash "$REPO/sway/scripts/install-battery-tuning.sh"
