@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="#install-arch-linux">Install</a> ·
-  <a href="#startup-preview">Startup preview</a> ·
+  <a href="#preview">Preview</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
@@ -15,20 +15,71 @@ Dmon Desktop brings a keyboard-first shell, a shared design system, and a
 branded startup experience to Linux. It runs on Wayland and is powered by
 Sway, with SwayFX support where available.
 
-## Startup preview
+## Preview
 
 <p align="center">
-  <img src="assets/preview/dmon-lofi.jpg" alt="Dmon Lofi SDDM login screen with digital clock, passcode prompt, and warm desk illustration">
+  <img src="assets/preview/theme-void.webp" alt="The Dmon desktop with the Command Hub open in the Void theme">
 </p>
 
-<p align="center">
-  <img src="assets/preview/dmon-genesis-spotlight.jpg" alt="Dmon Genesis Spotlight GRUB boot menu with Dmon lockup, Arch Linux selection, and countdown bar">
-</p>
+### Twelve themes
 
-[**Dmon Gate** desktop preview](assets/preview/dmon-gate-desktop.jpg) ·
-[**Dmon Gate** compact preview](assets/preview/dmon-gate-compact.jpg) ·
-[**Dmon Genesis** classic boot menu](assets/preview/dmon-genesis.jpg) ·
-[**Dmon Awakening** boot animation](assets/preview/dmon-awakening.gif)
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="assets/preview/theme-cyberpunk.webp" alt="Dmon Hub in the Cyberpunk theme"><br><sub><b>Cyberpunk</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-aurora.webp" alt="Dmon Hub in the Aurora theme"><br><sub><b>Aurora</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-ember.webp" alt="Dmon Hub in the Ember theme"><br><sub><b>Ember</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="assets/preview/theme-dusk.webp" alt="Dmon Hub in the Dusk theme"><br><sub><b>Dusk</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-carbon.webp" alt="Dmon Hub in the Carbon theme"><br><sub><b>Carbon</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-dune.webp" alt="Dmon Hub in the Dune theme"><br><sub><b>Dune</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="assets/preview/theme-amoled.webp" alt="Dmon Hub in the AMOLED theme"><br><sub><b>AMOLED</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-minimal.webp" alt="Dmon Hub in the Minimal theme"><br><sub><b>Minimal</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-mono.webp" alt="Dmon Hub in the Mono theme"><br><sub><b>Mono</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="assets/preview/theme-clay.webp" alt="Dmon Hub in the Clay theme"><br><sub><b>Clay</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-frost.webp" alt="Dmon Hub in the Frost theme"><br><sub><b>Frost</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/theme-void.webp" alt="Dmon Hub in the Void theme"><br><sub><b>Void</b></sub></td>
+  </tr>
+</table>
+
+### Tools and apps
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="assets/preview/app-launcher.webp" alt="App launcher in the Ember theme"><br><sub><b>Launcher</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/app-themes.webp" alt="Theme picker with twelve themes"><br><sub><b>Theme picker</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/app-tools.webp" alt="Dmon Tools menu"><br><sub><b>Dmon Tools</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="assets/preview/app-notifications.webp" alt="Notification panel in the Clay theme"><br><sub><b>Notifications</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/app-clipboard.webp" alt="Clipboard history with four items"><br><sub><b>Clipboard history</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/app-focus.webp" alt="Focus mode with a 25 minute timer"><br><sub><b>Focus mode</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="assets/preview/app-quick-look.webp" alt="Quick look previewing a picture"><br><sub><b>Quick look</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/app-camera.webp" alt="Dmon Camera with no camera connected"><br><sub><b>Dmon Camera</b></sub></td>
+    <td align="center" width="33%"><img src="assets/preview/app-gaming.webp" alt="Dmon Gaming Hub"><br><sub><b>Gaming Hub</b></sub></td>
+  </tr>
+</table>
+
+### Startup
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="assets/preview/dmon-genesis-spotlight.jpg" alt="Dmon Genesis boot menu with the lion logo and a countdown"><br><sub><b>Dmon Genesis, the boot menu</b></sub></td>
+    <td align="center" width="50%"><img src="assets/preview/dmon-awakening.gif" alt="Dmon Awakening boot animation ending in the lion"><br><sub><b>Dmon Awakening, the boot animation</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="assets/preview/dmon-lofi.jpg" alt="Dmon Lofi login screen with a clock and passcode field"><br><sub><b>Dmon Lofi, the login screen</b></sub></td>
+    <td align="center" width="50%"><img src="assets/preview/theme-void.webp" alt="The Dmon desktop after signing in"><br><sub><b>The desktop</b></sub></td>
+  </tr>
+</table>
+
+Screenshots show the current source in a demo session.
 
 ## What you get
 
