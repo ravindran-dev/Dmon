@@ -1,4 +1,5 @@
 //! Live battery information for the Waybar battery button.
+use crate::batterybar::{self, Bar};
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, label};
 use crate::{motion, util};
@@ -20,6 +21,13 @@ struct Battery {
     watts: Option<f64>,
     health: Option<f64>,
     cycles: Option<u32>,
+}
+
+impl Battery {
+    /// The bar glows while the charger fills the battery or keeps it full.
+    fn powered(&self) -> bool {
+        self.state == "Charging" || (self.state == "Full" && self.source == "Plugged in")
+    }
 }
 
 /// (seconds, level, state) while the state stays the same, oldest first.
@@ -122,7 +130,7 @@ fn estimate_text(hours: f64, suffix: &str) -> Option<String> {
 struct View {
     level: gtk::Label,
     status: gtk::Label,
-    progress: gtk::ProgressBar,
+    progress: Rc<Bar>,
     estimate: gtk::Label,
     metrics: gtk::Box,
     rate: Metric,
@@ -165,7 +173,7 @@ impl View {
         let Some(battery) = battery else {
             self.level.set_text("—");
             self.status.set_text("No battery detected");
-            self.progress.hide();
+            self.progress.area.hide();
             self.estimate.hide();
             self.metrics.hide();
             return;
@@ -179,10 +187,10 @@ impl View {
         };
         self.status.set_text(state);
         if let Some(charge) = battery.charge {
-            self.progress.set_fraction(charge / 100.0);
-            self.progress.show();
+            self.progress.set(charge / 100.0, battery.powered());
+            self.progress.area.show();
         } else {
-            self.progress.hide();
+            self.progress.area.hide();
         }
         if let Some(text) = battery.estimate.and_then(|(hours, suffix)| estimate_text(hours, suffix)) {
             self.estimate.set_text(&text);
@@ -216,18 +224,22 @@ pub fn build(handle: Handle) -> Popup {
     header.pack_start(&label("Battery", &["battery-title"], 0.0), true, true, 0);
     panel.pack_start(&header, false, false, 0);
 
-    let charge = boxed(Vertical, 7, &["battery-charge-card"]);
+    let charge = boxed(Vertical, 0, &["battery-charge-card"]);
     let line = boxed(Horizontal, 10, &[]);
     let level = label("—", &["battery-level"], 0.0);
     let status = label("Reading battery…", &["battery-status"], 1.0);
     line.pack_start(&level, false, false, 0);
     line.pack_start(&status, true, true, 0);
+    line.set_margin_start(batterybar::INSET);
+    line.set_margin_end(batterybar::INSET);
     charge.pack_start(&line, false, false, 0);
-    let progress = gtk::ProgressBar::new();
-    progress.set_no_show_all(true);
-    charge.pack_start(&progress, false, false, 0);
+    let progress = Bar::new();
+    let (fresh, done) = (progress.clone(), progress.clone());
+    charge.pack_start(&progress.area, false, false, 0);
     let estimate = label("", &["battery-status"], 0.0);
     estimate.set_no_show_all(true);
+    estimate.set_margin_start(batterybar::INSET);
+    estimate.set_margin_end(batterybar::INSET);
     charge.pack_start(&estimate, false, false, 0);
     panel.pack_start(&charge, false, false, 0);
 
@@ -270,6 +282,7 @@ pub fn build(handle: Handle) -> Popup {
     Popup {
         window,
         show: Box::new(move || {
+            fresh.restart();
             motion::show_at_button(&shown, &panel, "battery", 48, 10);
             refresh();
             timer.replace(Some(glib::timeout_add_seconds_local(10, move || {
@@ -278,6 +291,7 @@ pub fn build(handle: Handle) -> Popup {
             })));
         }),
         cleanup: Box::new(move || {
+            done.stop();
             if let Some(timer) = tick.take() {
                 timer.remove();
             }
@@ -325,5 +339,16 @@ mod tests {
         assert_eq!(data.health, Some(80.0));
         assert_eq!(data.cycles, Some(49));
         assert_eq!(data.estimate, Some((2.0, "remaining")));
+        assert!(!data.powered());
+        let state = |state: &str| {
+            fs::write(battery.join("status"), state).unwrap();
+            read(root.path(), |_, _| None).unwrap().powered()
+        };
+        assert!(state("Charging") && !state("Full")); // full, but no charger
+        let charger = root.path().join("AC");
+        fs::create_dir(&charger).unwrap();
+        fs::write(charger.join("type"), "Mains").unwrap();
+        fs::write(charger.join("online"), "1").unwrap();
+        assert!(state("Full") && !state("Not charging"));
     }
 }

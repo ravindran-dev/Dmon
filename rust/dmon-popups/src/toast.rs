@@ -298,7 +298,7 @@ fn area(width: i32, height: i32) -> gtk::DrawingArea {
 
 type Rgb = (f64, f64, f64);
 
-fn colour(widget: &gtk::DrawingArea, name: &str, fallback: Rgb) -> Rgb {
+pub fn colour(widget: &gtk::DrawingArea, name: &str, fallback: Rgb) -> Rgb {
     widget.style_context().lookup_color(name).map_or(fallback, |c| (c.red(), c.green(), c.blue()))
 }
 

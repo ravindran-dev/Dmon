@@ -12,7 +12,7 @@
 }
 
 .battery-charge-card {
-  padding: 10px 12px;
+  padding: 10px 0 4px;
   background: @surface;
   border: 1px solid @border;
   border-radius: 12px;
@@ -34,17 +34,6 @@
   color: @fg;
   font-weight: 600;
 }
-
-.battery-panel progressbar trough,
-.battery-panel progressbar progress {
-  min-height: 6px;
-  border: none;
-  border-radius: 999px;
-  box-shadow: none;
-}
-
-.battery-panel progressbar trough { background: @elevated; }
-.battery-panel progressbar progress { background: @accent; }
 
 button.battery-profile-link {
   padding: 6px 9px;

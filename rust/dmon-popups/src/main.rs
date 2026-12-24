@@ -14,6 +14,7 @@ mod arrivals;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/audio_levels.rs"]
 mod audio_levels;
+mod batterybar;
 mod batterypanel;
 mod bluetooth;
 mod calendar;
