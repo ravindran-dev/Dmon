@@ -1,0 +1,30 @@
+{
+  "id": "dusk",
+  "name": "Dmon Dusk",
+  "mode": "dark",
+  "description": "Quiet plum evening with a dusty rose accent.",
+  "glass": 0.8,
+  "wallpaper": ["#0F0B13", "#3B2A45", "#9A6C86", "#F0D6DC"],
+  "colors": {
+    "bg0": "#100D14",
+    "bg1": "#17131C",
+    "surface": "#201A27",
+    "elevated": "#2A2332",
+    "border": "#3A3145",
+    "faint": "#5D5169",
+    "fg": "#F3EEF5",
+    "fg2": "#BCB0C4",
+    "fg3": "#A297AB",
+    "accent": "#E3A6B8",
+    "accent_hover": "#EFBFCC",
+    "on_accent": "#25101A",
+    "success": "#8FCFA8",
+    "warning": "#E8C58A",
+    "error": "#F08A8F",
+    "info": "#9DB4EE",
+    "magenta": "#CDA2E6",
+    "cyan": "#8CCBD3",
+    "overlay": "#FFFFFF",
+    "shadow": "#000000"
+  }
+}

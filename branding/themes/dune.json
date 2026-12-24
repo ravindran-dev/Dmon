@@ -1,0 +1,30 @@
+{
+  "id": "dune",
+  "name": "Dmon Dune",
+  "mode": "dark",
+  "description": "Soft stone at dawn with a pale sand-gold accent.",
+  "glass": 0.8,
+  "wallpaper": ["#12110F", "#4A443B", "#A8997F", "#F2E8D3"],
+  "colors": {
+    "bg0": "#121110",
+    "bg1": "#1A1917",
+    "surface": "#23211E",
+    "elevated": "#2D2A26",
+    "border": "#3D3933",
+    "faint": "#645E54",
+    "fg": "#F3EFE8",
+    "fg2": "#BBB4A8",
+    "fg3": "#A39C90",
+    "accent": "#DCC296",
+    "accent_hover": "#EAD5B1",
+    "on_accent": "#1F180B",
+    "success": "#A3C78F",
+    "warning": "#E9B872",
+    "error": "#E88F80",
+    "info": "#9BB8D9",
+    "magenta": "#CFA6C6",
+    "cyan": "#93C7BF",
+    "overlay": "#FFFFFF",
+    "shadow": "#000000"
+  }
+}

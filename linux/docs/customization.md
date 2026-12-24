@@ -3,7 +3,7 @@
 ## Themes
 
     dmon theme list
-    dmon theme apply cyberpunk        # cyberpunk, void, aurora, carbon, frost, amoled, ember, minimal, ...
+    dmon theme apply cyberpunk        # cyberpunk, void, aurora, carbon, frost, amoled, ember, dusk, dune, minimal, ... (or Super+S)
     dmon theme preview frost
 
 Themes are JSON token files (`/usr/share/dmon/themes`, schema

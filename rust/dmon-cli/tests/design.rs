@@ -26,7 +26,7 @@ fn contrast(c: &Map<String, Value>, ink: &str, paper: &str) -> f64 {
 
 #[test]
 fn official_themes_are_complete() {
-    assert_eq!(themes(), ["amoled", "aurora", "carbon", "clay", "cyberpunk", "ember", "frost", "minimal", "mono", "void"]);
+    assert_eq!(themes(), ["amoled", "aurora", "carbon", "clay", "cyberpunk", "dune", "dusk", "ember", "frost", "minimal", "mono", "void"]);
     let wanted: BTreeSet<&str> = "bg0 bg1 surface elevated border faint fg fg2 fg3 accent accent_hover on_accent success \
         warning error info magenta cyan overlay shadow".split_whitespace().collect();
     let hex = Regex::new("^#[0-9A-Fa-f]{6}$").unwrap();

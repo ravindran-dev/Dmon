@@ -34,7 +34,7 @@ Sway, with SwayFX support where available.
 
 | Component | What it is |
 | --- | --- |
-| **Dmon Design System** | One token set (`branding/themes/*.json`) driving every surface. 7 themes: Void (default), Frost, AMOLED, Aurora, Carbon, Ember, Mono. All pass WCAG AA for body text. |
+| **Dmon Design System** | One token set (`branding/themes/*.json`) driving every surface. 12 themes: Void (default), AMOLED, Aurora, Carbon, Cyberpunk, Dune, Dusk, Ember, Minimal, Mono, and the light Clay and Frost. `Super+S` opens the picker. All pass WCAG AA for body text. |
 | **Dmon Genesis** | GRUB boot menu with Inter typography, a live countdown, and a shared wallpaper with Dmon Gate. |
 | **Dmon Gate** | SDDM login theme with translucent panels, keyboard navigation, and a session picker. |
 | **Dmon Awakening** | Plymouth boot splash: a point of light, the lion's lime mane gathering, the lion wiping in around it, then a four-segment loader for as long as boot actually runs. Shutdown/reboot splash, LUKS prompt, Esc for verbose boot. |

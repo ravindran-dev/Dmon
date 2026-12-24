@@ -29,7 +29,8 @@ decoration, never body text.
 ## Themes
 Void (default) · Frost (light; lime deepened to `#4F7A00` for contrast on
 white) · AMOLED (true black) · Aurora (night blue, aurora green) · Carbon
-(neutral graphite, lime) · Ember (warm, orange) · Mono (monochrome; the former
+(neutral graphite, lime) · Ember (warm, orange) ·
+Dusk (muted plum, dusty rose) · Dune (soft stone, sand gold) · Mono (monochrome; the former
 GRAPHITE look).
 
 The bundled themes provide at least 4.5:1 contrast for text and status
