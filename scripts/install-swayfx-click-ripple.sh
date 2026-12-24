@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Dmon's SwayFX 0.6.1: click ripple, window dragging and smooth motion.
+# Build Dmon's SwayFX 0.6.1: click ripple, window dragging, its cursor and smooth motion.
 set -euo pipefail
 scripts="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 packages="$scripts/../linux/packages/swayfx"
@@ -16,7 +16,8 @@ mkdir "$work/source"
 git -C "$work/upstream" archive HEAD | tar -x -C "$work/source"
 git -C "$work/source" apply --whitespace=error \
   "$scripts/swayfx-click-ripple.patch" "$packages/dmon-workspace-drop.patch" \
-  "$packages/dmon-drag-style.patch" "$packages/dmon-motion.patch"
+  "$packages/dmon-drag-style.patch" "$packages/dmon-motion.patch" \
+  "$packages/dmon-drag-cursor.patch"
 meson setup --prefix=/usr --sysconfdir=/etc --buildtype=release --wrap-mode=nodownload \
   -Dsd-bus-provider=libsystemd -Dman-pages=disabled -Dwerror=false "$work/build" "$work/source"
 meson compile -C "$work/build" -j 4 sway

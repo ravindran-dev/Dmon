@@ -1,0 +1,95 @@
+diff --git a/include/sway/input/seat.h b/include/sway/input/seat.h
+index 131ed48..454f43e 100644
+--- a/include/sway/input/seat.h
++++ b/include/sway/input/seat.h
+@@ -266,6 +266,9 @@ void drag_icons_update_position(struct sway_seat *seat);
+ enum wlr_edges find_resize_edge(struct sway_container *cont,
+ 		struct wlr_surface *surface, struct sway_cursor *cursor);
+ 
++bool find_move_edge(struct sway_container *cont,
++		struct wlr_surface *surface, struct sway_cursor *cursor);
++
+ void seatop_begin_default(struct sway_seat *seat);
+ 
+ void seatop_begin_down(struct sway_seat *seat, struct sway_container *con,
+diff --git a/sway/input/cursor.c b/sway/input/cursor.c
+index bbfeb6c..dcfd68e 100644
+--- a/sway/input/cursor.c
++++ b/sway/input/cursor.c
+@@ -168,7 +168,9 @@ void cursor_update_image(struct sway_cursor *cursor,
+ 	if (node && node->type == N_CONTAINER) {
+ 		// Try a node's resize edge
+ 		enum wlr_edges edge = find_resize_edge(node->sway_container, NULL, cursor);
+-		if (edge == WLR_EDGE_NONE) {
++		if (find_move_edge(node->sway_container, NULL, cursor)) {
++			cursor_set_image(cursor, "move", NULL);
++		} else if (edge == WLR_EDGE_NONE) {
+ 			cursor_set_image(cursor, "default", NULL);
+ 		} else if (container_is_floating(node->sway_container)) {
+ 			cursor_set_image(cursor, wlr_xcursor_get_resize_name(edge), NULL);
+diff --git a/sway/input/seatop_default.c b/sway/input/seatop_default.c
+index 85c28dd..518079d 100644
+--- a/sway/input/seatop_default.c
++++ b/sway/input/seatop_default.c
+@@ -117,6 +117,17 @@ enum wlr_edges find_resize_edge(struct sway_container *cont,
+ 	return edge;
+ }
+ 
++/**
++ * Whether the cursor is over the top border, which drags the window.
++ * The corners still resize.
++ */
++bool find_move_edge(struct sway_container *cont,
++		struct wlr_surface *surface, struct sway_cursor *cursor) {
++	return cont && find_edge(cont, surface, cursor) == WLR_EDGE_TOP &&
++		!container_is_fullscreen_or_child(cont) &&
++		(container_is_floating_or_child(cont) || config->tiling_drag);
++}
++
+ /**
+  * Return the mouse binding which matches modifier, click location, release,
+  * and pressed button state, otherwise return null.
+@@ -361,8 +372,7 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
+ 	uint32_t mod_resize_btn = config->floating_mod_inverse ? BTN_LEFT : BTN_RIGHT;
+ 	bool mod_move_btn_pressed = mod_pressed && button == mod_move_btn;
+ 	bool mod_resize_btn_pressed = mod_pressed && button == mod_resize_btn;
+-	bool top_border_move = edge == WLR_EDGE_TOP && !mod_pressed &&
+-		!is_fullscreen_or_child && (is_floating_or_child || config->tiling_drag);
++	bool top_border_move = !mod_pressed && find_move_edge(cont, surface, cursor);
+ 	bool titlebar_left_btn_pressed = (on_titlebar || top_border_move) && button == BTN_LEFT;
+ 
+ 	// Handle mouse bindings
+diff --git a/sway/input/seatop_move_floating.c b/sway/input/seatop_move_floating.c
+index ca1a41b..bf6f9b3 100644
+--- a/sway/input/seatop_move_floating.c
++++ b/sway/input/seatop_move_floating.c
+@@ -241,6 +241,6 @@ void seatop_begin_move_floating(struct sway_seat *seat,
+ 	container_raise_floating(con);
+ 	transaction_commit_dirty();
+ 
+-	cursor_set_image(cursor, "grab", NULL);
++	cursor_set_image(cursor, "move", NULL);
+ 	wlr_seat_pointer_notify_clear_focus(seat->wlr_seat);
+ }
+diff --git a/sway/input/seatop_move_tiling.c b/sway/input/seatop_move_tiling.c
+index a6ae67a..859f2f3 100644
+--- a/sway/input/seatop_move_tiling.c
++++ b/sway/input/seatop_move_tiling.c
+@@ -87,7 +87,7 @@ static void handle_motion_prethreshold(struct sway_seat *seat) {
+ 	// If the threshold has been exceeded, start the actual drag
+ 	if ((cx - sx) * (cx - sx) + (cy - sy) * (cy - sy) > threshold) {
+ 		e->threshold_reached = true;
+-		cursor_set_image(seat->cursor, "grab", NULL);
++		cursor_set_image(seat->cursor, "move", NULL);
+ 		dim_source(e);
+ 	}
+ }
+@@ -550,7 +550,7 @@ void seatop_begin_move_tiling(struct sway_seat *seat,
+ 	struct seatop_move_tiling_event *e = seat->seatop_data;
+ 	if (e) {
+ 		e->threshold_reached = true;
+-		cursor_set_image(seat->cursor, "grab", NULL);
++		cursor_set_image(seat->cursor, "move", NULL);
+ 		dim_source(e);
+ 	}
+ }
