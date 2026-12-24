@@ -10,9 +10,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
+import cairo
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -63,15 +65,27 @@ PHASES = {
     "starting": "Preparing microphone…",
     "armed": "Say “Jarvis” or “Ultron”",
     "listening": "Listening…",
+    "talking": "I’m listening…",
+    "group": "Group · say “Jarvis”",
+    "held": "Waiting for you…",
     "transcribing": "Transcribing…",
     "thinking": "Thinking…",
     "speaking": "Speaking…",
+    "approval": "Needs your OK",
     "stopping": "Stopping…",
 }
 ORB_STATES = {
     "starting": "hearing", "armed": "speaking", "listening": "hearing",
+    "talking": "hearing", "group": "speaking", "held": "hearing",
     "transcribing": "thinking", "thinking": "thinking", "speaking": "speaking",
+    "approval": "hearing",
 }
+AZURE_GREEN = bytes(round(255 * (value / 255) ** 1.3) for value in range(256))
+VOICES = (("jarvis", "Jarvis"), ("ultron", "Ultron"), ("natural", "Natural"))
+BRAINS = (("general", "Full · Qwen 4B"), ("fast", "Light · Qwen 2B"))
+ORB_SIZE = 192
+# PipeWire starts playing slightly after LocalMind announces the audio.
+PLAYBACK_DELAY = 0.1
 # OpenUltron's frames include low-opacity dark pixels around the hot core.
 # Fade that fringe out when compositing the animation over the desktop.
 ORB_ALPHA = bytes(round(alpha * min(1, max(0, (alpha - 44) / 106))) for alpha in range(256))
@@ -103,6 +117,17 @@ def install_style(colors):
         border: 1px solid alpha(#f34e32, .60); border-radius: 13px;
         padding: 4px 10px; margin: 0 5px 4px;
     }
+    #jarvis-highlight { background: transparent; }
+    #jarvis-ring {
+        border: 3px solid #35e0f0; border-radius: 12px; background: alpha(#35e0f0, .10);
+        box-shadow: 0 0 10px alpha(#35e0f0, .75);
+    }
+    #jarvis-hint {
+        color: #e8fbff; background: alpha(#061320, .95); border: 1px solid #35e0f0;
+        border-radius: 9px; padding: 3px 9px;
+    }
+    #jarvis-orb-status.jarvis { color: #e8f3ff; background: alpha(#061320, .93); border-color: alpha(#328ef3, .60); }
+    #jarvis-orb-status.approval { color: #fff2d2; background: #2b1c10; border-color: #ab7136; }
     #jarvis-orb-status.listening { color: #dcfff7; background: #102724; border-color: #429b89; }
     #jarvis-orb-status.thinking,
     #jarvis-orb-status.transcribing { color: #fff2d2; background: #2b1c10; border-color: #ab7136; }
@@ -297,6 +322,16 @@ class Assistant(Gtk.Application):
         self.reopen = False
         self.after_stop = None
         self.pending_action = None
+        self.pending_approval = None
+        self.levels = []
+        self.level_rate = 25
+        self.level_start = 0.0
+        self.orb_scale = 1.0
+        self.agent_running = False
+        self.conversing = False
+        self.highlight = self.highlight_timer = None
+        self.highlight_is_hint = False
+        self.steering = None
         self.settings = load_settings()
         self.orb_state = None
         self.animations = {}
@@ -392,6 +427,8 @@ class Assistant(Gtk.Application):
         self.confirm_row = Gtk.Box(spacing=7)
         self.confirm_button = self.button("", self.confirm_action)
         self.confirm_row.add(self.confirm_button)
+        self.allow_all_button = self.button("Allow all like this", lambda _button: self.answer_approval("all"))
+        self.confirm_row.add(self.allow_all_button)
         self.confirm_row.add(self.button("Cancel", self.cancel_action))
         self.card.add(self.confirm_row)
 
@@ -434,6 +471,7 @@ class Assistant(Gtk.Application):
         self.orb_status.set_ellipsize(Pango.EllipsizeMode.END)
         badge.add_overlay(self.orb_status)
         badge.set_overlay_pass_through(self.orb_status, True)
+        self.show_voice()
         self.window.show_all()
         self.card.hide()
         self.confirm_row.hide()
@@ -478,6 +516,10 @@ class Assistant(Gtk.Application):
             item = Gtk.CheckMenuItem(label=label, active=setting.get_active())
             item.connect("toggled", lambda item, setting=setting: setting.set_active(item.get_active()))
             self.menu.append(item)
+        for label, key, choices in (("Voice", "voice", VOICES), ("Brain", "brain", BRAINS)):
+            item = Gtk.MenuItem(label=label)
+            item.set_submenu(self.choice_menu(key, choices))
+            self.menu.append(item)
         microphone = Gtk.MenuItem(label="Microphone")
         microphone.set_submenu(self.microphone_menu())
         self.menu.append(microphone)
@@ -492,6 +534,35 @@ class Assistant(Gtk.Application):
         self.menu.show_all()
         self.menu.popup_at_widget(self.orb_button, Gdk.Gravity.NORTH_EAST, Gdk.Gravity.SOUTH_EAST, event)
         return True
+
+    def choice(self, key, choices):
+        value = self.settings.get(key)
+        return value if value in dict(choices) else choices[0][0]
+
+    def choice_menu(self, key, choices):
+        menu, first, selected = Gtk.Menu(), None, self.choice(key, choices)
+        items = []
+        for value, label in choices:
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(first, label)
+            first = first or item
+            item.set_active(value == selected)
+            menu.append(item)
+            items.append((item, value))
+        for item, value in items:
+            item.connect("toggled", lambda item, value=value: item.get_active() and self.change_choice(key, value))
+        return menu
+
+    def change_choice(self, key, value):
+        self.set_preference(key, value)
+        if key == "voice":
+            self.show_voice()
+
+    def show_voice(self):
+        style = self.orb_status.get_style_context()
+        if self.choice("voice", VOICES) == "jarvis":
+            style.add_class("jarvis")
+        else:
+            style.remove_class("jarvis")
 
     def microphone_menu(self):
         menu = Gtk.Menu()
@@ -554,7 +625,7 @@ class Assistant(Gtk.Application):
 
     def hide_chat(self, _widget=None):
         self.card.hide()
-        if self.pending_action:
+        if self.pending_action or self.pending_approval:
             self.cancel_action(None)
 
     def animate_orb(self, state):
@@ -582,17 +653,45 @@ class Assistant(Gtk.Application):
                     pass
         self.orb.set_from_icon_name("audio-input-microphone-symbolic", Gtk.IconSize.DIALOG)
 
+    def play_levels(self, event):
+        levels = event.get("levels")
+        rate = event.get("rate")
+        if isinstance(levels, list) and isinstance(rate, int) and rate > 0:
+            self.levels = [level for level in levels if isinstance(level, (int, float))]
+            self.level_rate = rate
+            self.level_start = time.monotonic() + PLAYBACK_DELAY
+
+    def voice_scale(self):
+        """Orb size for this frame, following the loudness of the reply being played."""
+        target = 1.0
+        if self.phase == "speaking" and self.levels:
+            index = int((time.monotonic() - self.level_start) * self.level_rate)
+            level = self.levels[index] if 0 <= index < len(self.levels) else 0
+            target = 0.76 + 0.24 * min(1, max(0, level))
+        # Grow quickly on a syllable and settle more slowly, like a VU meter.
+        self.orb_scale += (target - self.orb_scale) * (0.65 if target > self.orb_scale else 0.3)
+        return self.orb_scale
+
     def render_orb(self):
         frame = self.orb_frames.get_pixbuf()
         if frame.get_has_alpha():
             pixels = bytearray(frame.get_pixels())
+            if self.choice("voice", VOICES) == "jarvis" and self.orb_state != "error":
+                # The artwork glows red. Moving that glow to blue and green makes Jarvis azure.
+                red = pixels[0::4]
+                pixels[0::4], pixels[1::4], pixels[2::4] = pixels[2::4], red.translate(AZURE_GREEN), red
             pixels[3::4] = pixels[3::4].translate(ORB_ALPHA)
             frame = GdkPixbuf.Pixbuf.new_from_bytes(
                 GLib.Bytes.new(pixels), frame.get_colorspace(), True, 8,
                 frame.get_width(), frame.get_height(), frame.get_rowstride(),
             )
+        size = round(ORB_SIZE * self.voice_scale())
+        if size < ORB_SIZE - 1:
+            frame = frame.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
         self.orb.set_from_pixbuf(frame)
         delay = self.orb_frames.get_delay_time()
+        if self.phase == "speaking" and self.levels:
+            delay = 33
         if delay >= 0:
             self.orb_tick = GLib.timeout_add(max(15, delay), self.advance_orb)
 
@@ -624,18 +723,26 @@ class Assistant(Gtk.Application):
             tip = "Click again to send the recording"
         elif phase == "speaking":
             tip = "Click to interrupt and talk"
+        elif phase in {"talking", "group", "held"}:
+            tip = "Just talk · Click to end the conversation"
         self.orb_button.set_tooltip_text(message if error else tip)
         if phase == "listening":
             self.talk.set_label("Send voice")
         elif phase == "speaking":
             self.talk.set_label("Interrupt")
-        elif phase in {"starting", "transcribing", "thinking"}:
+        elif phase in {"starting", "transcribing", "thinking", "approval"}:
             self.talk.set_label("Stop")
+        elif phase in {"talking", "group", "held"}:
+            self.talk.set_label("End")
         else:
             self.talk.set_label("Talk")
         self.talk.set_sensitive(phase != "stopping")
         self.orb_button.set_sensitive(self.talk.get_sensitive())
-        self.ask.set_sensitive(phase not in {"thinking", "speaking", "stopping"})
+        # While a task runs, typing corrects it instead of starting another.
+        self.ask.set_sensitive(self.agent_running and phase != "stopping"
+                               or phase not in {"thinking", "speaking", "approval", "stopping"})
+        self.entry.set_placeholder_text(
+            "Correct Jarvis…" if self.agent_running and not self.conversing else "Ask Jarvis…")
         self.entry.set_sensitive(self.ask.get_sensitive())
 
     def show_turn(self, prompt="", reply=""):
@@ -661,6 +768,7 @@ class Assistant(Gtk.Application):
         if self.menu:
             self.menu.destroy()
             self.menu = None
+        self.end_agent()
         for process in (self.job, self.prepare_process):
             if process and process.poll() is None:
                 self.terminate(process)
@@ -722,7 +830,7 @@ class Assistant(Gtk.Application):
             return
         try:
             process = subprocess.Popen(
-                [executable, "desktop-prepare"], env=env, stdin=subprocess.DEVNULL,
+                [executable, "desktop-prepare", self.choice("brain", BRAINS)], env=env, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True,
                 text=True, encoding="utf-8", errors="replace",
             )
@@ -749,11 +857,14 @@ class Assistant(Gtk.Application):
             after()
             return
         self.after_stop = after
+        self.end_agent()
+        self.clear_approval()
         self.set_phase("stopping")
         self.terminate(self.job)
 
     def run_job(self, arguments, done, text=None, progress=None, capture=False, *, program=None, cwd=None):
         env = jarvis_environment()
+        env["LOCALMIND_VOICE_STYLE"] = self.choice("voice", VOICES)
         if isinstance(target := self.settings.get("microphone"), str):
             if target:
                 env["LOCALMIND_MIC_TARGET"] = target
@@ -822,6 +933,10 @@ class Assistant(Gtk.Application):
             return
         self.job = None
         self.job_thread = None
+        self.levels = []
+        # A hint for the user outlasts the reply that explains it.
+        self.end_agent(keep_hint=not self.after_stop)
+        self.clear_approval()
         if self.after_stop:
             after, self.after_stop = self.after_stop, None
             after()
@@ -845,13 +960,16 @@ class Assistant(Gtk.Application):
             self.confirm_row.hide()
             self.pending_action = None
             self.stop(lambda: self.listen(wake=False))
-        elif self.phase == "listening" and self.job:
+        elif self.phase == "listening" and self.job and not self.conversing:
             try:
                 self.job.stdin.write("finish\n")
                 self.job.stdin.flush()
             except (BrokenPipeError, ValueError):
                 return
             self.set_phase("transcribing")
+        elif self.conversing and self.phase in {"speaking", "thinking"}:
+            # The conversation stays open, so they can talk straight away.
+            self.send_to_task({"interrupt": True})
         elif self.phase == "speaking":
             self.stop(lambda: self.listen(wake=False))
         else:
@@ -899,6 +1017,9 @@ class Assistant(Gtk.Application):
         prompt = self.entry.get_text().strip()
         if prompt and self.ask.get_sensitive():
             self.entry.set_text("")
+            if self.agent_running:
+                self.steer(prompt)
+                return
             self.stop(lambda: self.submit(prompt))
 
     def submit(self, prompt, *, spoken=False):
@@ -912,9 +1033,6 @@ class Assistant(Gtk.Application):
         command = normalized.casefold()
         if command.removeprefix("please ").removesuffix(" please") in ADMIN_REQUESTS:
             self.request_action("Administrator terminal", "admin-terminal")
-            return
-        if command in {"what time is it", "tell me the time", "what's the time"}:
-            self.answer(prompt, datetime.now().strftime("It’s %I:%M %p.").replace(" 0", " "), follow_up=spoken)
             return
         power = command.removesuffix(" the computer").removesuffix(" the pc").removesuffix(" my pc")
         if power in POWER:
@@ -930,22 +1048,11 @@ class Assistant(Gtk.Application):
             else:
                 self.window.close()
             return
-        if match := OPEN_REQUEST.fullmatch(normalized):
-            name = re.sub(r"(?:\s+for me)?(?:,?\s+please)?$", "", match[1], flags=re.IGNORECASE).strip(" \"“”")
-            workspace = self.settings.get("workspace") or Path.home()
-            try:
-                if name.casefold().startswith("file "):
-                    reply = open_file(name[5:].strip(), workspace)
-                elif "/" in name:
-                    reply = open_file(name, workspace)
-                else:
-                    reply = launch_app(name)
-            except (OSError, ValueError, GLib.Error) as error:
-                self.show_turn(prompt, str(error))
-                self.card.show()
-                self.ready()
-            else:
-                self.answer(prompt, reply, follow_up=spoken)
+        if reply := self.quick_answer(prompt):
+            self.answer(prompt, reply, follow_up=spoken)
+            return
+        if spoken and self.speech.get_active():
+            self.converse(prompt)
             return
         if not self.speech.get_active():
             self.card.show()
@@ -955,7 +1062,21 @@ class Assistant(Gtk.Application):
 
         def progress(event):
             nonlocal speech_error
-            if event.get("event") == "loading_model":
+            if event.get("event") == "speech_audio":
+                self.play_levels(event)
+                if not self.pending_approval:
+                    self.set_phase("speaking")
+            elif event.get("event") == "approval":
+                self.ask_approval(event)
+            elif event.get("event") == "pointer":
+                self.show_highlight(event)
+            elif event.get("event") == "step":
+                if self.phase != "speaking":
+                    self.set_phase("thinking")
+            elif event.get("event") == "tool":
+                self.clear_approval()
+                self.set_phase("thinking", str(event.get("detail") or "Working…"))
+            elif event.get("event") == "loading_model":
                 self.set_phase("thinking", "Loading local model…")
             elif event.get("event") == "token":
                 if not self.reply.get_text() and self.phase == "thinking":
@@ -963,9 +1084,12 @@ class Assistant(Gtk.Application):
                 self.reply.set_text(self.reply.get_text() + event["text"])
                 self.reply_scroll.show()
             elif event.get("event") == "speaking":
-                self.set_phase("speaking")
+                if not self.pending_approval:
+                    self.set_phase("speaking")
             elif event.get("event") == "speech_stopped":
-                self.set_phase("thinking", "Speech stopped.")
+                self.levels = []
+                if not self.pending_approval:
+                    self.set_phase("thinking", "Speech stopped.")
             elif event.get("event") == "speech_error":
                 speech_error = event["text"]
 
@@ -981,12 +1105,97 @@ class Assistant(Gtk.Application):
             else:
                 self.fail("Jarvis returned an empty reply.")
 
-        args = ["--desktop-lifecycle", "ask", "--stream-json", "--shared", "--prefer-fast", "--effort", "off"]
+        args = ["--desktop-lifecycle", "ask", "--stream-json", "--shared", "--agent",
+                "--model", self.choice("brain", BRAINS), "--effort", "off"]
         if spoken:
             args += ["--max-tokens", "160"]
         if self.speech.get_active():
             args.append("--speak")
-        self.run_job([*args, "--", prompt], done, progress=progress)
+        self.agent_running = True
+        self.set_phase("thinking")
+        self.run_job([*args, "--", prompt], done, progress=progress, capture=True)
+        if self.job and self.wake.get_active():
+            self.listen_for_corrections()
+
+    def quick_answer(self, prompt):
+        """Things the desktop does by itself, without waiting for the model."""
+        normalized = prompt.strip().rstrip(" .?!")
+        if normalized.casefold() in {"what time is it", "tell me the time", "what's the time"}:
+            return datetime.now().strftime("It’s %I:%M %p.").replace(" 0", " ")
+        if not (match := OPEN_REQUEST.fullmatch(normalized)):
+            return None
+        name = re.sub(r"(?:\s+for me)?(?:,?\s+please)?$", "", match[1], flags=re.IGNORECASE).strip(" \"“”")
+        workspace = self.settings.get("workspace") or Path.home()
+        try:
+            if name.casefold().startswith("file "):
+                return open_file(name[5:].strip(), workspace)
+            return open_file(name, workspace) if "/" in name else launch_app(name)
+        except (OSError, ValueError, GLib.Error):
+            # Not an app or exact path. Let the agent work out what was meant.
+            return None
+
+    @staticmethod
+    def needs_desktop(prompt):
+        """Requests with their own confirmation or program, which end the conversation."""
+        command = prompt.strip().rstrip(" .?!").casefold()
+        power = command.removesuffix(" the computer").removesuffix(" the pc").removesuffix(" my pc")
+        return bool(HYDROGEN_REQUEST.fullmatch(prompt) or power in POWER
+                    or command.removeprefix("please ").removesuffix(" please") in ADMIN_REQUESTS
+                    or command in {"lock screen", "lock the screen", "lock my computer"})
+
+    def converse(self, first):
+        """Keep one conversation open: Jarvis hears, thinks and speaks at the same time."""
+        turn = {"prompt": first, "reply": ""}
+
+        def progress(event):
+            kind = event.get("event")
+            if kind == "turn":
+                turn.update(prompt=str(event["text"]), reply="")
+                self.show_turn(turn["prompt"])
+                if event["id"] == 1:
+                    return
+                if self.needs_desktop(turn["prompt"]):
+                    prompt = turn["prompt"]
+                    self.stop(lambda: self.submit(prompt, spoken=True))
+                    return
+                reply = self.quick_answer(turn["prompt"])
+                self.send_to_task({"turn": event["id"], "handled": bool(reply), "say": reply})
+            elif kind == "token":
+                turn["reply"] += event["text"]
+                if not self.pending_approval:
+                    self.show_turn(turn["prompt"], turn["reply"])
+            elif kind == "reply":
+                turn["reply"] = str(event["text"])
+                if not self.pending_approval:
+                    self.show_turn(turn["prompt"], turn["reply"])
+            elif kind == "approval":
+                self.ask_approval(event)
+            elif kind == "pointer":
+                self.show_highlight(event)
+            elif kind == "speech_audio":
+                self.play_levels(event)
+            elif kind in {"tool", "steered"}:
+                self.clear_approval()
+                self.set_phase("thinking", str(event.get("detail") or "Changing course…"))
+            elif kind == "turn_error":
+                self.clear_approval()
+                self.set_phase("thinking", str(event["text"]))
+            elif kind == "listening":
+                self.clear_approval()
+                self.levels = []
+                self.set_phase("group" if event.get("group") else "talking")
+            elif kind == "hearing" and not self.pending_approval:
+                self.levels = []
+                self.set_phase("listening")
+            elif kind in {"thinking", "speaking", "held"} and not self.pending_approval:
+                self.set_phase(kind)
+
+        self.set_phase("thinking")
+        self.run_job(
+            ["--desktop-lifecycle", "talk", "--stream-json", "--host", "--model", self.choice("brain", BRAINS), "--", first],
+            lambda _event: self.ready(), progress=progress, capture=True,
+        )
+        self.agent_running = self.conversing = bool(self.job)
 
     def run_hydrogen(self, prompt, request, *, spoken=False):
         project = self.settings.get("workspace")
@@ -1020,7 +1229,10 @@ class Assistant(Gtk.Application):
         self.show_turn(prompt, reply)
         if self.speech.get_active():
             self.set_phase("speaking")
-            self.run_job(["voice", "say"], lambda _event: self.ready(follow_up=follow_up), text=reply)
+            self.run_job(
+                ["voice", "say"], lambda _event: self.ready(follow_up=follow_up), text=reply,
+                progress=lambda event: event.get("event") == "speech_audio" and self.play_levels(event),
+            )
         else:
             self.card.show()
             self.ready(follow_up=follow_up)
@@ -1032,6 +1244,7 @@ class Assistant(Gtk.Application):
         def confirm():
             self.pending_action = action
             self.confirm_button.set_label("Open terminal" if action == "admin-terminal" else label)
+            self.allow_all_button.hide()
             self.confirm_row.show()
             question = "Open a root shell in your terminal?" if action == "admin-terminal" else f"{label} this computer?"
             self.set_phase("idle", question)
@@ -1040,12 +1253,169 @@ class Assistant(Gtk.Application):
 
         self.stop(confirm)
 
+    def send_to_task(self, message):
+        try:
+            self.job.stdin.write(json.dumps(message) + "\n")
+            self.job.stdin.flush()
+        except (AttributeError, BrokenPipeError, ValueError):
+            return False
+        return True
+
+    def steer(self, text):
+        """Correct the running task. A correction also declines a waiting action."""
+        if self.conversing:
+            self.send_to_task({"steer": text})
+            return
+        if re.fullmatch(r"(?:please )?(?:stop|cancel|abort|never ?mind)(?: (?:it|that|now|the task))?", text.casefold().strip(" .!?")):
+            self.stop(self.ready)
+        elif self.send_to_task({"steer": text}):
+            self.clear_approval()
+            self.transcript.set_text(text)
+            self.transcript.show()
+            self.set_phase("thinking", "Changing course…")
+
+    def listen_for_corrections(self):
+        """Hear “Jarvis, …” while a task runs, on a second local listener."""
+        env = jarvis_environment()
+        if target := self.settings.get("microphone"):
+            env["LOCALMIND_MIC_TARGET"] = str(target)
+        try:
+            process = subprocess.Popen(
+                [launcher(env["PATH"]), "voice", "listen", "--wake"], env=env, start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, encoding="utf-8", errors="replace",
+            )
+        except (OSError, TypeError):
+            return
+        self.steering = process
+
+        def heard(text):
+            if self.window and self.steering is process and self.agent_running:
+                self.steer(text)
+                if self.agent_running and self.wake.get_active():
+                    self.listen_for_corrections()
+
+        def read():
+            text = ""
+            with process.stdout:
+                for line in process.stdout:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict) and event.get("event") == "transcript":
+                        text = str(event.get("text") or "")
+            process.wait()
+            if text:
+                GLib.idle_add(heard, text)
+
+        threading.Thread(target=read, daemon=True).start()
+
+    def end_agent(self, keep_hint=False):
+        self.agent_running = self.conversing = False
+        if not (keep_hint and self.highlight_is_hint):
+            self.hide_highlight()
+        process, self.steering = self.steering, None
+        if process and process.poll() is None:
+            self.terminate(process)
+
+    def show_highlight(self, event):
+        """Ring the control Jarvis is using. Clicks pass straight through it."""
+        self.hide_highlight()
+        try:
+            x, y, width, height = (int(event[key]) for key in ("x", "y", "w", "h"))
+        except (KeyError, TypeError, ValueError):
+            return
+        if not GtkLayerShell.is_supported() or width <= 0 or height <= 0:
+            return
+        display = Gdk.Display.get_default()
+        monitor = display.get_monitor_at_point(x + width // 2, y + height // 2)
+        area = monitor.get_geometry()
+        window = Gtk.Window(name="jarvis-highlight")
+        window.set_visual(window.get_screen().get_rgba_visual())
+        window.set_app_paintable(True)
+        GtkLayerShell.init_for_window(window)
+        GtkLayerShell.set_namespace(window, APP_ID + ".highlight")
+        GtkLayerShell.set_layer(window, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_monitor(window, monitor)
+        GtkLayerShell.set_exclusive_zone(window, -1)
+        pad = 14
+        for edge, margin in ((GtkLayerShell.Edge.LEFT, x - area.x - pad), (GtkLayerShell.Edge.TOP, y - area.y - pad)):
+            GtkLayerShell.set_anchor(window, edge, True)
+            GtkLayerShell.set_margin(window, edge, margin)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        ring = Gtk.Box(name="jarvis-ring", margin=pad - 5, halign=Gtk.Align.START)
+        ring.set_size_request(width + 10, height + 10)
+        box.add(ring)
+        hold = event.get("hold")
+        if hold and event.get("label"):
+            hint = Gtk.Label(label=str(event["label"]), name="jarvis-hint", halign=Gtk.Align.START, margin_start=pad - 5)
+            hint.set_line_wrap(True)
+            hint.set_width_chars(min(len(hint.get_text()), 36))
+            hint.set_max_width_chars(36)
+            box.add(hint)
+        window.add(box)
+        window.show_all()
+        window.input_shape_combine_region(cairo.Region())
+        self.highlight = window
+        self.highlight_is_hint = bool(hold)
+        seconds = hold if isinstance(hold, (int, float)) else 1.5
+        # A waiting question keeps its highlight until it is answered.
+        self.highlight_timer = GLib.timeout_add(int(seconds * 1000), self.expire_highlight)
+
+    def expire_highlight(self):
+        if self.pending_approval:
+            return GLib.SOURCE_CONTINUE
+        self.highlight_timer = None
+        self.hide_highlight()
+        return GLib.SOURCE_REMOVE
+
+    def hide_highlight(self):
+        if self.highlight_timer is not None:
+            GLib.source_remove(self.highlight_timer)
+            self.highlight_timer = None
+        if self.highlight:
+            self.highlight.destroy()
+            self.highlight = None
+
+    def ask_approval(self, event):
+        """Show what the agent wants to do. Only a click can allow it, never a heard "yes"."""
+        self.pending_approval = event["id"]
+        detail = event.get("detail") or ""
+        self.reply.set_text(event["summary"] + "?" + (f"\n\n{detail}" if detail else ""))
+        self.reply_scroll.show()
+        self.confirm_button.set_label("Allow")
+        self.allow_all_button.set_visible(event.get("undoable") is True)
+        self.confirm_row.show()
+        self.card.show()
+        self.set_phase("approval")
+
+    def clear_approval(self):
+        if self.pending_approval:
+            self.pending_approval = None
+            self.confirm_row.hide()
+            self.reply.set_text("")
+
+    def answer_approval(self, decision):
+        approval = self.pending_approval
+        self.clear_approval()
+        if not approval or not self.job:
+            return
+        if self.send_to_task({"id": approval, "decision": decision}):
+            self.set_phase("thinking")
+
     def cancel_action(self, _button):
+        if self.pending_approval:
+            self.answer_approval("no")
+            return
         self.pending_action = None
         self.confirm_row.hide()
         self.ready()
 
     def confirm_action(self, _button):
+        if self.pending_approval:
+            self.answer_approval("yes")
+            return
         action, self.pending_action = self.pending_action, None
         self.confirm_row.hide()
         if not action:
