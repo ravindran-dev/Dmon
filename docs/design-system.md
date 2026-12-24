@@ -89,12 +89,15 @@ closes the previous popup before the next one appears. Network Speed opens
 under the Network control and starts only on demand.
 
 ## Logo
-The mark is the Dmon lion: a roaring lion head in black, white and lime
-(`#0A090B`, `#FFFFFF`, `#B7F907`). The artwork is `assets/brand/source/dmon-lion.png`;
-`scripts/trace-lion.py` (needs potrace) traces it into vector layers in
-`rust/dmon-build/assets/lion.svg`, and `rust/dmon-build/src/logo.rs` draws every
-asset from those layers. `rust/dmon-build/run.sh brand` builds everything in
-`assets/brand/`:
+The mark is the Dmon lion: a roaring lion head in shaded silver and black with
+a lime outline. The artwork is `assets/brand/source/dmon-lion.png`.
+`rust/dmon-build/run.sh trace-logo` cuts it out (`rust/dmon-build/assets/lion.png`,
+used wherever the lion is in full colour) and traces its flat shapes
+(`assets/lion.svg` beside it, for one colour and for small sizes).
+`rust/dmon-build/src/logo.rs` draws every asset from those two.
+
+To change the logo, replace the artwork and run `trace-logo`, then `brand`,
+`plymouth` and `genesis`. `brand` builds everything in `assets/brand/`:
 
 - `svg/dmon-mark*.svg`: dark and light (both the full-colour lion), white,
   black, accent, small (16-32 px: thin slivers dropped so it stays readable)
@@ -102,10 +105,10 @@ asset from those layers. `rust/dmon-build/run.sh brand` builds everything in
 - `svg/dmon-lockup-{horizontal,vertical}[-light].svg`, `dmon-lockup-vertical-tagline.svg`, `dmon-wordmark*.svg`
 - `svg/dmon-app-icon.svg`, `favicon.svg`, `favicon.ico`, `svg/dmon-awakening.svg` (animated, honours reduced motion)
 - `png/{app-icon,mark,mark-light}/…-{16…1024}.png`, `png/tray/`, `png/mono/`, `png/lockup/`
-- `ascii/dmon.txt`, `ascii/dmon-fastfetch.txt`: generated from the vector, not hand-drawn
+- `ascii/dmon.txt`, `ascii/dmon-fastfetch.txt`: generated from the logo, not hand-drawn
 
 Do: keep clear space of a tenth of the lion's height around it; show it in
 its own colours (the one-colour marks are for places that need one colour);
 use the small mark at 32 px and below. Don't: recolour parts of the lion to a
-theme, add glow/neon outlines, rotate, mirror or skew it, or put the mark on
+theme, add more glow or outlines, rotate, mirror or skew it, or put the mark on
 every notification.

@@ -515,7 +515,11 @@ impl Core {
     fn extension_stop(&self, id: &Value) -> Answer {
         let running = id.as_str().and_then(|id| locked(&self.children).get(id).cloned()).filter(Running::alive);
         running.ok_or_else(|| bad("extension is not running"))?.stop();
-        locked(&self.tokens).retain(|_, g| *id != g.extension);
+        // it may have been started again meanwhile: that run keeps its token
+        let children = locked(&self.children);
+        if !id.as_str().and_then(|id| children.get(id)).is_some_and(Running::alive) {
+            locked(&self.tokens).retain(|_, g| *id != g.extension);
+        }
         Ok(json!({"stopped": id}))
     }
 

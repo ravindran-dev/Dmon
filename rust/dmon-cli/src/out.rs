@@ -157,14 +157,19 @@ pub fn write_changed(path: &Path, text: &str) -> std::io::Result<()> {
     if std::fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
         return Ok(());
     }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".dmon-tmp");
-    let staged = path.with_file_name(name);
-    std::fs::write(&staged, text)?;
-    if let Ok(meta) = path.metadata() {
-        std::fs::set_permissions(&staged, meta.permissions())?;
+    let staged = crate::util::staged_path(path);
+    let write = || {
+        std::fs::write(&staged, text)?;
+        if let Ok(meta) = path.metadata() {
+            std::fs::set_permissions(&staged, meta.permissions())?;
+        }
+        std::fs::rename(&staged, path)
+    };
+    let done = write();
+    if done.is_err() {
+        let _ = std::fs::remove_file(&staged);
     }
-    std::fs::rename(&staged, path)
+    done
 }
 
 pub fn confirm(question: &str) -> bool {

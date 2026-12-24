@@ -10,13 +10,17 @@
 # and `off focus` leaves an exam alone that was started in the meantime.
 S="${XDG_CONFIG_HOME:-$HOME/.config}/sway"
 ST="${XDG_STATE_HOME:-$HOME/.local/state}/dmon"
-RT="${XDG_RUNTIME_DIR:-/tmp}/dmon-exam"
+RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/dmon-exam"
 LOG="$ST/exam-focus.log"
 DMON="$(command -v dmon || printf '%s' "$HOME/.local/bin/dmon")"
 mkdir -p "$ST"
 kind=exam autolock=off muted=no
 # shellcheck source=/dev/null
-[ -f "$RT" ] && . "$RT"
+# the Hub, the timer and the keyboard may all switch it: one at a time
+exec 9>"$RT.lock"
+flock -w 10 9 || { echo "exam mode is being changed" >&2; exit 1; }
+saved() { sed -n "s/^$1=//p" "$RT" | head -n 1; }   # read, never run, the file
+if [ -f "$RT" ]; then kind="$(saved kind)" autolock="$(saved autolock)" muted="$(saved muted)"; fi
 
 case "$1" in
 on)
@@ -37,7 +41,7 @@ on)
     exit 0
   fi
   [ "$autolock" = on ] && "$DMON" autolock off >/dev/null 2>&1
-  setsid -f sh -c 'echo $$ > "$2"; exec "$0" exam-log "$1"' "$S/dmon-run.sh" "$LOG" "$RT.pid" >/dev/null 2>&1
+  setsid -f sh -c 'echo $$ > "$2"; exec "$0" exam-log "$1"' "$S/dmon-run.sh" "$LOG" "$RT.pid" >/dev/null 2>&1 9>&-
   echo "exam mode ON: focus-steal blocked, notifications muted, auto-lock off (log: $LOG)"
   ;;
 off)

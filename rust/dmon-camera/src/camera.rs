@@ -534,15 +534,28 @@ impl Drop for Camera {
     }
 }
 
+/// How long an encoder may take to finish a clip.
+const FINISH_LIMIT: Duration = Duration::from_secs(20);
+
 /// Close the encoder's input and wait for it to write the container.
 fn finish_segment(mut segment: Segment) -> bool {
-    let _ = segment.writer.join();
+    // An encoder that stopped reading would keep the writer waiting for ever:
+    // the kill below then frees it.
+    let begun = Instant::now();
+    while !segment.writer.is_finished() && begun.elapsed() < FINISH_LIMIT {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if !segment.writer.is_finished() {
+        let _ = segment.child.kill();
+        let _ = segment.child.wait();
+        return false;
+    }
     let start = Instant::now();
     let mut interrupted = false;
     loop {
         match segment.child.try_wait() {
             Ok(Some(status)) => return status.success() || interrupted,
-            Ok(None) if start.elapsed() < Duration::from_secs(20) => {
+            Ok(None) if start.elapsed() < FINISH_LIMIT => {
                 // a live microphone keeps ffmpeg waiting for more
                 if !interrupted && start.elapsed() > Duration::from_millis(1500) {
                     system::interrupt(&segment.child, libc::SIGINT);
@@ -780,7 +793,12 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         camera.borrow_mut().select("test:").unwrap();
         camera.borrow_mut().enable(true).unwrap();
-        pump(1200);
+        for _ in 0..150 {
+            if camera.borrow().ready() && frames.get() > 5 {
+                break;
+            }
+            pump(100);
+        }
         assert!(camera.borrow().ready() && frames.get() > 5, "no frames");
         let encoding = encodings().into_iter().find(|e| e.label == "MP4 · H.264").expect("x264");
         camera

@@ -8,7 +8,7 @@ box.focus-panel {
 
 .focus-panel label.title { font-size: 13.5px; font-weight: 700; color: @fg; }
 .wifi-popup label.focus-clock { font-size: 40px; font-weight: 700; color: @fg; }
-.wifi-popup label.focus-note { font-size: 11px; color: @fg2; }
+.wifi-popup label.focus-note { font-size: 11.5px; color: @fg2; }
 .wifi-popup label.focus-label { font-size: 12.5px; font-weight: 700; }
 .wifi-popup label.focus-error { font-size: 11px; color: @error; }
 
@@ -25,7 +25,7 @@ box.focus-panel {
 .wifi-popup button.focus-button,
 .wifi-popup button.focus-site {
   background-color: @surface;
-  border: 1px solid alpha(@border, 0.85);
+  border: 1px solid @pill_border;
   border-radius: 10px;
   padding: 6px 8px;
 }
@@ -38,13 +38,14 @@ box.focus-panel {
 .wifi-popup button.focus-primary:hover { background-color: @accent_hover; }
 .wifi-popup button.focus-button:disabled { opacity: 0.5; }
 .wifi-popup button.focus-site { border-radius: 999px; padding: 2px 8px; }
-.wifi-popup button.focus-site label { font-size: 11px; color: @fg2; }
+.wifi-popup button.focus-site label { font-size: 11.5px; color: @fg; }
+.wifi-popup button.focus-site:hover { border-color: alpha(@error, 0.65); }
 .focus-panel flowboxchild { padding: 0; background-color: transparent; }
 
 .wifi-popup entry {
   background-image: none;
   background-color: @surface;
-  border: 1px solid alpha(@border, 0.85);
+  border: 1px solid @pill_border;
   border-radius: 10px;
   padding: 5px 10px;
   box-shadow: none;

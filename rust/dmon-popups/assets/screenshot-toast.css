@@ -32,11 +32,14 @@ window, .toast-root {
   font-size: 11px;
 }
 .toast-thumb-wrap {
+  background-image: none;
   background-color: @bg0;
   border: 1px solid @border;
-  border-radius: 8px;
-  padding: 3px;
+  border-radius: 9px;
+  padding: 4px;
+  box-shadow: none;
 }
+.toast-thumb-wrap:hover { border-color: @accent; }
 .toast-thumb {
   border-radius: 5px;
 }

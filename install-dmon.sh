@@ -43,6 +43,8 @@ if [[ ${1:-} == --uninstall ]]; then
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-jarvis.png"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
   rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/dmon-gaming.png"
+  service="${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.gnome.NautilusPreviewer.service"
+  if grep -qs dmon-popups "$service"; then rm -f "$service"; fi
   rm -rf "$DATA" "$CFG/dmon/theme"
   rm -f "$CFG/sway/dmon-theme.conf" "$CFG/sway/dmon-theme-fx.conf" "$CFG/kitty/dmon-theme.conf" \
         "$CFG/foot/dmon-theme.ini" "$CFG/btop/themes/dmon.theme" "$CFG/fastfetch/dmon.jsonc" \
@@ -66,7 +68,7 @@ for p in "${REPO_PKGS[@]}"; do
   pacman -Qq "$p" >/dev/null 2>&1 || pacman -Qqs "^$p(-git)?\$" >/dev/null 2>&1 || missing+=("$p")
 done
 compositor="vanilla sway"
-sway --version 2>/dev/null | grep -qi swayfx && compositor="swayfx"
+grep -qi swayfx <<<"$(sway --version 2>/dev/null)" && compositor="swayfx"
 # What's RUNNING can differ from what's installed: right after `pacman -U
 # swayfx` the live session is still the old sway binary until you re-login.
 running="none"
@@ -179,7 +181,7 @@ put "$REPO/waybar/hotspot.rasi"              "$W/hotspot.rasi"
 put "$REPO/waybar/media-visualizer-cava.conf" "$W/media-visualizer-cava.conf"
 for i in "$REPO"/waybar/icons/*.svg; do put "$i" "$W/icons/$(basename "$i")"; done
 for s in "$REPO"/waybar/scripts/*; do [[ -f $s ]] && put "$s" "$W/scripts/$(basename "$s")" 755; done
-POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup profile-popup battery-popup shield-popup focus-popup tools-popup themes-popup)
+POPUPS=(wifi-popup bluetooth-popup volume-popup calendar-popup hotspot-popup wallpaper-popup notifications-popup media-popup power-popup netspeed-popup hub-popup launcher-popup gpu-popup clipboard-popup profile-popup battery-popup shield-popup focus-popup tools-popup themes-popup switcher-popup recorder-popup)
 for d in "${POPUPS[@]}"; do
   put "$REPO/waybar/$d/styles.css" "$W/$d/styles.css"
 done
@@ -193,8 +195,10 @@ for pair in hotspot/graphite-hotspot-helper:graphite-hotspot-helper hotspot/grap
 done
 cmp -s "$REPO/hotspot/90-graphite-hotspot.conf" /etc/NetworkManager/conf.d/90-graphite-hotspot.conf || stale=1
 for helper in dmon-shield dmon-focus-sites; do cmp -s "$REPO/shield/$helper" "/usr/local/libexec/$helper" || stale=1; done
+cmp -s "$REPO/rust/dmon-root/target/release/dmon-restore" /usr/local/libexec/dmon-restore || stale=1
+cmp -s "$REPO/restore/05-dmon-restore.hook" /etc/pacman.d/hooks/05-dmon-restore.hook || stale=1
 if ((stale)); then
-  note "root pieces (hotspot, firewall and focus helpers, power daemon) missing or outdated - install with:"
+  note "root pieces (hotspot, firewall and focus helpers, restore points, power daemon) missing or outdated - install with:"
   note "  sudo $REPO/install-root.sh"
 fi
 
@@ -258,6 +262,11 @@ sh "$REPO/files/install-nautilus-icons.sh"
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
 put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
 put "$REPO/applications/org.dmon.FormatWheel.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.FormatWheel.desktop"
+# Space in Files opens Dmon's quick look (D-Bus files know no $HOME)
+quicklook="$(mktemp)"
+sed "s|^Exec=.*|Exec=$HOME/.local/lib/dmon/dmon-popups quick-look|" "$REPO/applications/dbus/org.gnome.NautilusPreviewer.service" >"$quicklook"
+put "$quicklook" "${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/org.gnome.NautilusPreviewer.service" 644
+rm -f "$quicklook"
 put "$REPO/apps/dmon-jarvis/dmon-jarvis" "$HOME/.local/bin/dmon-jarvis" 755
 put "$REPO/applications/org.dmon.Jarvis.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Jarvis.desktop"
 for file in "$REPO/apps/dmon-jarvis/orb/"*; do
@@ -415,7 +424,7 @@ if [[ -n ${SWAYSOCK:-} ]] && swaymsg -t get_version >/dev/null 2>&1; then
     note "NOT reloading (it would reject swayfx.conf). Log out and pick"
     note "\"Dmon Desktop (SwayFX · hybrid GPU)\" at the login screen."
     pkill -USR2 -x waybar 2>/dev/null && say "waybar reloaded (bar changes are live)"
-  elif sway --validate -c "$CFG/sway/config" 2>&1 | grep -q 'ERROR'; then
+  elif grep -q 'ERROR' <<<"$(sway --validate -c "$CFG/sway/config" 2>&1)"; then
     note "config validation reported errors - NOT reloading:"
     sway --validate -c "$CFG/sway/config" 2>&1 | grep ERROR | sed 's/^/    /'
   else

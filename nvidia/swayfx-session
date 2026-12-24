@@ -15,9 +15,17 @@
 [ -f "$HOME/.config/sway/gpu.env" ] && . "$HOME/.config/sway/gpu.env"
 mode="${GRAPHITE_GPU_MODE:-hybrid}"
 
-# by-path names contain ':' (the WLR_DRM_DEVICES separator) - resolve them.
-igpu="$(readlink -f /dev/dri/by-path/pci-0000:00:02.0-card 2>/dev/null)"
-dgpu="$(readlink -f /dev/dri/by-path/pci-0000:01:00.0-card 2>/dev/null)"
+# The first card of each kind, wherever it is plugged in and whichever number it
+# got at this start.
+igpu= dgpu=
+for card in "${DMON_DRM:-/sys/class/drm}"/card[0-9] "${DMON_DRM:-/sys/class/drm}"/card[0-9][0-9]; do
+  vendor="$(cat "$card/device/vendor" 2>/dev/null)" || continue
+  if [ "$vendor" = 0x10de ]; then
+    [ -n "$dgpu" ] || dgpu="/dev/dri/${card##*/}"
+  elif [ -z "$igpu" ]; then
+    igpu="/dev/dri/${card##*/}" igpu_vendor="$vendor"
+  fi
+done
 
 if [ -n "$igpu" ]; then
   if [ "$mode" = external ] && [ -n "$dgpu" ]; then
@@ -37,11 +45,15 @@ export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-qt6ct:qt5ct:gtk3}"
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 
-# Clients default to Mesa (Intel). nvidia-offload overrides these per app.
-export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
-export __GLX_VENDOR_LIBRARY_NAME=mesa
-export LIBVA_DRIVER_NAME=iHD
-export VDPAU_DRIVER=va_gl
+# Clients default to Mesa (Intel or AMD). nvidia-offload overrides these per app.
+if [ -n "$igpu" ]; then
+  export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+  export __GLX_VENDOR_LIBRARY_NAME=mesa
+  case "$igpu_vendor" in
+    0x8086) export LIBVA_DRIVER_NAME=iHD VDPAU_DRIVER=va_gl ;;
+    0x1002) export LIBVA_DRIVER_NAME=radeonsi VDPAU_DRIVER=radeonsi ;;
+  esac
+fi
 
 # --unsupported-gpu: sway refuses to start while the proprietary nvidia
 # module is loaded, even when it composites on Intel.

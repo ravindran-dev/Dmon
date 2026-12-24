@@ -18,13 +18,12 @@ pub struct Power {
 }
 
 impl Power {
-    pub fn usage_seconds(self, graph: bool) -> u32 {
-        match (self.display, self.on_battery, graph) {
-            (DisplayState::Fullscreen, _, _) => 60,
-            (_, true, true) => 15,
-            (_, true, false) => 45,
-            (_, false, true) => 5,
-            (_, false, false) => 15,
+    /// Processor and memory: live while they can be seen, asleep behind a fullscreen window.
+    pub fn usage_seconds(self) -> u32 {
+        match (self.display, self.on_battery) {
+            (DisplayState::Fullscreen | DisplayState::Off, _) => 60,
+            (_, true) => 3,
+            (_, false) => 2,
         }
     }
 }
@@ -119,6 +118,13 @@ pub fn watch_displays(changed: impl Fn(DisplayState) + 'static) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn usage_is_live_only_while_it_can_be_seen() {
+        let every = |display, on_battery| Power { display, on_battery }.usage_seconds();
+        assert!(every(DisplayState::Visible, false) <= 2 && every(DisplayState::Visible, true) <= 3);
+        assert_eq!(every(DisplayState::Fullscreen, false), 60);
+    }
 
     #[test]
     fn only_fullscreen_workspaces_on_powered_displays_can_hide_widgets() {

@@ -67,10 +67,7 @@ pub fn save(config: &Value) -> std::io::Result<()> {
         }
     }
     let path = config_file();
-    std::fs::create_dir_all(path.parent().expect("has a parent"))?;
-    let staged = path.with_extension("tmp");
-    std::fs::write(&staged, format!("{known:#}\n"))?;
-    std::fs::rename(staged, path)
+    crate::util::write_atomic(&path, format!("{known:#}\n").as_bytes())
 }
 
 pub fn is_on(config: &Value, key: &str) -> bool {

@@ -126,6 +126,28 @@ fn output_size() -> (i64, i64) {
     mode.and_then(|m| Some((m["width"].as_i64()?, m["height"].as_i64()?))).unwrap_or((1920, 1080))
 }
 
+/// The shipped wallpapers come in several sizes and the list shows one of each:
+/// the smallest that fills a display of this size, else the largest there is.
+fn best_size(path: &str, (width, height): (i64, i64)) -> String {
+    let sized = |file: &str| {
+        let (name, size) = file.strip_suffix(".png")?.rsplit_once('-')?;
+        let (w, h) = size.split_once('x')?;
+        Some((name.to_string(), w.parse::<i64>().ok()?, h.parse::<i64>().ok()?))
+    };
+    let shown = Path::new(path);
+    let (Some(dir), Some((name, w, h))) = (shown.parent(), shown.file_name().and_then(|f| sized(&f.to_string_lossy()))) else {
+        return path.into();
+    };
+    if format!("-{w}x{h}") != SYSTEM_SUFFIX || (width <= w && height <= h) {
+        return path.into();
+    }
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
+    // the same picture only: sizes of the same shape
+    let sizes = files.filter_map(|f| sized(&f)).filter(|(n, a, b)| *n == name && a * h == b * w);
+    let best = sizes.min_by_key(|(_, a, b)| if *a >= width && *b >= height { (0, *a) } else { (1, -a) });
+    best.map_or_else(|| path.into(), |(name, a, b)| dir.join(format!("{name}-{a}x{b}.png")).to_string_lossy().into_owned())
+}
+
 #[derive(Debug, PartialEq)]
 enum Grade {
     Original,
@@ -220,18 +242,22 @@ fn ensure_daemon() {
 
 /// Blurred, darkened copy for the lock screen, made in the background.
 fn lockscreen(image: &str) {
-    let script = "magick \"$1\" -resize 1920x1080^ -gravity center -extent 1920x1080 \
-                  -blur 0x28 -modulate 55 \"$2\" && mv \"$2\" \"$3\"";
+    let script = "magick \"$1\" -resize \"$4^\" -gravity center -extent \"$4\" \
+                  -blur 0x28 -modulate 55 \"$2\" && mv \"$2\" \"$3\" || rm -f \"$2\"";
     let dir = sway_dir();
+    let (width, height) = output_size();
     util::spawn_detached(
         Command::new("sh")
             .args(["-c", script, "_", image])
-            .arg(dir.join("lockscreen.tmp.png"))
-            .arg(dir.join("lockscreen.png")),
+            // its own name: the next wallpaper may be chosen before this is done
+            .arg(dir.join(format!("lockscreen.{}.tmp.png", std::process::id())))
+            .arg(dir.join("lockscreen.png"))
+            .arg(format!("{width}x{height}")),
     );
 }
 
 pub fn apply(path: &str, mono: bool, transition: bool) -> Result<(), String> {
+    let path = &best_size(path, output_size());
     let image = if mono { themed(path)? } else { path.to_string() };
     ensure_daemon();
     let mut command = vec!["awww", "img", image.as_str()];
@@ -352,5 +378,19 @@ mod tests {
         let all = ["/a", "/b"].map(|p| Wallpaper { path: p.into(), name: String::new(), group: String::new() });
         assert_eq!(pick_random(&all, Some("/a")).as_deref(), Some("/b"));
         assert_eq!(pick_random(&all[..1], Some("/a")), None);
+    }
+
+    #[test]
+    fn a_large_display_gets_the_large_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        for size in ["1920x1080", "2560x1440", "3840x2160", "1080x1920"] {
+            std::fs::write(dir.path().join(format!("aurora-{size}.png")), "").unwrap();
+        }
+        let shown = dir.path().join("aurora-1920x1080.png").to_string_lossy().into_owned();
+        for (display, size) in [((1920, 1080), "1920x1080"), ((1366, 768), "1920x1080"), ((2560, 1440), "2560x1440"),
+                                ((2880, 1800), "3840x2160"), ((7680, 4320), "3840x2160")] {
+            assert!(best_size(&shown, display).ends_with(&format!("aurora-{size}.png")), "{display:?}");
+        }
+        assert_eq!(best_size("/home/x/photo.png", (3840, 2160)), "/home/x/photo.png");
     }
 }

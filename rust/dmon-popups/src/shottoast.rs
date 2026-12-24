@@ -11,6 +11,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const CSS: &str = include_str!("../assets/screenshot-toast.css");
+/// Largest preview, in logical pixels.
+const PREVIEW: (i32, i32) = (208, 124);
+
 struct Toast {
     path: PathBuf,
     timer: RefCell<Option<glib::SourceId>>,
@@ -91,6 +94,34 @@ fn stack_bottom() -> Option<i32> {
     Some((bottom+8) as i32)
 }
 
+/// Fits a picture into the preview without enlarging a small one.
+fn fit((w, h): (i32, i32)) -> (i32, i32) {
+    let (w, h) = (f64::from(w.max(1)), f64::from(h.max(1)));
+    let by = (f64::from(PREVIEW.0) / w).min(f64::from(PREVIEW.1) / h).min(1.0);
+    ((w * by).round().max(1.0) as i32, (h * by).round().max(1.0) as i32)
+}
+
+/// The picture at the left; a click opens it.
+fn preview(path: &Path) -> Option<gtk::Button> {
+    let (_, w, h) = Pixbuf::file_info(path)?;
+    let (w, h) = fit((w, h));
+    let picture = Pixbuf::from_file_at_scale(path, w, h, true).ok()?;
+    let image = gtk::Image::from_pixbuf(Some(&picture));
+    image.style_context().add_class("toast-thumb");
+    let button = gtk::Button::new();
+    button.add(&image);
+    button.set_valign(gtk::Align::Center);
+    button.style_context().add_class("toast-thumb-wrap");
+    button.set_tooltip_text(Some("Open the screenshot"));
+    ui::accessible_name(&button, "Open the screenshot");
+    let path = path.to_path_buf();
+    button.connect_clicked(move |_| {
+        ui::spawn(&["xdg-open", &path.to_string_lossy()]);
+        std::process::exit(0);
+    });
+    Some(button)
+}
+
 fn show(path: &Path) {
     let window = overlay::window("dmon-capture-toast", CSS);
     window.set_exclusive_zone(-1); // margins below use output-local compositor coordinates
@@ -99,16 +130,9 @@ fn show(path: &Path) {
     window.set_layer_shell_margin(Edge::Right, 10);
     window.set_layer_shell_margin(Edge::Top, stack_bottom().unwrap_or(50));
 
-    let card = boxed(gtk::Orientation::Horizontal, 14, &["toast-card"]);
-    if let Ok(picture) = Pixbuf::from_file_at_scale(path, 64, 64, true) {
-        let image = gtk::Image::from_pixbuf(Some(&picture));
-        image.style_context().add_class("toast-thumb");
-        let frame = boxed(gtk::Orientation::Horizontal, 0, &["toast-thumb-wrap"]);
-        frame.set_valign(gtk::Align::Center);
-        frame.add(&image);
-        card.pack_start(&frame, false, false, 0);
-    }
+    let card = boxed(gtk::Orientation::Vertical, 4, &["toast-card"]);
     let right = boxed(gtk::Orientation::Vertical, 4, &[]);
+    right.set_valign(gtk::Align::Center);
     let head = boxed(gtk::Orientation::Horizontal, 6, &[]);
     head.pack_start(&label("●", &["toast-kicker-dot"], 0.5), false, false, 0);
     head.pack_start(&label("Capture", &["toast-kicker"], 0.0), true, true, 0);
@@ -118,7 +142,13 @@ fn show(path: &Path) {
     close.style_context().add_class("toast-close");
     close.connect_clicked(|_| std::process::exit(0));
     head.pack_end(&close, false, false, 0);
-    right.pack_start(&head, false, false, 0);
+    card.pack_start(&head, false, false, 0);
+    let body = boxed(gtk::Orientation::Horizontal, 16, &[]);
+    if let Some(preview) = preview(path) {
+        body.pack_start(&preview, false, false, 0);
+    }
+    body.pack_start(&right, true, true, 0);
+    card.pack_start(&body, false, false, 0);
 
     let title = label("Screenshot saved", &["toast-title"], 0.0);
     right.pack_start(&title, false, false, 0);
@@ -134,7 +164,6 @@ fn show(path: &Path) {
     actions.pack_start(&copy, false, false, 0);
     actions.pack_start(&delete, false, false, 0);
     right.pack_start(&actions, false, false, 0);
-    card.pack_start(&right, true, true, 0);
     window.add(&card);
 
     let toast = Rc::new(Toast {
@@ -189,4 +218,15 @@ pub fn main(args: &[String]) -> i32 {
     show(path);
     gtk::main();
     0
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn previews_fit_and_small_pictures_stay_small() {
+        assert_eq!(super::fit((1920, 1080)), (208, 117));
+        assert_eq!(super::fit((400, 1600)), (31, 124));
+        assert_eq!(super::fit((60, 20)), (60, 20));
+        assert_eq!(super::fit((4000, 3)), (208, 1));
+    }
 }

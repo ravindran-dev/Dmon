@@ -45,6 +45,30 @@ pub fn single_instance(path: &Path) -> Option<File> {
     (rc == 0).then_some(file)
 }
 
+/// Like `single_instance`, but give another holder some time to finish. A holder
+/// that hangs can therefore delay the caller, never stop it for good.
+#[allow(dead_code)] // not every program sharing this file needs it
+pub fn lock_within(path: &Path, limit: Duration) -> Option<File> {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(lock) = single_instance(path) {
+            return Some(lock);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A name next to `path` that no other process or thread is writing to.
+pub fn staged_path(path: &Path) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!(".{name}.{}-{next}.tmp", std::process::id()))
+}
+
 /// Make a long-running child die with us, so nothing is ever orphaned.
 /// Only use from the main thread: the signal follows the spawning thread.
 pub fn die_with_parent(command: &mut Command) -> &mut Command {
@@ -115,8 +139,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let dir = path.parent().unwrap_or(Path::new("."));
     fs::DirBuilder::new().recursive(true).create(dir)?;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let staged = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let staged = staged_path(path);
     let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&staged)?;
     let done = file.write_all(data).and_then(|()| fs::rename(&staged, path));
     if done.is_err() {

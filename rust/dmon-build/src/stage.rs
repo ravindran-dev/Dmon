@@ -31,8 +31,8 @@ const CONFIG: &str = "/usr/share/dmon/desktop/config";
 const SWAY_DROP: &str = r"open-?whispr|ai-usage|openwhispr|/nvidia\.conf|dotfiles/hotspot|popup\.sh hotspot";
 const WAYBAR_DROP_MODULES: [&str; 2] = ["group/ai-usage", "custom/hotspot"];
 const WAYBAR_SCRIPTS_SKIP: &str = "openwhispr|hotspot|ai-usage";
-const POPUPS: [&str; 19] = ["wifi", "bluetooth", "volume", "calendar", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
-                            "launcher", "gpu", "clipboard", "profile", "battery", "shield", "focus", "tools", "themes"];
+const POPUPS: [&str; 21] = ["wifi", "bluetooth", "volume", "calendar", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
+                            "launcher", "gpu", "clipboard", "profile", "battery", "shield", "focus", "tools", "themes", "switcher", "recorder"];
 const ALL: [&str; 13] = ["core", "shell", "wallpapers", "grub_theme", "plymouth", "sddm_theme", "branding", "installer", "recovery", "sdk",
                          "docs", "keyring", "mirrorlist"];
 
@@ -220,6 +220,7 @@ impl Stager {
             self.put(p, format!("lock/quickshell/{name}"), &format!("{CONFIG}/quickshell/dmon-lock/{name}"), None)?;
         }
         self.put_all(p, &[
+            ("applications/dbus/org.gnome.NautilusPreviewer.service", "/usr/share/dbus-1/services/org.gnome.NautilusPreviewer.service"),
             ("applications/thunar.desktop", "/usr/share/dmon/desktop/data/applications/thunar.desktop"),
             ("applications/org.dmon.Gaming.desktop", "/usr/share/applications/org.dmon.Gaming.desktop"),
             ("applications/org.dmon.FormatWheel.desktop", "/usr/share/applications/org.dmon.FormatWheel.desktop"),

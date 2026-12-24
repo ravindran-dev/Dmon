@@ -11,12 +11,34 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// path, value in power-saver, value otherwise
-const SETTINGS: [(&str, &str, &str); 3] = [
-    ("sys/devices/system/cpu/intel_pstate/no_turbo", "1", "0"),
-    ("proc/sys/kernel/nmi_watchdog", "0", "1"),
-    ("proc/sys/vm/dirty_writeback_centisecs", "1500", "500"),
+/// path, value in power-saver. Leaving it puts back what this computer had.
+const SETTINGS: [(&str, &str); 3] = [
+    ("sys/devices/system/cpu/intel_pstate/no_turbo", "1"),
+    ("proc/sys/kernel/nmi_watchdog", "0"),
+    ("proc/sys/vm/dirty_writeback_centisecs", "1500"),
 ];
+
+/// Where the value from before power-saver is kept. /run: a restart resets both.
+fn saved_setting(machine: &Machine, path: &str) -> PathBuf {
+    machine.path("run/graphite-powerd").join(path.rsplit('/').next().unwrap_or(path))
+}
+
+fn follow(path: &Path, saved: &Path, saver: bool, saving: &str) {
+    if saver && !saved.exists() {
+        let Ok(before) = read(path) else { return }; // this computer does not have it
+        let kept = fs::create_dir_all(saved.parent().unwrap_or(saved)).and_then(|()| fs::write(saved, before));
+        if let Err(error) = kept {
+            println!("{}: {error}", saved.display());
+            return;
+        }
+        set(path, saving);
+    } else if saver {
+        set(path, saving);
+    } else if let Ok(before) = read(saved) {
+        set(path, &before);
+        let _ = fs::remove_file(saved);
+    }
+}
 
 /// What an administrator may set in the service's environment.
 #[derive(Clone, Copy, Default)]
@@ -60,8 +82,8 @@ fn nvidia(machine: &Machine, class: &str) -> Vec<PathBuf> {
 
 fn apply(machine: &Machine, profile: &str, choices: Choices) {
     let saver = profile == "power-saver";
-    for (path, saving, normal) in SETTINGS {
-        set(&machine.path(path), if saver { saving } else { normal });
+    for (path, saving) in SETTINGS {
+        follow(&machine.path(path), &saved_setting(machine, path), saver, saving);
     }
     let _lock = match machine.gpu_control_lock() {
         Ok(lock) => lock,
@@ -188,6 +210,22 @@ mod tests {
         assert_eq!(value(&m, AUDIO), "0");
         apply(&m, "performance", Choices { audio_always_sleeps: true, ..Choices::default() });
         assert_eq!(value(&m, AUDIO), "1");
+    }
+
+    #[test]
+    fn leaving_power_saver_puts_back_this_computers_own_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = machine(dir.path(), |_, _| None);
+        let [turbo, watchdog, writeback] = SETTINGS.map(|s| s.0);
+        write(&m.path(watchdog), "0").unwrap(); // switched off by the owner
+        write(&m.path(writeback), "3000").unwrap();
+        apply(&m, "balanced", Choices::default());
+        assert_eq!(value(&m, writeback), "3000");
+        apply(&m, "power-saver", Choices::default());
+        apply(&m, "power-saver", Choices::default()); // after a resume
+        assert_eq!((value(&m, turbo), value(&m, writeback)), ("1".into(), "1500".into()));
+        apply(&m, "performance", Choices::default());
+        assert_eq!((value(&m, turbo), value(&m, watchdog), value(&m, writeback)), ("0".into(), "0".into(), "3000".into()));
     }
 
     #[test]

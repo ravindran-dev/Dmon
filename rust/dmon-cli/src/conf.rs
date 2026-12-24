@@ -115,6 +115,14 @@ pub fn shown(value: &Value) -> String {
     }
 }
 
+/// Hold this from `load` to `save`: two programs changing different settings at
+/// once would otherwise undo each other. Never hold two: the second would wait
+/// for the first.
+pub fn editing() -> std::fs::File {
+    crate::util::lock_within(&conf_dir().join("config.lock"), std::time::Duration::from_secs(5))
+        .unwrap_or_else(|| fail("another program is still changing the settings; try again", 1))
+}
+
 pub fn save(cfg: &Table) {
     let mut text = String::from(
         "# Dmon Desktop configuration. Edit freely, or use `dmon config set`.\n# Schema: docs/configuration.md\n",

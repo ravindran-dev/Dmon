@@ -50,7 +50,7 @@ if ! grep -Eq 'for .*default/grub\.d/' "$(command -v grub-mkconfig)"; then
     echo "This grub-mkconfig does not support /etc/default/grub.d drop-ins." >&2
     exit 1
 fi
-if find "$source_theme" -mindepth 1 ! -type d ! -type f -print -quit | grep -q .; then
+if [[ -n $(find "$source_theme" -mindepth 1 ! -type d ! -type f -print -quit) ]]; then
     echo "The built theme must contain only regular files and directories." >&2
     exit 1
 fi

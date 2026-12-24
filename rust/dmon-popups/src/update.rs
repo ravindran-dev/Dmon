@@ -63,7 +63,7 @@ fn sort(pending: &str, updates: &Updates, sizes: &BTreeMap<&str, u64>) -> Vec<Pa
 pub fn waiting() -> Result<Waiting, String> {
     let pending = shield::pending_text(true)?;
     let updates = shield::compare(&pending);
-    let base = util::env_path("TMPDIR").unwrap_or_else(|| "/tmp".into()).join(format!("checkup-db-{}", util::uid()));
+    let base = shield::updates_db();
     let news = std::thread::spawn(news);
     // the copy of the package lists that checkupdates just made
     let (_, text) = run(

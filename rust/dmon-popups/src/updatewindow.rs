@@ -26,11 +26,14 @@ struct View {
     bar: gtk::ProgressBar,
     log: gtk::TextView,
     log_area: gtk::Expander,
+    /// A tick or a warning above the result.
+    mark: gtk::Label,
     result: gtk::Label,
     result_note: gtk::Label,
     again: gtk::Button,
     terminal: gtk::Button,
     restart: gtk::Button,
+    undo: gtk::Button,
     close: gtk::Button,
     start: gtk::Button,
     /// Lower-case names, in the order of the rows.
@@ -72,7 +75,7 @@ fn row(package: &update::Package) -> gtk::ListBoxRow {
 
 impl View {
     fn buttons(&self, shown: &[&gtk::Button]) {
-        for button in [&self.again, &self.terminal, &self.restart, &self.close, &self.start] {
+        for button in [&self.again, &self.terminal, &self.undo, &self.restart, &self.close, &self.start] {
             button.set_visible(shown.contains(&button));
         }
     }
@@ -108,7 +111,7 @@ impl View {
                 Ok(waiting) => view.fill(&waiting, failed),
                 Err(why) => {
                     view.subtitle.set_text("");
-                    view.finish_page("Couldn't check for updates", &why);
+                    view.finish_page(false, "Couldn't check for updates", &why);
                     view.buttons(&[&view.again, &view.close]);
                 }
             }
@@ -121,7 +124,7 @@ impl View {
         let count = waiting.packages.len();
         if count == 0 {
             self.subtitle.set_text("");
-            self.finish_page("Everything is up to date", "There is nothing to install.");
+            self.finish_page(true, "Everything is up to date", "There is nothing to install.");
             return self.buttons(&[&self.again, &self.close]);
         }
         let plural = if count == 1 { "update" } else { "updates" };
@@ -203,7 +206,10 @@ impl View {
         }
     }
 
-    fn finish_page(&self, title: &str, detail: &str) {
+    fn finish_page(&self, good: bool, title: &str, detail: &str) {
+        self.mark.set_text(if good { "\u{F012C}" } else { "\u{F0026}" });
+        set_class(&self.mark, "bad", !good);
+        self.result_note.set_visible(!detail.is_empty());
         self.result.set_text(title);
         self.result_note.set_text(detail);
         self.page("result");
@@ -219,8 +225,9 @@ impl View {
                 } else {
                     "Nothing was installed. The terminal lets you answer pacman's questions."
                 };
-                self.finish_page("The update didn't finish", &format!("{why}\n\n{next}"));
+                self.finish_page(false, "The update didn't finish", &format!("{why}\n\n{next}"));
                 self.buttons(&[&self.again, &self.terminal, &self.close]);
+                self.undo.set_visible(progress.changing && crate::restorepage::installed());
             }
             End::Done => {
                 let mut lines = Vec::new();
@@ -235,9 +242,10 @@ impl View {
                     1 => "1 package updated".into(),
                     n => format!("{n} packages updated"),
                 };
-                self.finish_page(&title, &lines.join("\n\n"));
+                self.finish_page(true, &title, &lines.join("\n\n"));
                 self.buttons(&[&self.close]);
                 self.restart.set_visible(progress.restart);
+                self.undo.set_visible(progress.upgraded > 0 && crate::restorepage::installed());
                 glib::spawn_future_local(async { drop(gio::spawn_blocking(update::finish).await) });
             }
         }
@@ -326,13 +334,20 @@ fn build() -> gtk::Window {
     page.pack_start(&log_area, true, true, 0);
     stack.add_named(&page, "progress");
 
-    let page = boxed(Vertical, 10, &[]);
+    let page = boxed(Vertical, 14, &[]);
     page.set_valign(gtk::Align::Center);
-    let result = text("", &["update-stage"], 0.5, Some(WRAP - 20));
+    let mark = text("", &["update-mark"], 0.5, None);
+    mark.set_ellipsize(gtk::pango::EllipsizeMode::None);
+    mark.set_halign(gtk::Align::Center);
+    page.pack_start(&mark, false, false, 0);
+    let result = text("", &["update-result"], 0.5, Some(WRAP - 20));
     page.pack_start(&result, false, false, 0);
-    let result_note = text("", &["update-note"], 0.5, Some(WRAP - 10));
+    let result_note = text("", &["update-result-note"], 0.5, Some(WRAP - 24));
+    result_note.set_halign(gtk::Align::Center);
     result_note.set_justify(gtk::Justification::Center);
     result_note.set_selectable(true);
+    // with the keyboard focus GTK would select all of it at once
+    result_note.set_can_focus(false);
     page.pack_start(&result_note, false, false, 0);
     stack.add_named(&page, "result");
 
@@ -341,9 +356,14 @@ fn build() -> gtk::Window {
     let terminal = button("Open in terminal", false);
     let close = button("Close", false);
     let restart = button("Restart now", true);
+    let undo = button("Restore points", false);
+    undo.connect_clicked(|_| {
+        ui::spawn(&[&util::config_home().join("sway/waybar/scripts/popup.sh").to_string_lossy(), "tools", "restore"]);
+    });
     let start = button("", true);
     foot.pack_start(&again, false, false, 0);
     foot.pack_start(&terminal, false, false, 0);
+    foot.pack_start(&undo, false, false, 0);
     foot.pack_end(&start, false, false, 0);
     foot.pack_end(&restart, false, false, 0);
     foot.pack_end(&close, false, false, 0);
@@ -351,8 +371,8 @@ fn build() -> gtk::Window {
 
     let view = Rc::new(View {
         window: window.clone(),
-        subtitle, stack, notes, search: search.clone(), list: list.clone(), empty, stage, detail, bar, log, log_area, result,
-        result_note, again: again.clone(), terminal: terminal.clone(), restart: restart.clone(), close: close.clone(),
+        subtitle, stack, notes, search: search.clone(), list: list.clone(), empty, stage, detail, bar, log, log_area, mark, result,
+        result_note, again: again.clone(), terminal: terminal.clone(), restart: restart.clone(), undo, close: close.clone(),
         start: start.clone(), names: RefCell::default(), shown: Cell::new(0), watching: Cell::new(false),
     });
     let v = Rc::downgrade(&view);

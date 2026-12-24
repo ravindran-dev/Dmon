@@ -1,10 +1,10 @@
 //! Dmon logo: the roaring lion, the single source for every logo asset.
 //!
-//! The lion is Ravi's artwork (assets/brand/source/dmon-lion.png), traced by
-//! scripts/trace-lion.py into ../assets/lion.svg: vector layers in source
-//! pixels with the centre of the lion's box at (0, 0) and +y pointing down.
+//! The lion is Ravi's artwork (assets/brand/source/dmon-lion.png). trace.rs cuts
+//! it out into ../assets/lion.png and traces flat shapes into ../assets/lion.svg:
+//! layers with the centre of the lion's box at (0, 0) and +y pointing down.
 //!
-//!   silhouette, white, lime  the full-colour lion, painted in that order
+//!   silhouette, white, lime  the lion in three flat colours, painted in order
 //!   light / dark             one-colour versions for dark / light backgrounds
 //!   small-*                  the same, simplified for 16-32 px
 //!
@@ -23,10 +23,11 @@ pub const SLATE: &str = "#4A5463";
 /// grey on light
 const SLATE_LIGHT: &str = "#A4ADB8";
 
-// The lion's own colours. They differ from the palette on purpose: the lion is
-// shown as drawn, so nothing that repaints the palette touches it.
-pub const LION_INK: &str = "#0A090B";
-pub const LION_WHITE: &str = "#FFFFFF";
+// The lion's own colours where it is drawn flat. They differ from the palette on
+// purpose: the lion is shown as drawn, so nothing that repaints the palette
+// touches it.
+pub const LION_INK: &str = "#040506";
+pub const LION_WHITE: &str = "#E9EAEB";
 pub const LION_LIME: &str = "#B7F907";
 
 /// A number with at most two decimals.
@@ -44,6 +45,37 @@ pub fn layer(name: &str) -> &'static str {
     let start = rest.find(" d=\"").expect("layer path data") + 4;
     let length = rest[start..].find('"').expect("closed path data");
     &rest[start..start + length]
+}
+
+fn base64(data: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for part in data.chunks(3) {
+        let bits = part.iter().fold(0u32, |bits, byte| bits << 8 | u32::from(*byte)) << (8 * (3 - part.len()));
+        for i in 0..4 {
+            out.push(if i <= part.len() { LETTERS[(bits >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+/// The lion in full colour, as drawn.
+fn picture() -> String {
+    let (x0, y0, x1, y1) = bbox();
+    format!(
+        r#"<image x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none" href="data:image/png;base64,{}"/>"#,
+        n(x0), n(y0), n(x1 - x0), n(y1 - y0), base64(include_bytes!("../assets/lion.png"))
+    )
+}
+
+/// The lion with its lime switched off: what the animations start from.
+pub fn body() -> String {
+    format!("{}<path fill=\"{LION_INK}\" d=\"{}\"/>", picture(), layer("lime"))
+}
+
+/// Its lime alone, shown over `body`.
+pub fn mane() -> String {
+    format!(r#"<clipPath id="lime"><path d="{}"/></clipPath><g clip-path="url(#lime)">{}</g>"#, layer("lime"), picture())
 }
 
 fn prefix(small: bool) -> &'static str {
@@ -132,6 +164,7 @@ pub fn mark_group(scheme: Scheme, small: bool) -> String {
     let p = prefix(small);
     let one = |name: &str, fill: &str| format!(r#"<path fill="{fill}" d="{}"/>"#, layer(&format!("{p}{name}")));
     match scheme {
+        Scheme::Dark | Scheme::Light if !small => picture(),
         Scheme::Dark | Scheme::Light => [("silhouette", LION_INK), ("white", LION_WHITE), ("lime", LION_LIME)]
             .map(|(name, fill)| one(name, fill))
             .join("\n  "),
@@ -264,6 +297,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(["", "f", "fo", "foo", "foob"].map(|t| base64(t.as_bytes())), ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg=="]);
+    }
+
+    #[test]
     fn every_layer_is_traced() {
         for name in ["silhouette", "white", "lime", "light", "dark"] {
             for name in [name.to_string(), format!("small-{name}")] {
@@ -281,9 +319,10 @@ mod tests {
         for small in [false, true] {
             let mark = mark_group(Scheme::Dark, small);
             assert!(!mark.contains(WHITE) && !mark.contains(LIME), "small: {small}");
-            for colour in [LION_INK, LION_WHITE, LION_LIME] {
-                assert!(mark.contains(&format!("fill=\"{colour}\"")), "{colour}");
-            }
+            assert_eq!(mark.contains("<image "), !small);
+        }
+        for colour in [LION_INK, LION_WHITE, LION_LIME] {
+            assert!(mark_group(Scheme::Dark, true).contains(&format!("fill=\"{colour}\"")), "{colour}");
         }
     }
 }

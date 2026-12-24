@@ -1,0 +1,9 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = *
+
+[Action]
+Description = Saving a Dmon restore point...
+When = PreTransaction
+Exec = /usr/local/libexec/dmon-restore hook

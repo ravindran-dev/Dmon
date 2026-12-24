@@ -2,7 +2,7 @@
 //!
 //! Every layer is rendered from logo.rs, so the boot splash can never drift
 //! from the lion. Two scales are made: 1x (outputs below 1800 px) and 2x (4K).
-use crate::logo::{self, LIME, LION_INK, LION_LIME, LION_WHITE, WHITE};
+use crate::logo::{self, LIME, WHITE};
 use crate::pictures;
 use crate::tools::{self, About, Result, text};
 use cairo::{Context, Format, ImageSurface};
@@ -66,8 +66,7 @@ impl Layers {
     }
 
     fn build(&self) -> Result {
-        let (silhouette, white, lime) = (logo::layer("silhouette"), logo::layer("white"), logo::layer("lime"));
-        let body = format!(r#"<path d="{silhouette}" fill="{LION_INK}"/><path d="{white}" fill="{LION_WHITE}"/>"#);
+        let (silhouette, body, lime) = (logo::layer("silhouette"), logo::body(), logo::mane());
         // an angular wipe around the lion, starting at the top of the mane
         for i in 0..REVEAL_FRAMES {
             let e = f64::from(i + 1) / f64::from(REVEAL_FRAMES);
@@ -77,11 +76,11 @@ impl Layers {
         }
         self.mark("body", &body, "")?;
         let blur = r#"<filter id="b" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="52"/></filter>"#;
-        self.mark("glow", &format!(r#"<path d="{lime}" fill="{LION_LIME}" filter="url(#b)"/>"#), blur)?;
+        self.mark("glow", &format!(r#"<g filter="url(#b)">{lime}</g>"#), blur)?;
         // the lime mane, a quarter per layer, above the lion
         for (i, (x, y, w, h)) in logo::quarters().into_iter().enumerate() {
             let clip = format!(r#"<clipPath id="q"><rect x="{x}" y="{y}" width="{w}" height="{h}"/></clipPath>"#);
-            self.mark(&format!("tile-{i}"), &format!(r#"<path d="{lime}" fill="{LION_LIME}" clip-path="url(#q)"/>"#), &clip)?;
+            self.mark(&format!("tile-{i}"), &format!(r#"<g clip-path="url(#q)">{lime}</g>"#), &clip)?;
         }
         // light sweep, clipped to the lion
         let sweep = format!(

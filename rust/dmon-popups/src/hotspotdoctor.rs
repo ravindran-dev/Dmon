@@ -73,6 +73,110 @@ pub fn advise(facts: &Facts) -> Vec<Advice> {
     found
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    Good,
+    Tip,
+    Bad,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Check {
+    pub mark: Mark,
+    pub title: String,
+    pub detail: String,
+}
+
+/// Everything the doctor page looks at.
+#[derive(Clone, Debug, Default)]
+pub struct Exam {
+    pub facts: Facts,
+    pub active: bool,
+    /// The hotspot's own name.
+    pub name: String,
+    /// NetworkManager's word: full, portal, limited, none or unknown.
+    pub internet: String,
+    /// Lost answers in percent and the average time in milliseconds.
+    pub router: Option<(u32, f64)>,
+    pub plan: ctl::Plan,
+    pub helper: bool,
+}
+
+/// Every check in the order the data travels: internet, router, this laptop, phones.
+pub fn checks(exam: &Exam) -> Vec<Check> {
+    let mut found = Vec::new();
+    let mut say = |mark, title: String, detail: String| found.push(Check { mark, title, detail });
+    let facts = &exam.facts;
+    let advice = advise(facts);
+    let told = |urgent: bool| advice.iter().find(|a| a.urgent == urgent);
+
+    match (&facts.uplink, told(true)) {
+        (_, Some(problem)) => say(Mark::Bad, problem.title.clone(), problem.detail.clone()),
+        (Uplink::Wifi { ssid, dbm, .. }, _) => {
+            say(Mark::Good, format!("{ssid} is strong enough ({}%)", percent(*dbm)), "This is the connection you share.".into());
+        }
+        _ => say(Mark::Good, "Internet comes from a cable".into(), "The best source for a hotspot.".into()),
+    }
+    if facts.uplink != Uplink::None {
+        match exam.internet.as_str() {
+            "full" => say(Mark::Good, "The internet works".into(), String::new()),
+            "portal" => say(
+                Mark::Bad,
+                "This network wants you to sign in".into(),
+                "Open its login page on this laptop first. Until then phones load nothing.".into(),
+            ),
+            "limited" | "none" => say(
+                Mark::Bad,
+                "Connected, but no internet".into(),
+                "The router itself is offline. Restart it or use another network.".into(),
+            ),
+            _ => {}
+        }
+        // no answer at all: many routers ignore the question
+        match exam.router.filter(|(lost, _)| *lost < 100) {
+            Some((lost, ms)) if lost >= 20 || ms >= 150.0 => say(
+                Mark::Bad,
+                format!("The router answers badly ({ms:.0} ms, {lost}% lost)"),
+                "Video and calls will stutter. Move closer or use a less busy network.".into(),
+            ),
+            Some((lost, ms)) if lost > 0 || ms >= 50.0 => say(
+                Mark::Tip,
+                format!("The router is a little slow ({ms:.0} ms, {lost}% lost)"),
+                "Fine for browsing; calls may stutter now and then.".into(),
+            ),
+            Some((_, ms)) => say(Mark::Good, format!("The router answers fast ({ms:.0} ms)"), String::new()),
+            None => {}
+        }
+    }
+
+    let plan = &exam.plan;
+    if !exam.helper {
+        say(Mark::Bad, "The hotspot helper is missing".into(), "Install it with install-root.sh in the Dmon folder.".into());
+    } else if exam.active {
+        match advice.iter().find(|a| !a.urgent && matches!(facts.uplink, Uplink::Wifi { channel, .. } if facts.channel.is_some_and(|c| c != channel))) {
+            Some(shared) => say(Mark::Tip, shared.title.clone(), shared.detail.clone()),
+            None => say(Mark::Good, format!("{} is on", exam.name), String::new()),
+        }
+    } else if plan.disconnects {
+        let help = plan.alternative.as_ref().map(|a| format!(" Connect to {} first to keep both.", a.ssid));
+        say(Mark::Tip, "Starting the hotspot drops your Wi-Fi".into(), format!("{}{}", plan.reason, help.unwrap_or_default()));
+    } else {
+        say(Mark::Good, "The hotspot is off and ready to start".into(), "Your Wi-Fi stays connected.".into());
+    }
+
+    if exam.active && facts.phones.is_empty() {
+        say(Mark::Tip, "No phones connected".into(), "Join from the phone's Wi-Fi settings; the password is in the hotspot panel.".into());
+    }
+    for (name, dbm) in &facts.phones {
+        if *dbm <= WEAK_PHONE {
+            say(Mark::Tip, format!("{name} is far away ({}%)", percent(*dbm)), "Bring it closer to this laptop.".into());
+        } else {
+            say(Mark::Good, format!("{name} has a good signal ({}%)", percent(*dbm)), String::new());
+        }
+    }
+    found
+}
+
 /// Says a problem once, after two checks in a row, and again only if it went away.
 #[derive(Default)]
 struct Watch {
@@ -144,6 +248,24 @@ mod tests {
         let found = advise(&Facts { uplink: Uplink::Cable, phones, ..Facts::default() });
         assert_eq!(found.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(), ["Pixel is far away (30%)"]);
         assert!(advise(&Facts::default())[0].urgent, "no internet");
+    }
+
+    #[test]
+    fn the_page_reports_every_step() {
+        let healthy = Exam {
+            facts: Facts { uplink: wifi(-50), channel: Some(36), phones: vec![("Pixel".into(), -50)], ..Facts::default() },
+            active: true, name: "Mine".into(), internet: "full".into(), router: Some((0, 4.0)), helper: true, ..Exam::default()
+        };
+        let found = checks(&healthy);
+        assert!(found.len() == 5 && found.iter().all(|c| c.mark == Mark::Good), "{found:?}");
+        let marks = |exam: &Exam| checks(exam).iter().map(|c| c.mark).collect::<Vec<_>>();
+        let portal = Exam { internet: "portal".into(), router: Some((100, 0.0)), active: false, ..healthy.clone() };
+        assert!(marks(&portal).contains(&Mark::Bad));
+        assert!(!checks(&portal).iter().any(|c| c.title.contains("router")), "a silent router is no fault");
+        let off = Exam { helper: true, plan: ctl::Plan { disconnects: true, reason: "Why.".into(), ..Default::default() }, ..Exam::default() };
+        assert_eq!(marks(&off), [Mark::Bad, Mark::Tip]); // no internet, and it would drop the Wi-Fi
+        let split = Exam { facts: Facts { channel: Some(6), ..healthy.facts.clone() }, ..healthy };
+        assert!(checks(&split).iter().any(|c| c.mark == Mark::Tip && c.title.contains("two jobs")));
     }
 
     #[test]

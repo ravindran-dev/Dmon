@@ -1,10 +1,10 @@
 //! Follows the power profile: refresh rate, compositor effects and brightness.
 //!
-//! * power-saver: 60 Hz, no animations, blur or shadows, brightness capped at 45%
-//! * balanced / performance: 144 Hz, effects on, brightness restored
+//! * power-saver: the display's lowest smooth refresh rate, no animations, blur or shadows, brightness capped at 45%
+//! * balanced / performance: its highest refresh rate, effects on, brightness restored
 //! * unplugging switches to power-saver, plugging in to balanced
 //! * call mode: while a camera or screen share runs, effects pause and the
-//!   display drops to 60 Hz
+//!   display drops to its lowest smooth rate
 use crate::{sway, util};
 use gio::prelude::*;
 use serde_json::Value;
@@ -17,8 +17,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const PROFILES: [&str; 3] = ["performance", "balanced", "power-saver"];
+/// Below this (in mHz) moving things visibly stutter.
+const SMOOTH: u64 = 59_000;
 const CALL_POLL: u32 = 4;
-/// Slower poll in power-saver: effects are already off and the display is at 60 Hz.
+/// Slower poll in power-saver: effects are already off and the display runs slowly.
 const CALL_POLL_SAVER: u32 = 15;
 /// Quiet polls before call mode ends (about 8 s).
 const CALL_END_GRACE: u32 = 2;
@@ -49,27 +51,31 @@ fn set_profile(profile: &str) {
     run(&["powerprofilesctl", "set", profile]);
 }
 
-/// Refresh rate of the built-in display in Hz; 0 when it is unknown or off.
-fn panel_hz(outputs: &[Value]) -> f64 {
-    let panel = outputs.iter().find(|o| o["name"] == "eDP-1");
-    panel.and_then(|o| o["current_mode"]["refresh"].as_f64()).unwrap_or(0.0) / 1000.0
+/// The mode the built-in display should use, if it is not using it already:
+/// its slowest smooth rate when `light`, else its fastest, at the size in use.
+fn panel_mode(outputs: &[Value], light: bool) -> Option<String> {
+    let built_in = |o: &&Value| o["name"].as_str().is_some_and(|n| ["eDP-", "LVDS-", "DSI-"].iter().any(|p| n.starts_with(p)));
+    let panel = outputs.iter().find(built_in)?;
+    let numbers = |mode: &Value| Some((mode["width"].as_u64()?, mode["height"].as_u64()?, mode["refresh"].as_u64()?));
+    let modes: Vec<_> = panel["modes"].as_array()?.iter().filter_map(numbers).collect();
+    let now = numbers(&panel["current_mode"]).filter(|m| m.0 > 0);
+    let (width, height) = now.map(|m| (m.0, m.1)).or_else(|| modes.iter().map(|m| (m.0, m.1)).max_by_key(|m| m.0 * m.1))?;
+    let rates = modes.iter().filter(|m| (m.0, m.1) == (width, height)).map(|m| m.2);
+    let rate = if light { rates.filter(|r| *r >= SMOOTH).min() } else { rates.max() }?;
+    (now.map(|m| m.2) != Some(rate))
+        .then(|| format!("output {} mode {width}x{height}@{}.{:03}Hz", panel["name"].as_str().unwrap_or_default(), rate / 1000, rate % 1000))
 }
 
 /// The sway commands for a state. Safe to repeat: a sway reload resets them.
-fn visual_commands(light: bool, moving: bool, hz: f64) -> Vec<&'static str> {
-    let mut commands = Vec::new();
+fn visual_commands(light: bool, moving: bool, outputs: &[Value]) -> Vec<String> {
+    let mut commands: Vec<String> = panel_mode(outputs, light).into_iter().collect();
     if light {
-        if hz == 0.0 || hz > 70.0 {
-            commands.push("output eDP-1 mode 1920x1080@60.001Hz");
-        }
-        commands.extend(["blur disable; shadows disable; default_dim_inactive 0", "animation_duration_ms 0"]);
+        commands.push("blur disable; shadows disable; default_dim_inactive 0".into());
+        commands.push("animation_duration_ms 0".into());
     } else {
-        if hz == 0.0 || hz < 100.0 {
-            commands.push("output eDP-1 mode 1920x1080@144.003Hz");
-        }
         // the values of swayfx.conf
-        commands.push("blur enable; shadows enable; default_dim_inactive 0.10");
-        commands.push(if moving { "animation_duration_ms 220" } else { "animation_duration_ms 0" });
+        commands.push("blur enable; shadows enable; default_dim_inactive 0.10".into());
+        commands.push(if moving { "animation_duration_ms 220" } else { "animation_duration_ms 0" }.into());
     }
     commands
 }
@@ -111,8 +117,8 @@ fn visuals(saver: bool) {
     let light = saver || call_flag().exists();
     pause_app_animations(saver);
     let config = fs::read_to_string(util::config_home().join("dmon/config.toml")).unwrap_or_default();
-    for command in visual_commands(light, wants_motion(&config), panel_hz(&sway::outputs())) {
-        sway::command(command);
+    for command in visual_commands(light, wants_motion(&config), &sway::outputs()) {
+        sway::command(&command);
     }
 }
 
@@ -204,7 +210,7 @@ impl Daemon {
         visuals(current_profile() == "power-saver");
         run(&[
             "notify-send", "-a", "Dmon", "-t", "3500", "-i", "camera-video-symbolic", "Call mode",
-            "Effects paused and display at 60 Hz for a smoother call.",
+            "Effects paused and the display slowed down for a smoother call.",
         ]);
     }
 
@@ -382,17 +388,27 @@ mod tests {
 
     #[test]
     fn mode_is_set_only_when_it_differs() {
-        assert_eq!(visual_commands(true, true, 60.0).len(), 2);
-        assert_eq!(visual_commands(true, true, 144.0)[0], "output eDP-1 mode 1920x1080@60.001Hz");
-        assert_eq!(visual_commands(false, true, 144.0).len(), 2);
-        assert_eq!(visual_commands(false, true, 0.0)[0], "output eDP-1 mode 1920x1080@144.003Hz");
-        assert_eq!(panel_hz(&[json!({"name": "eDP-1", "current_mode": {"refresh": 144003}})]), 144.003);
-        assert_eq!(panel_hz(&[json!({"name": "DP-1"})]), 0.0);
+        let mode = |w: u64, h: u64, hz: u64| json!({"width": w, "height": h, "refresh": hz});
+        let screen = |name: &str, now: Value, modes: &[Value]| [json!({"name": "HDMI-A-1", "current_mode": mode(800, 600, 60000),
+            "modes": [mode(800, 600, 75000)]}), json!({"name": name, "current_mode": now, "modes": modes})];
+        let modes = [mode(1920, 1080, 144003), mode(1920, 1080, 60001), mode(1920, 1080, 48000), mode(1280, 720, 60000)];
+        let at = |hz| screen("eDP-1", mode(1920, 1080, hz), &modes);
+        assert_eq!(panel_mode(&at(60001), true), None);
+        assert_eq!(panel_mode(&at(144003), true).unwrap(), "output eDP-1 mode 1920x1080@60.001Hz");
+        assert_eq!(panel_mode(&at(144003), false), None);
+        assert_eq!(visual_commands(false, true, &at(60001))[0], "output eDP-1 mode 1920x1080@144.003Hz");
+        // another laptop: other name, size and rates; and a display that is off
+        let other = [mode(2880, 1800, 120000), mode(2880, 1800, 60000)];
+        assert_eq!(panel_mode(&screen("eDP-2", mode(2880, 1800, 60000), &other), false).unwrap(), "output eDP-2 mode 2880x1800@120.000Hz");
+        assert_eq!(panel_mode(&screen("eDP-1", Value::Null, &modes), false).unwrap(), "output eDP-1 mode 1920x1080@144.003Hz");
+        // a desktop computer, or a screen with one rate: nothing to change
+        assert_eq!(panel_mode(&screen("DP-1", mode(1920, 1080, 60001), &modes), false), None);
+        assert_eq!(panel_mode(&screen("eDP-1", mode(1366, 768, 60000), &[mode(1366, 768, 60000)]), true), None);
     }
 
     #[test]
     fn windows_animate_only_outside_power_saver_and_when_wanted() {
-        let last = |light, moving| *visual_commands(light, moving, 144.0).last().unwrap();
+        let last = |light, moving| visual_commands(light, moving, &[]).pop().unwrap();
         assert_eq!(last(false, true), "animation_duration_ms 220");
         assert_eq!(last(true, true), "animation_duration_ms 0");
         assert_eq!(last(false, false), "animation_duration_ms 0");

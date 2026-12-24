@@ -75,10 +75,11 @@ pub fn surface(name: &str, size: i32, colors: &BTreeMap<String, String>, tone: &
         "violet" => "magenta",
         "mint" => "success",
         "danger" => "error",
-        "fg" | "on_accent" => tone,
-        _ => "fg2",
+        "on_accent" => tone,
+        "fg" => "icon_main",
+        _ => "icon_quiet",
     };
-    let color = colors.get(token).map_or("#A4ADB8", String::as_str);
+    let color = crate::theme::color(colors, token).map_or("#A4ADB8", String::as_str);
     let key = (name.to_string(), size, color.to_string(), scale);
     if let Some(found) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return Some(found);

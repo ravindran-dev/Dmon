@@ -75,6 +75,16 @@ fn left_position(key: &str, extent: Option<Extent>) -> Option<f64> {
         "ai-codex" => Some(x + 42.0),
         "ai-antigravity" => Some(x + 70.0),
         "ai-all" => Some(x + 42.0),
+        "recorder" => {
+            // after AI usage and, during a session, the focus timer
+            x += 84.0 + 3.0 + 1.0 + 4.0;
+            let left = crate::focus::session().map_or(0, |s| s.left(crate::focus::now()));
+            if left > 0 {
+                x += text_width(&crate::focus::clock(left)) + 42.0 + 4.0;
+            }
+            let time = crate::record::running().map_or(0, |r| r.elapsed());
+            Some(x + 6.0 + (text_width(&format!("● {}", crate::record::clock(time))) + 22.0) / 2.0)
+        }
         _ => None,
     }
 }
@@ -271,7 +281,7 @@ pub fn button_center_x(key: &str, width: i32, extent: Option<Extent>) -> Option<
         let label = text_width(format!("\u{F05AF} {title}").trim_end()) + 26.0;
         return Some(center + label / 2.0);
     }
-    if key == "media" || key.starts_with("ai-") {
+    if matches!(key, "media" | "recorder") || key.starts_with("ai-") {
         return left_position(key, extent);
     }
     right_position(width, extent, key)

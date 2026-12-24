@@ -78,7 +78,7 @@ const INTERNAL: [Tool; 5] = [
     ("@screenshot-sound", "Screenshot sound", "Toggle camera shutter sound", "camera-photo-symbolic", "blue",
         "capture photo click shutter audio"),
 ];
-const SETTINGS: [Tool; 6] = [
+const SETTINGS: [Tool; 12] = [
     ("@desktop-widgets", "Desktop widgets", "Media, weather, activity, clock, calendar and system rings", "dmon-screen", "lime", "desktop widget clock calendar system weather media activity wallpaper"),
     ("@wifi-settings", "Wi-Fi", "Join networks and manage connections", "network-wireless-symbolic", "blue", "wifi network settings"),
     ("@hotspot-settings", "Hotspot", "Sharing, password and connected devices", "network-wireless-hotspot-symbolic", "lime", "hotspot wifi settings"),
@@ -86,6 +86,18 @@ const SETTINGS: [Tool; 6] = [
     ("@notification-settings", "Notifications", "Control when notifications appear", "preferences-system-notifications-symbolic", "blue", "notifications mute settings"),
     ("@exam-settings", "Focus & exam mode", "Focus timer, and exams without interruptions", "alarm-symbolic", "lime",
         "exam test focus timer settings fullscreen interruptions"),
+    ("@tool-record", "Screen recorder", "Record the screen, an area or one window", "media-record-symbolic", "violet",
+        "record video capture screencast microphone sound"),
+    ("@tool-phone", "Phone", "Pair a phone, send files and the clipboard", "phone-symbolic", "blue",
+        "kde connect android iphone pair share files clipboard ring battery"),
+    ("@tool-screens", "Screens", "Arrange monitors; each set is remembered", "video-display-symbolic", "lime",
+        "display monitor dock resolution scale rotate external"),
+    ("@tool-restore", "Restore points", "Go back to before an update", "document-open-recent-symbolic", "mint",
+        "snapshot undo rollback update packages downgrade"),
+    ("@tool-privacy", "App permissions", "Camera, microphone, network and files", "camera-web-symbolic", "blue",
+        "privacy permissions camera microphone location flatpak"),
+    ("@tool-access", "Accessibility", "Text and pointer size, magnifier, screen reader", "preferences-desktop-accessibility-symbolic", "lime",
+        "a11y zoom magnifier larger text cursor orca reader animations"),
 ];
 
 fn tools(list: &[Tool]) -> Vec<Item> {
@@ -228,6 +240,7 @@ impl Palette {
                 *color = c.into();
             }
         }
+        theme::light_icons(&mut colors, &data);
         let text = |k: &str, default: &str| data[k].as_str().unwrap_or(default).to_string();
         Some(Self { id: text("id", "void"), name: text("name", "Dmon Void"), light: mode == "light", colors })
     }
@@ -689,6 +702,12 @@ impl Hub {
             "@shield" => ui::open_popup_from(self.handle, &["shield"]),
             "@focus" => ui::open_popup_from(self.handle, &["focus"]),
             "@textgrab" => self.grab_text(),
+            "@tool-record" => ui::open_popup_from(self.handle, &["tools", "record"]),
+            "@tool-phone" => ui::open_popup_from(self.handle, &["tools", "phone"]),
+            "@tool-screens" => ui::open_popup_from(self.handle, &["tools", "screens"]),
+            "@tool-restore" => ui::open_popup_from(self.handle, &["tools", "restore"]),
+            "@tool-privacy" => ui::open_popup_from(self.handle, &["tools", "privacy"]),
+            "@tool-access" => ui::open_popup_from(self.handle, &["tools", "access"]),
             "@themes" => self.show_themes(),
             "@about" => self.show_about(),
             "@account" => self.show_account(),

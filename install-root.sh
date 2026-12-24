@@ -21,4 +21,5 @@ fi
 echo "installed hotspot helpers, polkit policy, and NetworkManager configuration"
 
 bash "$REPO/shield/install.sh"
+bash "$REPO/restore/install.sh"
 bash "$REPO/sway/scripts/install-battery-tuning.sh"

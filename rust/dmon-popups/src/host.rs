@@ -146,11 +146,8 @@ fn active_pid(path: &Path) -> Option<i32> {
 /// Close any popup another process has open, then publish ourselves.
 fn publish(name: &str, show: impl FnOnce()) {
     let runtime = util::runtime_dir();
-    let lock = OpenOptions::new().create(true).append(true).open(runtime.join("dmon-popup-transition.lock")).ok();
-    if let Some(lock) = &lock {
-        // SAFETY: flock on a descriptor we own; released when it is dropped.
-        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
-    }
+    // a program that hangs while it holds this must not freeze every popup
+    let _lock = util::lock_within(&runtime.join("dmon-popup-transition.lock"), Duration::from_secs(1));
     let own = pid_path(name);
     let me = std::process::id() as i32;
     let mut closing = Vec::new();
@@ -232,19 +229,23 @@ fn close_current(switching: bool, fade: bool) {
 }
 
 fn show(name: &'static str, args: Vec<String>) {
+    // Alt+Tab again moves on instead of closing
+    if name == "switcher" && STATE.with(|s| s.borrow().open.as_ref().is_some_and(|o| o.name == name)) {
+        return crate::switcher::step(args.iter().any(|a| a == "back"));
+    }
     // a second trigger for the open popup toggles it closed
     // AI Usage buttons can move it, while an explicit Hub destination opens it.
     let same = STATE.with(|s| {
         let s = s.borrow();
         s.open.as_ref().is_some_and(|o| {
             o.name == name && match name {
-                "hub" => args.is_empty(),
+                "hub" | "tools" => args.is_empty(),
                 "ai-usage" => s.args == args,
                 _ => true,
             }
         })
     });
-    let bar_popup = !matches!(name, "hub" | "launcher" | "clipboard" | "wallpaper" | "themes");
+    let bar_popup = !matches!(name, "hub" | "launcher" | "clipboard" | "wallpaper" | "themes" | "switcher");
     close_current(!same && bar_popup, same);
     if same {
         return;
@@ -266,6 +267,8 @@ fn show(name: &'static str, args: Vec<String>) {
         "focus" => crate::focuspanel::build(handle),
         "tools" => crate::toolspanel::build(handle),
         "themes" => crate::themepicker::build(handle),
+        "switcher" => crate::switcher::build(handle),
+        "recorder" if crate::record::running().is_some() => crate::recorderpanel::build(handle),
         "volume" => volume::build(handle),
         "calendar" => calendar::build(handle),
         "clipboard" => clipboard::build(handle),
@@ -351,6 +354,9 @@ pub fn serve(args: &[String]) -> i32 {
     }
     if held.iter().any(|(name, _)| *name == "hotspot") {
         crate::hotspotdoctor::start();
+    }
+    if held.iter().any(|(name, _)| *name == "battery") {
+        crate::batterypanel::start();
     }
     gtk::main();
     drop(held);

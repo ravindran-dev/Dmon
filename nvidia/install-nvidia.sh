@@ -41,7 +41,7 @@ if [[ -n ${GRAPHITE_NO_RELOAD:-} ]]; then
 elif [[ -n ${SWAYSOCK:-} && "$(sway --version | awk '{print $3}')" != "$(swaymsg -t get_version | jq -r .human_readable)"* ]]; then
   echo "  running sway differs from the installed binary (swayfx installed?) - log out and back in instead of reloading"
 elif [[ -n ${SWAYSOCK:-} ]]; then
-  if sway --validate -c "$CFG/sway/config" 2>&1 | grep -q ERROR; then
+  if grep -q ERROR <<<"$(sway --validate -c "$CFG/sway/config" 2>&1)"; then
     echo "  config errors - not reloading"; sway --validate -c "$CFG/sway/config" 2>&1 | grep ERROR
   else
     swaymsg reload >/dev/null && echo "  sway reloaded"

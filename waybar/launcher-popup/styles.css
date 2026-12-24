@@ -1,5 +1,8 @@
 @import url("dmon-colors.css");
 
+/* the hint in an empty text field; GTK looks this name up itself */
+@define-color placeholder_text_color @fg3;
+
 window.dmon-launcher-window,
 .launcher scrolledwindow,
 .launcher viewport,

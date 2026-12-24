@@ -198,6 +198,7 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
     let pick = |on_light: &str, on_dark: &str| if light { on_light.to_string() } else { on_dark.to_string() };
     let accent = t.color("accent");
     let void = t.id == "void";
+    let icon = |plain: &str| t.color(if t.raw["icons"] == "accent" { "accent" } else { plain }).to_string();
     vec![
         ("theme_name", t.name.clone()),
         ("theme_id", t.id.clone()),
@@ -216,10 +217,12 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
         ("term_opacity", pick("0.88", "0.90")),
         ("foot_alpha", pick("0.90", "0.92")),
         ("term_contrast", pick("4.5 ratio", "0")),
-        // Light themes frame the focused window in black with a soft dark glow; dark
-        // themes use the accent, as black would vanish there.
-        ("win_border", pick("#000000", accent)),
+        // Every theme frames the focused window in its accent; on light ones the glow is
+        // a soft shadow.
+        ("win_border", accent.into()),
         ("win_glow", pick("00000080", &format!("{}40", accent.trim_start_matches('#')))),
+        ("icon_main", icon("fg")),
+        ("icon_quiet", icon("fg2")),
         // The bar's button groups: dark themes lift them off the bar, light ones stay quiet.
         ("pill_bg", pick(t.color("surface"), t.color("elevated"))),
         ("pill_border", pick(&format!("alpha({}, 0.8)", t.color("border")), &mix(t.color("border"), t.color("faint"), 0.45))),
@@ -290,6 +293,9 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
         "ansi": ansi(t), "wallpaper": t.raw["wallpaper"], "icon_theme": apptheme::icon_theme(t),
         "portal_accent": apptheme::portal_accent(t),
     });
+    if t.raw["icons"] == "accent" {
+        tokens["icons"] = json!("accent");
+    }
     if let Some(appearance) = t.raw.get("appearance").filter(|value| value.is_object()) {
         tokens["appearance"] = appearance.clone();
     }
@@ -374,7 +380,6 @@ fn gaming_icon() {
 }
 
 const CURSOR_THEME: &str = "Dmon";
-const CURSOR_SIZE: &str = "24";
 const GNOME: &str = "org.gnome.desktop.interface";
 
 /// Replace the value of `key=` lines in a GTK settings.ini.
@@ -397,17 +402,24 @@ fn update(path: &Path, text: &str) {
     }
 }
 
+/// The size chosen in Dmon Tools, Accessibility.
+fn cursor_size() -> String {
+    let size = run(&["gsettings", "get", GNOME, "cursor-size"]).out.trim().to_string();
+    if size.parse().is_ok_and(|s: u32| (16..=256).contains(&s)) { size } else { "24".into() }
+}
+
 /// Make sway and GTK use the (re)drawn cursor now; running apps keep the old
 /// pointer until they restart.
 fn apply_cursor() -> &'static str {
     if !util::data_home().join("icons").join(CURSOR_THEME).join("cursors/left_ptr").exists() {
         return "not built";
     }
+    let size = cursor_size();
     if sway_running() {
         // sway keeps the loaded images while the theme name is unchanged, so
         // switch away first to make it re-read the freshly drawn files
         for name in ["Adwaita", CURSOR_THEME] {
-            run(&["swaymsg", "seat", "*", "xcursor_theme", name, CURSOR_SIZE]);
+            run(&["swaymsg", "seat", "*", "xcursor_theme", name, &size]);
         }
     }
     for (path, text) in gtk_settings() {
@@ -415,7 +427,7 @@ fn apply_cursor() -> &'static str {
     }
     if have("gsettings") {
         run(&["gsettings", "set", GNOME, "cursor-theme", CURSOR_THEME]);
-        run(&["gsettings", "set", GNOME, "cursor-size", CURSOR_SIZE]);
+        run(&["gsettings", "set", GNOME, "cursor-size", &size]);
     }
     "reloaded"
 }
@@ -758,10 +770,13 @@ pub fn set(name: &str, dry: bool, no_reload: bool) -> i32 {
         return 0;
     }
     let _lock = lock();
-    let mut cfg = conf::load();
     let files = render_all(&t.id, false);
-    conf::set(&mut cfg, "appearance", "theme", t.id.clone().into());
-    conf::save(&cfg);
+    {
+        let _editing = conf::editing();
+        let mut cfg = conf::load();
+        conf::set(&mut cfg, "appearance", "theme", t.id.clone().into());
+        conf::save(&cfg);
+    }
     out::head(format!("theme → {}", t.name));
     ok(format!("rendered {} files + tokens.json", files.len()));
     if !no_reload {
@@ -774,13 +789,9 @@ pub fn set(name: &str, dry: bool, no_reload: bool) -> i32 {
 }
 
 /// Two theme switches at once would mix their files: wait for the other one.
-fn lock() -> Option<std::fs::File> {
-    use std::os::fd::AsRawFd;
-    let _ = std::fs::create_dir_all(conf::conf_dir());
-    let file = std::fs::File::options().create(true).append(true).open(conf::conf_dir().join("theme.lock")).ok()?;
-    // SAFETY: flock on a descriptor we own; released when the file is dropped.
-    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-    Some(file)
+fn lock() -> std::fs::File {
+    util::lock_within(&conf::conf_dir().join("theme.lock"), std::time::Duration::from_secs(60))
+        .unwrap_or_else(|| fail("another theme switch is still running; try again", 1))
 }
 
 pub fn reload(as_json: bool) -> i32 {
@@ -802,13 +813,15 @@ pub fn reload(as_json: bool) -> i32 {
 }
 
 pub fn motion(level: Option<&str>) -> i32 {
-    let mut cfg = conf::load();
     let Some(level) = level else {
-        line(conf::text(&cfg, "appearance", "motion"));
+        line(conf::text(&conf::load(), "appearance", "motion"));
         return 0;
     };
+    let editing = conf::editing();
+    let mut cfg = conf::load();
     conf::set(&mut cfg, "appearance", "motion", level.into());
     conf::save(&cfg);
+    drop(editing);
     ok(format!("motion → {level}: {}", apply_motion(level)));
     0
 }

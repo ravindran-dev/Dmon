@@ -1,14 +1,16 @@
 # Shield, Focus mode, Text grab and Hotspot doctor
 
+The other tools are in [Dmon Tools](dmon-tools.md).
+
 | Tool | Shortcut | Also |
 |---|---|---|
 | Dmon Shield | `Super+Alt+S` | Hub: "Dmon Shield" |
 | Focus mode | `Super+Alt+F` | Hub, `dmon-run.sh focus start 25`, `stop`, `add 5` |
 | Exam mode | `Super+Alt+E` or the Tools button, then the switch; Hub Settings, "Focus & exam" | `dmon-exam on`, `off`, `log` |
 | Text grab | `Super+Alt+T` | Hub: "Text grab" |
-| Hotspot doctor | inside the hotspot panel | a notification when the shared internet is weak |
+| Hotspot doctor | the Tools button, "Hotspot doctor" (`popup.sh tools doctor`) | a notification when the shared internet is weak |
 
-The Tools button on the bar, left of the power button, lists all of them. Right click
+The Tools button on the bar, left of the power button, opens the menu with all of them. Right click
 starts Text grab.
 
 Shield's firewall switch and Focus mode's website blocking need two root helpers.
@@ -33,6 +35,9 @@ to always use its own DNS over HTTPS can ignore the block.
 **Text grab.** Reads with Tesseract (`tesseract-data-eng`, plus any other
 `tesseract-data-*` you install). Translation uses a model in the local Ollama;
 `DMON_TRANSLATE_MODEL` picks another one. No text leaves the computer.
+The Tools menu's Text grab page keeps the last 200 grabs and their translations with the
+time, ready to copy, in `~/.local/state/dmon/text-grabs.json` (readable by you only).
+"Clear" removes them all.
 
 **Data per phone.** Counted every minute while the hotspot is on, per day and in
 total, in `~/.local/share/waybar-hotspot/devices.sqlite3`.

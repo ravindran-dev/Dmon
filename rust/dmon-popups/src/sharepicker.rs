@@ -79,10 +79,11 @@ fn source(line: &str, apps: &HashMap<String, String>) -> Source {
 }
 
 fn icon(source: &Source) -> String {
-    let app = source.app.as_str();
-    if source.kind == Kind::Screen {
-        return "video-display-symbolic".into();
-    }
+    if source.kind == Kind::Screen { "video-display-symbolic".into() } else { app_icon(&source.app) }
+}
+
+/// The icon of the application behind a window.
+pub fn app_icon(app: &str) -> String {
     if app.is_empty() {
         return NO_ICON.into();
     }

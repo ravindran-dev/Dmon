@@ -91,7 +91,7 @@ fn known(protocol: &str, port: u16) -> String {
         ("tcp", 80 | 443 | 8000 | 8080) => "Web server",
         (_, 139 | 445) => "File sharing (Samba)",
         (_, 631) => "Printing (CUPS)",
-        (_, 1714..=1764) => "KDE Connect",
+        (_, 1714..=1764) => "Phone link (Dmon Plus, KDE Connect)",
         (_, 11434) => "Ollama",
         (_, 53317) => "LocalSend",
         _ => "System service",
@@ -104,8 +104,17 @@ fn needed(protocol: &str, port: u16) -> bool {
     matches!((protocol, port), (_, 53) | ("udp", 67 | 68 | 546 | 5353))
 }
 
-fn allowed_ports(text: &str) -> Vec<(&str, u16)> {
-    text.lines().filter_map(|l| l.split_once(' ')).filter_map(|(p, n)| Some((p, n.trim().parse().ok()?))).collect()
+/// The saved list as it is, one `protocol port` or `protocol first-last` a line.
+pub fn saved_rules() -> String {
+    std::fs::read_to_string(PORTS).unwrap_or_default()
+}
+
+fn allowed_ports(text: &str) -> Vec<(&str, std::ops::RangeInclusive<u16>)> {
+    let range = |n: &str| {
+        let (first, last) = n.split_once('-').unwrap_or((n, n));
+        Some(first.parse().ok()?..=last.parse().ok()?)
+    };
+    text.lines().filter_map(|l| l.split_once(' ')).filter_map(|(p, n)| Some((p, range(n.trim())?))).collect()
 }
 
 fn parse_ports(text: &str, saved: &str, temporary_from: u16) -> Ports {
@@ -134,7 +143,7 @@ fn parse_ports(text: &str, saved: &str, temporary_from: u16) -> Ports {
     let open = open
         .into_iter()
         .map(|((protocol, port), program)| {
-            let allowed = needed(protocol, port) || saved.contains(&(protocol, port));
+            let allowed = needed(protocol, port) || saved.iter().any(|(p, range)| *p == protocol && range.contains(&port));
             Port { protocol, port, program, allowed }
         })
         .collect();
@@ -225,6 +234,12 @@ fn older(a: &str, b: &str) -> bool {
     run(&["vercmp", a, b], QUICK).1.trim().starts_with('-')
 }
 
+/// The copy of the package lists. In a folder of our own: anyone may create
+/// things under the usual /tmp name first.
+pub fn updates_db() -> std::path::PathBuf {
+    util::runtime_dir().join("dmon-checkup-db")
+}
+
 /// `again` skips the copy from the last hour.
 pub fn pending_text(again: bool) -> Result<String, String> {
     let file = cache("pending-updates.txt");
@@ -235,7 +250,7 @@ pub fn pending_text(again: bool) -> Result<String, String> {
         Some(text) => text,
         None => {
             // 0: updates, 2: none, 1: failed
-            let done = std::process::Command::new("timeout").args(["60", "checkupdates", "--nocolor"]).output();
+            let done = std::process::Command::new("timeout").args(["60", "checkupdates", "--nocolor"]).env("CHECKUPDATES_DB", updates_db()).output();
             let done = done.map_err(|_| "Checking for updates needs pacman-contrib.")?;
             let text = String::from_utf8_lossy(&done.stdout).into_owned();
             match done.status.code() {

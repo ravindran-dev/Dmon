@@ -4,6 +4,7 @@
 //! `Machine::real`: nothing a caller passes or exports can point them elsewhere.
 pub mod gpu;
 pub mod powerd;
+pub mod restore;
 use std::path::{Path, PathBuf};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};

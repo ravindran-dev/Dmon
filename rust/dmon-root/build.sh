@@ -9,7 +9,7 @@ if ((EUID != 0)); then
 elif [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
   # a login shell finds a toolchain in the user's home as well
   runuser -l "$SUDO_USER" -s /bin/bash -c "$(printf '%q ' "${build[@]}")" >&2
-elif [[ ! -x $here/target/release/graphite-powerd || ! -x $here/target/release/dmon-gpu-control ]]; then
+elif [[ ! -x $here/target/release/graphite-powerd || ! -x $here/target/release/dmon-gpu-control || ! -x $here/target/release/dmon-restore ]]; then
   echo "build the helpers first, as your own user: $here/build.sh" >&2
   exit 1
 fi

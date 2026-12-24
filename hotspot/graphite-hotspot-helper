@@ -24,7 +24,7 @@ IFACE_RE='^[a-z][a-z0-9]{1,14}$'
 MAC_RE='^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$'
 die() { echo "graphite-hotspot-helper: $*" >&2; exit 2; }
 RUN=/run/graphite-hotspot
-SUBNET=10.42.1
+SUBNET=10.42.1   # ap-start takes the next free one if this is in use
 AP_VIF=ap0
 P2P_HOSTAPD=/usr/local/libexec/graphite-hostapd-p2p
 iface() { [[ $1 =~ $IFACE_RE ]] || die "bad interface: $1"; }
@@ -127,9 +127,40 @@ kick_client() {
   die "The device is still connected or has already rejoined the hotspot"
 }
 
+# End a program started here. The number in its file may since belong to another
+# program, so its command line has to name the same file.
+end_program() {
+  local pid
+  pid=$(cat "$1" 2>/dev/null) || return 0
+  [[ $pid =~ ^[1-9][0-9]*$ ]] && tr '\0' '\n' 2>/dev/null < "/proc/$pid/cmdline" | grep -F -- "$1" >/dev/null || return 0
+  kill "$pid" 2>/dev/null || true
+}
+
+# The country whose radio rules apply: what the system or the network says, else
+# the one the time zone belongs to. Nothing if neither is known.
+country() {
+  local code zone
+  code=$(iw reg get 2>/dev/null | awk '$1 == "country" && $2 ~ /^[A-Z][A-Z]:/ { print substr($2, 1, 2); exit }') || true
+  if [[ -z $code ]]; then
+    zone=$(readlink -f /etc/localtime) || true
+    code=$(awk -v zone="${zone#/usr/share/zoneinfo/}" '$3 == zone { print $1; exit }' /usr/share/zoneinfo/zone.tab 2>/dev/null) || true
+  fi
+  [[ $code =~ ^[A-Z]{2}$ ]] && printf '%s\n' "$code" || true
+}
+
+# A network this computer is already in would lose its route to ours.
+free_subnet() {
+  local n used
+  used=$(ip -4 route show table all; ip -4 -o addr show)
+  for n in {1..9}; do
+    [[ $used == *"10.42.$n."* ]] || { printf '10.42.%s\n' "$n"; return; }
+  done
+  die "no free address range for the hotspot"
+}
+
 stop_ap() {
-    [[ -f $RUN/hostapd.pid ]] && kill "$(cat "$RUN/hostapd.pid")" 2>/dev/null || true
-    [[ -f $RUN/dnsmasq.pid ]] && kill "$(cat "$RUN/dnsmasq.pid")" 2>/dev/null || true
+    end_program "$RUN/hostapd.pid"
+    end_program "$RUN/dnsmasq.pid"
     nft delete table ip graphite_hotspot_nat 2>/dev/null || true
     if [[ -f $RUN/active || -f $RUN/vif ]]; then
       iw dev "$AP_VIF" del 2>/dev/null || true
@@ -142,10 +173,10 @@ stop_ap() {
 }
 
 case "${1:-}" in
-  ap-start|ap-stop|apply-pauses|kick)
-    mkdir -p -m 755 "$RUN"
+  ap-start|ap-stop|apply-pauses|kick|vif-del)
+    install -d -m 755 "$RUN"
     exec 9> "$RUN/control.lock"
-    flock -x 9 ;;
+    flock -w 30 9 || die "another hotspot change is still running" ;;
 esac
 
 case "${1:-}" in
@@ -179,7 +210,8 @@ case "${1:-}" in
     case "$mode" in
       ap)
         hostapd=$(command -v hostapd) || die "hostapd not installed"
-        regulatory=$'country_code=IN\nieee80211d=1' ;;
+        region=$(country)
+        regulatory=${region:+"country_code=$region"$'\n'"ieee80211d=1"} ;;
       p2p)
         [[ -x $P2P_HOSTAPD ]] || die "Wi-Fi Direct hotspot support is not installed"
         [[ $ch == 1 || $ch == 6 || $ch == 11 ]] || die "bad Wi-Fi Direct hotspot channel"
@@ -189,6 +221,7 @@ case "${1:-}" in
       *) die "bad hotspot mode" ;;
     esac
     stop_ap
+    SUBNET=$(free_subnet)
     iw dev "$vif" info >/dev/null 2>&1 && die "$vif is already in use"
     echo "$vif" > "$RUN/vif"
     trap 'stop_ap' EXIT

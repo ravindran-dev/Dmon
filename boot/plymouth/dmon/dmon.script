@@ -53,10 +53,10 @@ point = Sprite(img("point"));  point.SetPosition(mx0, my0, 5);  point.SetOpacity
 lines = Sprite();              lines.SetPosition(mx0, my0, 4);
 for (i = 0; i < 10; i++) line_img[i] = img("lines-" + i);
 
-tile_dx[0] = 27.8; tile_dy[0] = 29.2;
-tile_dx[1] = -27.8; tile_dy[1] = 29.2;
-tile_dx[2] = 27.8; tile_dy[2] = -29.2;
-tile_dx[3] = -27.8; tile_dy[3] = -29.2;
+tile_dx[0] = 27.9; tile_dy[0] = 29.2;
+tile_dx[1] = -27.9; tile_dy[1] = 29.2;
+tile_dx[2] = 27.9; tile_dy[2] = -29.2;
+tile_dx[3] = -27.9; tile_dy[3] = -29.2;
 for (i = 0; i < 4; i++) {
   tile[i] = Sprite(img("tile-" + i));
   tile[i].SetPosition(mx0, my0, 8);           # the mane, above the lion

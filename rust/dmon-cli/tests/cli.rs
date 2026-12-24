@@ -10,6 +10,9 @@ use std::os::unix::fs::PermissionsExt;
 fn every_theme_renders_completely() {
     let home = Home::new();
     let fill = regex::Regex::new("fill=\"(#[0-9A-F]+)\"").unwrap();
+    let colours = |svg: &str| fill.captures_iter(svg).map(|m| m[1].to_string()).collect::<BTreeSet<_>>();
+    let lion = colours(include_str!("../../../assets/brand/svg/dmon-mark-small.svg"));
+    assert_eq!(lion.len(), 3);
     for id in themes() {
         home.dmon(&["theme", "set", &id, "--no-reload"]);
         for file in files(&home.path("config")) {
@@ -25,8 +28,7 @@ fn every_theme_renders_completely() {
         // the Dmon lion keeps its own colours on every theme, open hub or not
         for name in ["panel-mark", "panel-mark-active"] {
             let mark = read(home.path(&format!("config/dmon/theme/{name}.svg")));
-            let used: BTreeSet<&str> = fill.captures_iter(&mark).map(|m| m.get(1).unwrap().as_str()).collect();
-            assert_eq!(used, ["#0A090B", "#B7F907", "#FFFFFF"].into(), "{id}: {name}");
+            assert_eq!(colours(&mark), lion, "{id}: {name}");
         }
     }
 }

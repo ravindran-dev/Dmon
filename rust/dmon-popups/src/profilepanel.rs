@@ -20,7 +20,7 @@ const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const PROFILES: [(&str, &str, &str, &str); 3] = [
     ("performance", "\u{F04C5}", "Performance", "Full CPU speed · full refresh rate"),
     ("balanced", "\u{F0F85}", "Balanced", "Everyday use · full refresh rate"),
-    ("power-saver", "\u{F032A}", "Power saver", "60 Hz · no animations · brightness ≤ 45%"),
+    ("power-saver", "\u{F032A}", "Power saver", "lowest refresh rate · no animations · brightness ≤ 45%"),
 ];
 
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -26,9 +26,7 @@ impl Palette {
         let colors = theme::tokens();
         let surface = theme::rgb(&colors, "bg1");
         // the focused window's border: see win_border in dmon-cli's theme.rs
-        let light = surface.0 + surface.1 + surface.2 > 1.5;
-        let edge = if light { (0.0, 0.0, 0.0) } else { theme::rgb(&colors, "accent") };
-        Self { surface, edge }
+        Self { surface, edge: theme::rgb(&colors, "accent") }
     }
 }
 

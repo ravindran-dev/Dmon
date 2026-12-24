@@ -9,6 +9,7 @@ use gtk_layer_shell::KeyboardMode;
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Mutex;
 
 #[derive(Default)]
 struct Battery {
@@ -21,7 +22,53 @@ struct Battery {
     cycles: Option<u32>,
 }
 
-fn read(supplies: &Path) -> Option<Battery> {
+/// (seconds, level, state) while the state stays the same, oldest first.
+type Levels = Vec<(f64, f64, String)>;
+static LEVELS: Mutex<Levels> = Mutex::new(Vec::new());
+
+const SAMPLE_SECONDS: u32 = 30;
+const WINDOW: f64 = 15.0 * 60.0;
+const ENOUGH: f64 = 2.0 * 60.0;
+
+fn note(levels: &mut Levels, at: f64, level: f64, state: &str) {
+    // plugged in or out, or asleep in between: what came before no longer counts
+    if levels.last().is_some_and(|(then, _, before)| before != state || !(0.0..=90.0).contains(&(at - then))) {
+        levels.clear();
+    }
+    levels.push((at, level, state.into()));
+    levels.retain(|(then, ..)| at - then <= WINDOW);
+}
+
+/// How much goes in or out per hour, from the battery's own counter.
+fn hourly(levels: &Levels) -> Option<f64> {
+    let (first, last) = (levels.first()?, levels.last()?);
+    let (seconds, change) = (last.0 - first.0, (last.1 - first.1).abs());
+    (seconds >= ENOUGH && change > 0.0).then(|| change / seconds * 3600.0)
+}
+
+/// Follow the level from the start, so the average is ready when the panel opens.
+pub fn start() {
+    let sample = || {
+        glib::spawn_future_local(async {
+            let _ = gtk::gio::spawn_blocking(|| current()).await;
+        });
+    };
+    sample();
+    glib::timeout_add_seconds_local(SAMPLE_SECONDS, move || {
+        sample();
+        glib::ControlFlow::Continue
+    });
+}
+
+fn current() -> Option<Battery> {
+    read(Path::new("/sys/class/power_supply"), |level, state| {
+        let mut levels = LEVELS.lock().ok()?;
+        note(&mut levels, util::now(), level, state);
+        hourly(&levels)
+    })
+}
+
+fn read(supplies: &Path, pace: impl Fn(f64, &str) -> Option<f64>) -> Option<Battery> {
     let mut devices: Vec<_> = fs::read_dir(supplies).ok()?.flatten().map(|item| item.path()).collect();
     devices.sort();
     let battery = devices.iter().find(|path| {
@@ -34,15 +81,16 @@ fn read(supplies: &Path) -> Option<Battery> {
     let on_ac = adapters.filter_map(|path| util::read_trim(path.join("online")).parse::<u8>().ok()).any(|online| online != 0);
     let source = if on_ac || state == "Charging" { "Plugged in" }
         else if state == "Discharging" { "On battery" } else { "Power source unavailable" };
-    let rate = number("power_now").filter(|value| *value > 0.0);
-    let current = number("current_now").filter(|value| *value > 0.0);
-    let (now, full, hourly) = if let (Some(now), Some(full), Some(rate)) =
-        (number("energy_now"), number("energy_full"), rate)
-    {
-        (Some(now), Some(full), Some(rate))
+    let in_energy = number("energy_now").is_some();
+    let (now, full, reported) = if in_energy {
+        (number("energy_now"), number("energy_full"), number("power_now"))
     } else {
-        (number("charge_now"), number("charge_full"), current)
+        (number("charge_now"), number("charge_full"), number("current_now"))
     };
+    let average = now.and_then(|now| pace(now, &state));
+    // One reading is no measure on battery: some report bursts with nothing in between.
+    let hourly = average.or(reported.filter(|_| state == "Charging")).filter(|rate| *rate > 0.0);
+    let volts = if in_energy { Some(1.0) } else { number("voltage_now").map(|v| v / 1_000_000.0) };
     let estimate = match (state.as_str(), now, full, hourly) {
         ("Charging", Some(now), Some(full), Some(rate)) if full > now => Some(((full - now) / rate, "to full")),
         ("Discharging", Some(now), _, Some(rate)) if now > 0.0 => Some((now / rate, "remaining")),
@@ -56,7 +104,7 @@ fn read(supplies: &Path) -> Option<Battery> {
         state,
         source,
         estimate,
-        watts: rate.map(|value| value / 1_000_000.0),
+        watts: hourly.zip(volts).map(|(rate, volts)| rate * volts / 1_000_000.0),
         health,
         cycles: util::read_trim(battery.join("cycle_count")).parse().ok(),
     })
@@ -139,6 +187,9 @@ impl View {
         if let Some(text) = battery.estimate.and_then(|(hours, suffix)| estimate_text(hours, suffix)) {
             self.estimate.set_text(&text);
             self.estimate.show();
+        } else if battery.state == "Discharging" && battery.watts.is_none() {
+            self.estimate.set_text("Working out the time left…");
+            self.estimate.show();
         } else {
             self.estimate.hide();
         }
@@ -207,7 +258,7 @@ pub fn build(handle: Handle) -> Popup {
     let refresh = move || {
         let view = view.clone();
         glib::spawn_future_local(async move {
-            let Ok(battery) = gtk::gio::spawn_blocking(|| read(Path::new("/sys/class/power_supply"))).await else { return };
+            let Ok(battery) = gtk::gio::spawn_blocking(current).await else { return };
             if handle.is_open() {
                 view.render(battery);
             }
@@ -239,6 +290,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn averages_the_counter_until_the_state_changes_or_the_laptop_sleeps() {
+        let mut levels = Vec::new();
+        for i in 0..=8 {
+            note(&mut levels, i as f64 * 30.0, 24_000_000.0 - i as f64 * 25_000.0, "Discharging");
+            assert_eq!(hourly(&levels).is_some(), i >= 4);
+        }
+        assert_eq!(hourly(&levels), Some(3_000_000.0)); // 3 W
+        note(&mut levels, 270.0, 23_800_000.0, "Charging");
+        assert_eq!(levels.len(), 1);
+        note(&mut levels, 4000.0, 23_900_000.0, "Charging");
+        assert_eq!(levels.len(), 1);
+        for i in 1..=60 {
+            note(&mut levels, 4000.0 + i as f64 * 30.0, 24_000_000.0, "Charging");
+        }
+        assert!(levels.len() <= 31 && hourly(&levels).is_none());
+    }
+
+    #[test]
     fn derives_health_and_remaining_time_from_battery_energy() {
         let root = tempfile::tempdir().unwrap();
         let battery = root.path().join("BAT0");
@@ -249,7 +318,9 @@ mod tests {
         {
             fs::write(battery.join(field), value).unwrap();
         }
-        let data = read(root.path()).unwrap();
+        let data = read(root.path(), |level, _| Some(level / 2.0)).unwrap();
+        assert_eq!(read(root.path(), |_, _| None).unwrap().watts, None);
+        assert_eq!(data.watts, Some(10.0));
         assert_eq!(data.source, "On battery");
         assert_eq!(data.health, Some(80.0));
         assert_eq!(data.cycles, Some(49));

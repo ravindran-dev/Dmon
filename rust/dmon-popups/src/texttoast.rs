@@ -1,7 +1,7 @@
 //! Shows the text that `text-grab.sh` read from the screen and translates it
 //! with the local Ollama, so the text never leaves this computer.
 use crate::ui::{self, boxed, label, text};
-use crate::{overlay, util};
+use crate::{grabs, overlay, util};
 use gtk::glib;
 use gtk::prelude::*;
 use gtk_layer_shell::{Edge, LayerShell};
@@ -20,7 +20,7 @@ const LONGEST: usize = 6000;
 const COPY_TEXT: &str = "Copy text";
 const COPY_TRANSLATION: &str = "Copy translation";
 
-fn copy(content: &str) -> bool {
+pub fn copy(content: &str) -> bool {
     let child = Command::new("wl-copy").args(["--type", "text/plain"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn();
     let Ok(mut child) = child else { return false };
     let written = child.stdin.take().is_some_and(|mut pipe| pipe.write_all(content.as_bytes()).is_ok());
@@ -100,6 +100,8 @@ fn language_file() -> std::path::PathBuf {
 
 struct Toast {
     grabbed: String,
+    /// its place in the history
+    saved: i64,
     timer: RefCell<Option<glib::SourceId>>,
     working: Cell<bool>,
     title: gtk::Label,
@@ -153,6 +155,7 @@ impl Toast {
             toast.language.set_sensitive(true);
             match result.unwrap_or_else(|_| Err("The translation failed.".into())) {
                 Ok(answer) => {
+                    grabs::translated(toast.saved, &language, &answer);
                     toast.title.set_text(if copy(&answer) { "Translation copied" } else { "Translation" });
                     toast.body.set_text(&answer);
                     toast.translated.replace(answer);
@@ -218,11 +221,18 @@ fn show(grabbed: String) {
     let copy_text = copy_button(COPY_TEXT);
     let copy_translation = copy_button(COPY_TRANSLATION);
     copy_translation.set_no_show_all(true); // until there is one
+    let history = gtk::Button::with_label("History");
+    history.style_context().add_class("toast-btn");
+    history.connect_clicked(|_| {
+        ui::spawn(&[&util::config_home().join("sway/waybar/scripts/popup.sh").to_string_lossy(), "tools", "grabs"]);
+        std::process::exit(0);
+    });
+    copies.pack_end(&history, false, false, 0);
     card.pack_start(&copies, false, false, 0);
     window.add(&card);
 
     let toast = Rc::new(Toast {
-        grabbed, timer: RefCell::default(), working: Cell::new(false), title, body, translate: translate.clone(), language,
+        saved: grabs::add(&grabbed), grabbed, timer: RefCell::default(), working: Cell::new(false), title, body, translate: translate.clone(), language,
         translated: RefCell::default(), copy_translation: copy_translation.clone(),
     });
     let view = toast.clone();

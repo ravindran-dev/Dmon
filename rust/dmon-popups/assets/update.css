@@ -1,3 +1,6 @@
+/* the hint in an empty text field; GTK looks this name up itself */
+@define-color placeholder_text_color @fg3;
+
 window.update-window { background-color: @bg1; }
 .update-window * {
   font-family: "JetBrainsMono Nerd Font", monospace;
@@ -11,8 +14,8 @@ window.update-window { background-color: @bg1; }
 .update-window label.update-name { font-weight: 700; }
 .update-window label.update-badge {
   font-size: 10.5px;
-  color: @fg2;
-  background-color: @elevated;
+  color: @fg;
+  background-color: alpha(@accent, 0.16);
   border-radius: 999px;
   padding: 1px 8px;
 }
@@ -23,15 +26,15 @@ window.update-window { background-color: @bg1; }
 .update-window list { background-color: transparent; border: none; }
 .update-window list row {
   background-color: @surface;
-  border: 1px solid alpha(@border, 0.85);
+  border: 1px solid @pill_border;
   border-radius: 10px;
   padding: 8px 12px;
-  margin: 0 8px 6px 0;
+  margin: 0 0 6px 0;
 }
 
 .update-window .update-notice {
   background-color: @surface;
-  border: 1px solid alpha(@border, 0.85);
+  border: 1px solid @pill_border;
   border-radius: 10px;
   padding: 8px 12px;
 }
@@ -41,7 +44,7 @@ window.update-window { background-color: @bg1; }
 .update-window entry {
   background-image: none;
   background-color: @surface;
-  border: 1px solid alpha(@border, 0.85);
+  border: 1px solid @pill_border;
   border-radius: 10px;
   padding: 6px 10px;
   box-shadow: none;
@@ -51,7 +54,7 @@ window.update-window { background-color: @bg1; }
 .update-window button.update-button {
   background-image: none;
   background-color: @elevated;
-  border: 1px solid @border;
+  border: 1px solid @pill_border;
   border-radius: 10px;
   padding: 7px 14px;
   box-shadow: none;
@@ -69,3 +72,26 @@ window.update-window { background-color: @bg1; }
 .update-window progressbar progress { background-color: @accent; }
 .update-window textview, .update-window textview text { background-color: @bg0; color: @fg2; }
 .update-window textview text { font-size: 11px; }
+
+/* the end: a mark, what happened, and what to do now */
+.update-window label.update-mark {
+  font-size: 34px;
+  color: @success;
+  background-color: alpha(@success, 0.14);
+  border-radius: 999px;
+  min-width: 76px;
+  min-height: 76px;
+}
+.update-window label.update-mark.bad { color: @warning; background-color: alpha(@warning, 0.14); }
+.update-window label.update-result { font-size: 20px; font-weight: 700; }
+.update-window label.update-result-note {
+  font-size: 12.5px;
+  color: @fg;
+  background-color: @surface;
+  border: 1px solid @pill_border;
+  border-radius: 12px;
+  padding: 12px 18px;
+}
+
+/* marked text: GTK's own blue fits no theme */
+.update-window selection { background-color: @accent; color: @on_accent; }

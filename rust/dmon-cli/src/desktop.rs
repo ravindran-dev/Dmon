@@ -185,6 +185,7 @@ pub fn config(action: &str, key: Option<&str>, value: Option<&str>, yes: bool, a
         ok("config reset to defaults");
         return 0;
     }
+    let _editing = (action == "set").then(conf::editing);
     let cfg = conf::load();
     let name = key.unwrap_or("");
     let (section, item) = name.split_once('.').unwrap_or((name, ""));
@@ -226,6 +227,7 @@ pub fn config(action: &str, key: Option<&str>, value: Option<&str>, yes: bool, a
 }
 
 pub fn autolock(action: &str, as_json: bool) -> i32 {
+    let editing = matches!(action, "on" | "off" | "toggle").then(conf::editing);
     let mut cfg = conf::load();
     let now = conf::flag(&cfg, "lock", "autolock");
     let word = |on: bool| if on { "on" } else { "off" };
@@ -244,6 +246,7 @@ pub fn autolock(action: &str, as_json: bool) -> i32 {
     };
     conf::set(&mut cfg, "lock", "autolock", new.into());
     conf::save(&cfg);
+    drop(editing);
     let applied = theme::apply_autolock();
     if as_json {
         out::json(&json!({"autolock": new, "applied": applied}));
@@ -663,6 +666,7 @@ pub fn profile(action: &str, name: Option<&str>, dry: bool, no_reload: bool, as_
     };
     let mut changes = profile.table.clone();
     changes.retain(|_, v| v.is_table());
+    let editing = (!dry).then(conf::editing);
     let mut cfg = conf::load();
     conf::merge(&mut cfg, &changes);
     let problems = conf::problems(&cfg);
@@ -674,6 +678,7 @@ pub fn profile(action: &str, name: Option<&str>, dry: bool, no_reload: bool, as_
         return 0;
     }
     conf::save(&cfg);
+    drop(editing);
     ok(format!("profile {name} applied to {}", conf::conf_file().display()));
     match conf::text(&changes, "appearance", "theme") {
         "" => 0,

@@ -78,7 +78,7 @@ impl View {
         self.block.set_active(settings.block);
         ui::empty(&self.sites);
         for site in &settings.sites {
-            let button = gtk::Button::with_label(&format!("{site}  ×"));
+            let button = gtk::Button::with_label(&format!("{site}  ✕"));
             button.style_context().add_class("focus-site");
             button.set_tooltip_text(Some("Remove"));
             ui::accessible_name(&button, &format!("Remove {site}"));

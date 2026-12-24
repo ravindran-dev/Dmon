@@ -3,7 +3,7 @@ name = "dmon-root"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The two Dmon helpers that run as root: power daemon and NVIDIA runtime power"
+description = "The Dmon helpers that run as root: power daemon, NVIDIA runtime power, restore points"
 
 [dependencies]
 gio = "0.18"

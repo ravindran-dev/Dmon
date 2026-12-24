@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 # Dmon firewall. Runs as root through pkexec, which asks for a password.
 #   dmon-shield on | off               start or stop it, also for the next boots
-#   dmon-shield allow|deny tcp|udp N   let one port in, or close it again
+#   dmon-shield allow|deny tcp|udp N   let one port (or a range, 1714-1764) in, or close it again
 #   dmon-shield load | unload          used by dmon-firewall.service
 #   dmon-shield rules                  print the rules, changes nothing
 # It only owns the nftables table "inet dmon_shield": the hotspot, containers and
@@ -13,7 +13,9 @@ PORTS=${DMON_SHIELD_PORTS:-/etc/dmon/firewall-ports} # sudo and pkexec drop the 
 UNIT=dmon-firewall.service
 usage() { echo "usage: dmon-shield on|off|allow tcp|udp PORT|deny tcp|udp PORT|load|unload|rules" >&2; exit 2; }
 
-valid() { [[ $1 =~ ^(tcp|udp)$ && $2 =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$2 <= 65535)); }
+valid() {
+  [[ $1 =~ ^(tcp|udp)$ && $2 =~ ^[1-9][0-9]{0,4}(-[1-9][0-9]{0,4})?$ ]] && ((${2%-*} <= ${2#*-} && ${2#*-} <= 65535))
+}
 
 saved() {
   local protocol port rest
@@ -52,10 +54,17 @@ root() { ((EUID == 0)) || { echo "dmon-shield must run as root" >&2; exit 1; }; 
 change() { # allow|deny protocol port
   valid "$2" "$3" || usage
   install -d -m755 "${PORTS%/*}"
+  # two changes at once would each write a list without the other's port
+  exec 9> "$PORTS.lock"
+  flock -w 10 9 || { echo "another firewall change is still running" >&2; exit 1; }
   local staged
   staged=$(mktemp "$PORTS.XXXXXX")
   {
-    saved | grep -vx "$2 $3" || :
+    # closing one port of a range closes the range: it belongs together
+    saved | while read -r protocol port; do
+      if [[ $protocol == "$2" ]] && ((${port%-*} <= ${3%-*} && ${3#*-} <= ${port#*-})); then continue; fi
+      echo "$protocol $port"
+    done
     [[ $1 == deny ]] || echo "$2 $3"
   } > "$staged"
   chmod 644 "$staged"

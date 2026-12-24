@@ -14,6 +14,8 @@ swaymsg -t get_version >/dev/null 2>&1 && exit 0
 
 for p in /proc/[0-9]*; do
   [ -O "$p" ] || continue
+  # another Dmon session of the same user keeps its programs
+  tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -Fqx "SWAYSOCK=${SWAYSOCK:-}" || continue
   cmd="$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)"
   case "$cmd" in
     *"/dmon-daemon "*|*"/dmon-popups "*|*"swayidle -w"*)

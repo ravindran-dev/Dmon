@@ -81,7 +81,7 @@ run sudo pacman -Syu --needed "${PKGS[@]}"
 
 # ------------------------------------------------------------------ 2. swayfx
 head_ "swayfx (AUR - replaces sway, adds blur / rounded corners / shadows)"
-if sway --version 2>/dev/null | grep -qi swayfx; then
+if grep -qi swayfx <<<"$(sway --version 2>/dev/null)"; then
   say "already installed: $(sway --version)"
 elif command -v paru >/dev/null; then
   run paru -S --needed swayfx
@@ -141,7 +141,7 @@ A="$HOME/.local/share/applications"
 run install -Dm644 "$REPO/applications/mimeapps.list" "$HOME/.config/mimeapps.list"
 run install -Dm644 "$REPO/applications/imv-image-viewer.desktop" "$A/imv-image-viewer.desktop"
 run update-desktop-database "$A" || true
-if lspci 2>/dev/null | grep -qi nvidia; then
+if grep -qi nvidia <<<"$(lspci 2>/dev/null)"; then
   # plain `sway` refuses to start on the proprietary driver without this
   case ${SHELL##*/} in zsh) f="$HOME/.zprofile" ;; *) f="$HOME/.bash_profile" ;; esac
   grep -q SWAY_UNSUPPORTED_GPU "$f" 2>/dev/null || run sh -c "echo 'export SWAY_UNSUPPORTED_GPU=true' >> '$f'"

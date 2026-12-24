@@ -33,12 +33,12 @@ fn small_app_icon() -> String {
 /// lime mane gathers from the centre, the lion fades in around it and a light
 /// sweeps across. With prefers-reduced-motion the finished lion shows at once.
 fn awakening() -> String {
-    let (silhouette, white, lime) = (logo::layer("silhouette"), logo::layer("white"), logo::layer("lime"));
+    let (silhouette, body, lime) = (logo::layer("silhouette"), logo::body(), logo::mane());
     let quarters: String = logo::quarters().iter().enumerate().map(|(i, (x, y, w, h))| {
         format!(r#"<clipPath id="q{i}"><rect x="{}" y="{}" width="{}" height="{}"/></clipPath>"#, n(*x), n(*y), n(*w), n(*h))
     }).collect();
     let mane: String = (0..4).map(|i| {
-        format!(r#"<g class="tile t{i}"><path d="{lime}" fill="{}" clip-path="url(#q{i})"/></g>"#, logo::LION_LIME)
+        format!(r#"<g class="tile t{i}"><g clip-path="url(#q{i})">{lime}</g></g>"#)
     }).collect();
     let inner = format!(
         "<defs><style>{}</style>{quarters}<clipPath id=\"bodyclip\"><path d=\"{silhouette}\"/></clipPath>\
@@ -46,12 +46,10 @@ fn awakening() -> String {
          <stop offset=\".5\" stop-color=\"#fff\" stop-opacity=\".55\"/><stop offset=\"1\" stop-color=\"#fff\" stop-opacity=\"0\"/></linearGradient>\
          <radialGradient id=\"glow\"><stop offset=\"0\" stop-color=\"{lime_colour}\"/><stop offset=\"1\" stop-color=\"{lime_colour}\" stop-opacity=\"0\"/></radialGradient></defs>\n  \
          <circle class=\"pt\" cx=\"0\" cy=\"0\" r=\"72\" fill=\"url(#glow)\"/>\n  \
-         <g class=\"body\"><path d=\"{silhouette}\" fill=\"{}\"/><path d=\"{white}\" fill=\"{}\"/></g>\n  {mane}\n  \
+         <g class=\"body\">{body}</g>\n  {mane}\n  \
          <g clip-path=\"url(#bodyclip)\"><rect class=\"sweep\" x=\"-650\" y=\"-930\" width=\"340\" height=\"1860\" fill=\"url(#sw)\" \
          transform=\"rotate(18)\"/></g>",
         include_str!("../assets/awakening.css"),
-        logo::LION_INK,
-        logo::LION_WHITE,
         lime_colour = logo::LION_LIME,
     );
     logo::svg(logo::square(1.2), &inner, "Dmon")

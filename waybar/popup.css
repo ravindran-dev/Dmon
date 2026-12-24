@@ -1,5 +1,8 @@
 @import url("dmon-colors.css");
 
+/* the hint in an empty text field; GTK looks this name up itself */
+@define-color placeholder_text_color @fg3;
+
 /* Paint the panel inside the transparent GTK3 layer-shell window. */
 window.wifi-popup {
   background: transparent;
@@ -60,3 +63,6 @@ box.wifi-popup-panel.bar-attached {
   outline: 2px solid @accent;
   outline-offset: -2px;
 }
+
+/* marked text: GTK's own blue fits no theme */
+.wifi-popup selection { background-color: @accent; color: @on_accent; }

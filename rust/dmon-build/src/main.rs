@@ -8,6 +8,7 @@ mod genesis;
 mod installer_packages;
 mod greeter;
 mod logo;
+mod trace;
 mod pictures;
 mod plymouth;
 mod random;
@@ -30,6 +31,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// trace the logo artwork again: only when assets/brand/source changes
+    TraceLogo,
     /// every logo asset, into assets/brand
     Brand,
     /// the wallpaper collection
@@ -88,6 +91,7 @@ enum Cmd {
 
 fn main() {
     let done = match Cli::parse().command {
+        Cmd::TraceLogo => trace::build(),
         Cmd::Brand => brand::build(),
         Cmd::Wallpapers { out, sizes, all } => wallpapers::build(&out, sizes.as_deref(), all),
         Cmd::Sound { out } => sound::build(out),

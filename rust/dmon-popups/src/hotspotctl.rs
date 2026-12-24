@@ -885,6 +885,38 @@ pub fn check() -> Option<Vec<Advice>> {
     Some(doctor::advise(&facts(concurrent_active(), channel, &clients)))
 }
 
+/// Lost answers in percent and the average time, from ping's last lines.
+fn ping_result(text: &str) -> Option<(u32, f64)> {
+    let lost = text.split(',').find_map(|part| part.trim().strip_suffix("% packet loss").or_else(|| part.trim().split_once("% packet loss").map(|p| p.0)))?;
+    let lost = lost.trim().parse::<f64>().ok()?.round() as u32;
+    let average = text.lines().find_map(|l| l.split_once(" = ")?.1.split('/').nth(1)?.parse().ok());
+    Some((lost, average.unwrap_or(0.0)))
+}
+
+/// Look at everything between the internet and the phones. Only reads.
+pub fn examine() -> doctor::Exam {
+    let gateway = || {
+        let routes = query(&["ip", "-4", "route", "show", "default"]);
+        let words: Vec<&str> = routes.lines().next()?.split_whitespace().collect();
+        let address = words.iter().position(|w| *w == "via").and_then(|i| words.get(i + 1))?;
+        ping_result(&query(&["ping", "-n", "-q", "-c", "8", "-i", "0.25", "-W", "1", address]))
+    };
+    std::thread::scope(|all| {
+        let router = all.spawn(gateway);
+        let internet = all.spawn(|| query(&["nmcli", "networking", "connectivity", "check"]).trim().to_string());
+        let state = read_state().unwrap_or_default();
+        doctor::Exam {
+            facts: facts(state.concurrent, state.channel.parse().ok(), &state.clients),
+            active: state.active,
+            name: state.ssid,
+            internet: internet.join().unwrap_or_default(),
+            router: router.join().unwrap_or_default(),
+            plan: state.plan,
+            helper: helper_ready(),
+        }
+    })
+}
+
 // ---- everything the panel shows --------------------------------------------------------
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -952,6 +984,14 @@ mod tests {
             "valid interface combinations:\n\t\t * #{{ managed }} <= 1, #{{ AP, P2P-client, P2P-GO }} <= 1,\n\t\t   total <= 3, #channels <= {channels}\n"
         );
         assert!(supports_p2p(&info(2)) && !supports_p2p(&info(1)));
+    }
+
+    #[test]
+    fn reads_ping() {
+        let text = "8 packets transmitted, 6 received, 25% packet loss, time 1765ms\nrtt min/avg/max/mdev = 1.2/4.5/9.8/2.0 ms\n";
+        assert_eq!(ping_result(text), Some((25, 4.5)));
+        assert_eq!(ping_result("8 packets transmitted, 0 received, 100% packet loss, time 1ms\n"), Some((100, 0.0)));
+        assert_eq!(ping_result(""), None);
     }
 
     #[test]

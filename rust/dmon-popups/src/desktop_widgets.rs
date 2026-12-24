@@ -2049,7 +2049,7 @@ impl Desktop {
             self.tick_clock();
         }
         if system || graph {
-            self.schedule_usage(system, graph, refresh);
+            self.schedule_usage(system, refresh);
         }
         if media {
             if self.media_watch.borrow().is_none() {
@@ -2080,17 +2080,17 @@ impl Desktop {
         }
     }
 
-    fn schedule_usage(self: &Rc<Self>, system: bool, graph: bool, refresh: bool) {
+    fn schedule_usage(self: &Rc<Self>, system: bool, refresh: bool) {
         let seed = self.cpu.get().is_none();
         if refresh {
             self.sample_usage(system);
         }
         let desktop = Rc::downgrade(self);
-        let interval = if seed { 2 } else { self.power.get().usage_seconds(graph) };
+        let interval = if seed { 1 } else { self.power.get().usage_seconds() };
         self.usage_timer.replace(Some(glib::timeout_add_seconds_local_once(interval, move || {
             if let Some(desktop) = desktop.upgrade() {
                 desktop.usage_timer.take();
-                desktop.schedule_usage(system, graph, true);
+                desktop.schedule_usage(system, true);
             }
         })));
     }

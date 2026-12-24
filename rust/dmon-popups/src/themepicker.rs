@@ -112,7 +112,7 @@ fn preview(cr: &Context, theme: &Theme) -> Result<(), Error> {
     rounded_rect(cr, x, y, ww, wh, 7.0);
     set("bg1", 1.0);
     cr.fill_preserve()?;
-    if theme.light { cr.set_source_rgb(0.0, 0.0, 0.0) } else { set("accent", 1.0) }
+    set("accent", 1.0);
     cr.set_line_width(1.5);
     cr.stroke()?;
     block(x + 8.0, y + 8.0, 34.0, wh - 16.0, 4.0, "surface")?;

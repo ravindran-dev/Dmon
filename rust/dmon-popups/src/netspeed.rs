@@ -430,18 +430,21 @@ impl Sparkline {
 
     fn draw(&self, cr: &Context) -> Result<(), cairo::Error> {
         let (w, h) = (self.area.allocated_width() as f64, self.area.allocated_height() as f64);
+        let ink = self.area.style_context().color(gtk::StateFlags::NORMAL);
         cr.save()?;
         cr.set_line_width(1.0);
         cr.set_dash(&[3.0, 4.0], 0.0);
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.07);
+        // the text colour, so it also shows on a light theme
+        let light = ink.red() + ink.green() + ink.blue() < 1.5;
+        cr.set_source_rgba(ink.red(), ink.green(), ink.blue(), 0.14);
         cr.move_to(0.0, h * 0.5);
         cr.line_to(w, h * 0.5);
         cr.stroke()?;
         cr.restore()?;
         let (down, up) = (self.down.borrow(), self.up.borrow());
         let peak = down.iter().chain(up.iter()).fold(1.0f64, |a, b| a.max(*b));
-        Self::series(cr, &up, (w, h), peak, (0.65, 0.71, 0.99, 0.78), 0.16)?;
-        Self::series(cr, &down, (w, h), peak, (0.40, 0.94, 0.91, 0.95), 0.24)
+        Self::series(cr, &up, (w, h), peak, if light { (0.31, 0.32, 0.80, 0.90) } else { (0.65, 0.71, 0.99, 0.78) }, 0.16)?;
+        Self::series(cr, &down, (w, h), peak, if light { (0.0, 0.46, 0.50, 0.95) } else { (0.40, 0.94, 0.91, 0.95) }, 0.24)
     }
 
     fn series(

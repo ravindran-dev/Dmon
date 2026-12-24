@@ -3,6 +3,7 @@
 //!
 //! `popup.sh` writes `show` into `graphite-<name>.fifo`, the open popup publishes
 //! `<name>-popup.pid`, and SIGUSR1 closes it. Only one popup is open at a time.
+mod accesspage;
 mod account;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/aiconf.rs"]
@@ -15,9 +16,14 @@ mod audio_levels;
 mod batterypanel;
 mod bluetooth;
 mod calendar;
+mod capture;
 mod clipboard;
 mod convert;
 mod desktop_widgets;
+#[allow(dead_code)] // the daemon uses the rest
+#[path = "../../dmon-daemon/src/displays.rs"]
+mod displays;
+mod doctorpage;
 mod exam;
 mod fileprogress;
 #[allow(dead_code)]
@@ -29,6 +35,7 @@ mod formatwheel;
 #[path = "../../dmon-daemon/src/gpu.rs"]
 mod gpu;
 mod gpupanel;
+mod grabs;
 mod host;
 mod hotspotctl;
 mod hotspotdoctor;
@@ -39,6 +46,7 @@ mod hubaccount;
 mod hubflow;
 mod launch;
 mod launcher;
+mod magnifier;
 mod media;
 mod motion;
 mod netspeed;
@@ -47,9 +55,23 @@ mod notification_mute;
 mod notifications;
 mod osd;
 mod overlay;
+mod pagekit;
+mod phone;
+mod phonepage;
 mod picker;
 mod power;
+mod privacy;
+mod privacypage;
 mod profilepanel;
+mod quicklook;
+mod record;
+mod recorderpanel;
+mod recordpage;
+#[allow(dead_code)] // only the root helper changes anything
+#[path = "../../dmon-root/src/restore.rs"]
+mod restore;
+mod restorepage;
+mod screenspage;
 mod search;
 mod sharepicker;
 mod shield;
@@ -58,6 +80,7 @@ mod shottoast;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/sway.rs"]
 mod sway;
+mod switcher;
 mod symbols;
 mod texttoast;
 mod theme;
@@ -77,8 +100,8 @@ mod wifi;
 mod wallpaper;
 
 /// Names as used in `<name>_popup` / `<name>-popup.pid`.
-pub const PORTED: [&str; 21] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
-    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile", "battery", "shield", "focus", "tools", "themes"];
+pub const PORTED: [&str; 23] = ["power", "volume", "calendar", "clipboard", "bluetooth", "media", "wallpaper", "gpu", "launcher",
+    "notifications", "netspeed", "wifi", "hotspot", "hub", "ai-usage", "profile", "battery", "shield", "focus", "tools", "themes", "switcher", "recorder"];
 
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("format-wheel")) {
@@ -99,6 +122,10 @@ fn main() {
         Some("brightness-osd") => std::process::exit(osd::brightness()),
         Some("power-osd") => std::process::exit(osd::power(&args[1..])),
         Some("file-progress") => std::process::exit(fileprogress::main()),
+        Some("quick-look") => std::process::exit(quicklook::main(&args[1..])),
+        Some("magnifier") => std::process::exit(magnifier::main()),
+        Some("record") => std::process::exit(record::main(&args[1..])),
+        Some("capture-check") => std::process::exit(capture::check(&args[1..])),
         Some("share-picker") => std::process::exit(sharepicker::main()),
         _ => {
             eprintln!(

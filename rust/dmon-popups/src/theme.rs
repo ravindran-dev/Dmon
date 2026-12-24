@@ -35,7 +35,28 @@ pub fn tokens() -> BTreeMap<String, String> {
             }
         }
     }
+    if let Some(data) = &data {
+        light_icons(&mut colors, data);
+    }
     colors
+}
+
+/// A theme with `"icons": "accent"` draws its icons in the accent.
+pub fn light_icons(colors: &mut BTreeMap<String, String>, theme: &serde_json::Value) {
+    if theme["icons"] == "accent" {
+        let accent = colors["accent"].clone();
+        colors.insert("icon_main".into(), accent.clone());
+        colors.insert("icon_quiet".into(), accent);
+    }
+}
+
+/// A colour by name. Icons follow the text of the same palette unless the theme lights them.
+pub fn color<'a>(colors: &'a BTreeMap<String, String>, name: &str) -> Option<&'a String> {
+    colors.get(name).or_else(|| match name {
+        "icon_main" => colors.get("fg"),
+        "icon_quiet" => colors.get("fg2"),
+        _ => None,
+    })
 }
 
 pub fn rgb(colors: &BTreeMap<String, String>, name: &str) -> (f64, f64, f64) {
@@ -56,7 +77,7 @@ pub(crate) fn resolve_colors(sheet: &str, colors: &BTreeMap<String, String>) -> 
     // popup host. Resolve these names here so it cannot override the colors.
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@([\w-]+)").unwrap());
     TOKEN.replace_all(sheet, |matched: &Captures<'_>| {
-        colors.get(&matched[1]).map(String::as_str).unwrap_or(&matched[0]).to_owned()
+        color(colors, &matched[1]).map(String::as_str).unwrap_or(&matched[0]).to_owned()
     }).into_owned()
 }
 
@@ -111,6 +132,16 @@ mod tests {
         let frost = BTreeMap::from([("fg".into(), "#141414".into()), ("fg2".into(), "#2E2E2E".into())]);
         assert_eq!(resolve_colors("@define-color local @fg; label { color: mix(@fg2, @local, 0.5); }", &frost),
                    "@define-color local #141414; label { color: mix(#2E2E2E, @local, 0.5); }");
+    }
+
+    #[test]
+    fn icons_follow_the_palette_they_are_drawn_with() {
+        // The Hub kept Void's pale icons on a light theme.
+        let mut frost = BTreeMap::from([("fg", "#141414"), ("fg2", "#2E2E2E"), ("accent", "#1A1A1A")].map(|(k, v)| (k.into(), v.into())));
+        assert_eq!(color(&frost, "icon_quiet").unwrap(), "#2E2E2E");
+        assert!(!void().contains_key("icon_quiet") && !void().contains_key("icon_main"));
+        light_icons(&mut frost, &serde_json::json!({"icons": "accent"}));
+        assert_eq!(color(&frost, "icon_main").unwrap(), "#1A1A1A");
     }
 
     fn sheets(dir: &Path, found: &mut Vec<PathBuf>) {

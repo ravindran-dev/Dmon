@@ -6,8 +6,8 @@
 R="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 name="$1"; shift
 case "$name" in
-  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery|shield|focus|tools|themes) ;;
-  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery|shield|focus|tools|themes [args]" >&2; exit 2 ;;
+  wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery|shield|focus|tools|themes|switcher|recorder) ;;
+  *) echo "usage: popup.sh wifi|bluetooth|volume|calendar|hotspot|wallpaper|notifications|media|power|netspeed|hub|launcher|gpu|clipboard|profile|battery|shield|focus|tools|themes|switcher|recorder [args]" >&2; exit 2 ;;
 esac
 
 if [ "$name" = gpu ] && ! grep -qs '^0x10de$' /sys/bus/pci/devices/*/vendor; then
@@ -15,7 +15,7 @@ if [ "$name" = gpu ] && ! grep -qs '^0x10de$' /sys/bus/pci/devices/*/vendor; the
 fi
 
 pid="$(cat "$R/$name-popup.pid" 2>/dev/null)"
-if { [ "$name" != hub ] || [ "$#" -eq 0 ]; } &&
+if [ "$name" != switcher ] && { { [ "$name" != hub ] && [ "$name" != tools ]; } || [ "$#" -eq 0 ]; } &&
    [ -n "$pid" ] && grep -qa "${name}_popup" "/proc/$pid/cmdline" 2>/dev/null; then
   exec kill -USR1 "$pid"                      # second click closes it
 fi

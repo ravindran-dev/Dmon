@@ -7,7 +7,7 @@
   "margin-top": 8,
   "margin-left": 10,
   "margin-right": 10,
-  "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage", "custom/focus"],
+  "modules-left": ["image#dmon", "sway/workspaces", "custom/media", "group/ai-usage", "custom/focus", "custom/recorder"],
   "modules-center": ["group/center"],
   "modules-right": ["tray", "group/connectivity", "group/system", "group/session"],
 
@@ -110,6 +110,17 @@
     "tooltip": true
   },
 
+  // Length of the running screen recording; hidden without one.
+  "custom/recorder": {
+    "exec": "\"$HOME/.config/sway/dmon-run.sh\" record bar",
+    "return-type": "json",
+    "restart-interval": 2,
+    "exec-on-event": false,
+    "tooltip": true,
+    "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh recorder",
+    "on-click-right": "\"$HOME/.config/sway/dmon-run.sh\" record pause"
+  },
+
   // Time left of a focus session, next to AI usage; hidden without one.
   "custom/focus": {
     "exec": "\"$HOME/.config/sway/dmon-run.sh\" focus bar",
@@ -202,20 +213,25 @@
   },
 
   "battery": {
-    "bat": "BAT0",
-    "adapter": "ADP1",
     "interval": 30,
     "states": {
-      "critical": 15,
-      "warning": 30,
-      "l45": 45,
-      "l60": 60,
-      "l75": 75,
-      "l90": 90,
-      "l100": 100
+      "p5": 5,
+      "p10": 10,
+      "p15": 15,
+      "p20": 20,
+      "p25": 25,
+      "p30": 30,
+      "p40": 40,
+      "p50": 50,
+      "p60": 60,
+      "p70": 70,
+      "p80": 80,
+      "p90": 90,
+      "p95": 95,
+      "p100": 100
     },
     "format": "{capacity}%",
-    "tooltip-format": "{timeTo} · {capacity}% · click for details",
+    "tooltip-format": "Battery {capacity}% · click for time left and health",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh battery"
   },
 
@@ -243,7 +259,7 @@
   "custom/tools": {
     "format": " ",
     "tooltip": true,
-    "tooltip-format": "Dmon Tools · Shield, Focus, Text grab, Hotspot doctor, Exam",
+    "tooltip-format": "Dmon Tools · Shield, Focus, Recorder, Phone, Screens and more",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh tools",
     "on-click-right": "$HOME/.config/sway/text-grab.sh"
   },

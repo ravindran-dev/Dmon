@@ -8,25 +8,28 @@ box.shield-panel {
 
 .shield-header { padding: 0 2px 10px 2px; }
 .shield-header label.title { font-size: 13.5px; font-weight: 700; color: @fg; }
-.shield-header label.subtitle { font-size: 11px; color: @warning; }
+.shield-header label.subtitle { font-size: 11.5px; font-weight: 700; color: @warning; }
 .shield-header label.subtitle.shield-good { color: @success; }
 
 .wifi-popup box.shield-card {
   background-color: @surface;
-  border: 1px solid alpha(@border, 0.85);
+  border: 1px solid @pill_border;
   border-radius: 12px;
   padding: 10px 12px;
   margin-bottom: 8px;
 }
 
+/* the firewall while it is off */
+.wifi-popup box.shield-card.shield-open { border-color: alpha(@warning, 0.65); }
+
 .wifi-popup label.shield-title { font-size: 12.5px; font-weight: 700; color: @fg; }
 .wifi-popup label.shield-title.shield-urgent { color: @warning; }
-.wifi-popup label.shield-note { font-size: 11px; color: @fg2; }
+.wifi-popup label.shield-note { font-size: 11.5px; color: @fg2; }
 .wifi-popup label.shield-section { font-size: 11px; font-weight: 700; color: @fg2; padding: 4px 2px 6px 2px; }
 
 .wifi-popup button.shield-button {
   background-color: @elevated;
-  border: 1px solid @border;
+  border: 1px solid @pill_border;
   border-radius: 8px;
   padding: 3px 10px;
 }

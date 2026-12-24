@@ -80,6 +80,9 @@ impl View {
         });
         self.subtitle.set_text(if on { "Protected" } else { "Firewall off" });
         set_class(&self.subtitle, "shield-good", on);
+        if let Some(card) = self.toggle.parent() {
+            set_class(&card, "shield-open", !on);
+        }
     }
 
     fn render_ports(self: &Rc<Self>) {
