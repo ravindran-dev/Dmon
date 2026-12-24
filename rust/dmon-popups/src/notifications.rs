@@ -1,8 +1,8 @@
-//! Notification centre: the focused window, quick actions, media and mako's list.
+//! Notification centre: the focused window, quick actions, mako's list and media.
 use crate::host::{Handle, Popup};
 use crate::media::Island;
 use crate::ui::{self, boxed, set_class};
-use crate::{motion, sway, symbols, theme, util};
+use crate::{anchor, arrivals, motion, sway, symbols, theme, util};
 use gtk::gdk::keys::constants as key;
 use gtk::gdk_pixbuf::Pixbuf;
 use gtk::gio::{self, prelude::*};
@@ -18,6 +18,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const HISTORY: usize = 30;
+/// The sender's icon beside its notifications.
+const ICON: i32 = 32;
 const TIMEOUT: Duration = Duration::from_secs(2);
 
 // ---- mako ---------------------------------------------------------------
@@ -413,6 +415,20 @@ fn icon_button(glyph: &str, tip: &str, classes: &[&str], clicked: impl Fn() + 's
     button
 }
 
+/// An icon with its name below.
+fn quick_button(glyph: &str, caption: &str, tip: &str) -> (gtk::Button, gtk::Label) {
+    let content = boxed(gtk::Orientation::Vertical, 2, &[]);
+    let icon = label(glyph, &["quick-icon"], 0.5);
+    content.pack_start(&icon, false, false, 0);
+    content.pack_start(&label(caption, &["quick-caption"], 0.5), false, false, 0);
+    let button = gtk::Button::new();
+    button.add(&content);
+    button.style_context().add_class("notif-quick-btn");
+    button.set_tooltip_text(Some(tip));
+    ui::accessible_name(&button, tip);
+    (button, icon)
+}
+
 /// The sender's icon: its desktop entry, then the notification's, then by name.
 fn app_icon(app: &str, desktop: &str, icon: &str, size: i32) -> Option<Pixbuf> {
     let theme = gtk::IconTheme::default()?;
@@ -441,11 +457,24 @@ fn app_icon(app: &str, desktop: &str, icon: &str, size: i32) -> Option<Pixbuf> {
     Some(icon).filter(|i| !i.is_empty()).and_then(named).or_else(|| named(&app.to_lowercase()))
 }
 
+/// A one-colour icon in the theme's text colour.
+fn plain_icon(name: &str, colors: &BTreeMap<String, String>, scale: i32) -> Option<gtk::Image> {
+    const SIZE: i32 = 18;
+    let surface = symbols::surface(name, SIZE, colors, "fg", scale).or_else(|| {
+        let (r, g, b) = theme::rgb(colors, "fg");
+        let info = gtk::IconTheme::default()?.lookup_icon_for_scale(name, SIZE, scale, gtk::IconLookupFlags::FORCE_SIZE)?;
+        let (picture, _) = info.load_symbolic(&gtk::gdk::RGBA::new(r, g, b, 1.0), None, None, None).ok()?;
+        picture.create_surface(scale, None::<&gtk::gdk::Window>)
+    })?;
+    Some(gtk::Image::from_surface(Some(&surface)))
+}
+
 struct View {
     handle: Handle,
     window_box: gtk::Box,
     last_window: RefCell<Option<Window>>,
     mute: gtk::Button,
+    mute_icon: gtk::Label,
     count: gtk::Label,
     clear: gtk::Button,
     list: gtk::Box,
@@ -474,38 +503,22 @@ impl View {
             self.last_window.replace(Some(found));
         }
         let window = self.last_window.borrow();
-        let top = boxed(gtk::Orientation::Horizontal, 6, &[]);
-        top.pack_start(&label("ACTIVE WINDOW", &["win-kicker"], 0.0), true, true, 0);
-        let add = |l: &gtk::Label| self.window_box.pack_start(l, false, false, 0);
-        self.window_box.pack_start(&top, false, false, 0);
-        match window.as_ref() {
-            None => add(&label("Desktop (no focused window)", &["win-title"], 0.0)),
-            Some(w) => {
-                if !w.workspace.is_empty() {
-                    top.pack_start(&label(&format!("ws {}", w.workspace), &["notif-badge"], 0.0), false, false, 0);
-                }
-                if w.floating {
-                    top.pack_start(&label("floating", &["notif-badge"], 0.0), false, false, 0);
-                }
-                let body = boxed(gtk::Orientation::Horizontal, 10, &[]);
-                body.set_valign(gtk::Align::Center);
-                if let Some(pix) = app_icon(&w.app, &w.app, "", 32) {
-                    let img = gtk::Image::from_pixbuf(Some(&pix));
-                    img.set_valign(gtk::Align::Start);
-                    body.pack_start(&img, false, false, 0);
-                }
-                let info = boxed(gtk::Orientation::Vertical, 2, &[]);
-                info.pack_start(&label(&w.app, &["win-app"], 0.0), false, false, 0);
-                if !w.title.is_empty() {
-                    info.pack_start(&wrapped(&w.title, "win-title", 0), false, false, 0);
-                }
-                if !w.details.is_empty() {
-                    info.pack_start(&label(&w.details, &["win-meta"], 0.0), false, false, 0);
-                }
-                body.pack_start(&info, true, true, 0);
-                self.window_box.pack_start(&body, false, false, 0);
-            }
+        let Some(w) = window.as_ref() else {
+            self.window_box.pack_start(&label("Desktop", &["win-title"], 0.0), true, true, 0);
+            return self.window_box.show_all();
+        };
+        if let Some(pix) = app_icon(&w.app, &w.app, "", 20) {
+            self.window_box.pack_start(&gtk::Image::from_pixbuf(Some(&pix)), false, false, 0);
         }
+        let title = label(if w.title.is_empty() { &w.app } else { &w.title }, &["win-title"], 0.0);
+        self.window_box.pack_start(&title, true, true, 0);
+        if !w.workspace.is_empty() {
+            let place = label(&format!("Workspace {}", w.workspace), &["win-place"], 1.0);
+            self.window_box.pack_end(&place, false, false, 0);
+        }
+        // the details for those who want them
+        let floating = if w.floating { " · floating" } else { "" };
+        self.window_box.set_tooltip_text(Some(&format!("{}\n{} · {}{floating}", w.title, w.app, w.details)));
         self.window_box.show_all();
     }
 
@@ -514,8 +527,10 @@ impl View {
         let (ok, volume) = util::run(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], Duration::from_millis(1500));
         let muted = ok && volume.contains("[MUTED]");
         set_class(&self.mute, "active", muted);
-        self.mute.set_label(if muted { "\u{F075F}" } else { "\u{F057E}" });
-        self.mute.set_tooltip_text(Some(if muted { "Audio Muted (click to unmute)" } else { "Mute Audio" }));
+        self.mute_icon.set_text(if muted { "\u{F075F}" } else { "\u{F057E}" });
+        let tip = if muted { "Turn the sound on" } else { "Turn the sound off" };
+        self.mute.set_tooltip_text(Some(tip));
+        ui::accessible_name(&self.mute, tip);
 
         let cleared = Cleared::load();
         let read = |command: &str, unread: bool| -> Vec<Note> {
@@ -526,7 +541,7 @@ impl View {
         notes.extend(read("history", false).into_iter().take(HISTORY));
         self.count.set_text(&notes.len().to_string());
         self.count.set_visible(!notes.is_empty());
-        self.clear.set_sensitive(!notes.is_empty());
+        self.clear.set_visible(!notes.is_empty());
         ui::empty(&self.list);
         if notes.is_empty() {
             let empty = boxed(gtk::Orientation::Vertical, 4, &["notif-empty-box"]);
@@ -557,21 +572,37 @@ impl View {
         let unread = clusters.iter().any(|c| c.unread);
 
         let outer = boxed(Vertical, 0, &["notif-stack-wrap"]);
-        let stack = boxed(Vertical, 0, &["notif-group"]);
+        let stack = boxed(Horizontal, 12, &["notif-group"]);
         set_class(&stack, "unread", unread);
-        let head = boxed(Horizontal, 8, &["notif-group-head"]);
+        set_class(&stack, "critical", g.notes.iter().any(|n| n.critical && n.unread));
         let scale = self.window_box.scale_factor().max(1);
-        if first.command_status().is_some() {
-            let image = symbols::image("utilities-terminal-symbolic", 17, colors, "fg", scale);
-            image.style_context().add_class("notif-terminal-icon");
-            head.pack_start(&image, false, false, 0);
-        } else if let Some(icon) = app_icon(&first.app, &first.desktop, &first.icon, 18) {
-            head.pack_start(&gtk::Image::from_pixbuf(Some(&icon)), false, false, 0);
+        let plain = first.command_status().map(|_| "utilities-terminal-symbolic").or_else(|| {
+            // a one-colour icon would stay black on a dark theme
+            first.icon.ends_with("-symbolic").then_some(first.icon.as_str())
+        });
+        let icon: gtk::Widget = if let Some(image) = plain.and_then(|name| plain_icon(name, colors, scale)) {
+            image.style_context().add_class("notif-app-fallback");
+            image.upcast()
+        } else if let Some(icon) = app_icon(&first.app, &first.desktop, &first.icon, ICON) {
+            gtk::Image::from_pixbuf(Some(&icon)).upcast()
         } else {
             let letter: String = title.chars().take(1).flat_map(char::to_uppercase).collect();
-            head.pack_start(&label(&letter, &["notif-app-fallback"], 0.5), false, false, 0);
+            label(&letter, &["notif-app-fallback"], 0.5).upcast()
+        };
+        icon.set_valign(gtk::Align::Start);
+        icon.set_size_request(ICON, ICON);
+        stack.pack_start(&icon, false, false, 0);
+        let column = boxed(Vertical, 2, &[]);
+        let head = boxed(Horizontal, 7, &["notif-group-head"]);
+        if unread {
+            let dot = boxed(Horizontal, 0, &["notif-dot"]);
+            dot.set_valign(gtk::Align::Center);
+            head.pack_start(&dot, false, false, 0);
         }
         head.pack_start(&label(title, &["notif-app"], 0.0), false, false, 0);
+        if let Some(ago) = arrivals::ago(first.id).filter(|_| !expanded) {
+            head.pack_start(&label(&ago, &["notif-time"], 0.0), false, false, 0);
+        }
         let total = g.notes.len();
         if can_expand {
             let tip = if expanded { "Collapse stack".to_string() } else { format!("Expand {total} notifications") };
@@ -594,23 +625,21 @@ impl View {
         let ids = g.notes.iter().map(|n| (n.id, n.unread)).collect();
         let tip = if total == 1 { format!("Dismiss {title} notification") } else { format!("Dismiss all from {title}") };
         head.pack_start(&self.dismiss_button(&tip, ids), false, false, 0);
-        stack.pack_start(&head, false, false, 0);
+        column.pack_start(&head, false, false, 0);
 
         let shown = if expanded { clusters.len() } else { 1 };
         for cluster in clusters.iter().take(shown) {
             let app = &cluster.note.app;
             let source = (several_apps && app.to_lowercase() != title.to_lowercase()).then_some(app.as_str());
-            stack.pack_start(&self.item(cluster, source, expanded, colors), false, false, 0);
+            column.pack_start(&self.item(cluster, source, expanded, colors), false, false, 0);
         }
+        stack.pack_start(&column, true, true, 0);
         outer.pack_start(&stack, false, false, 0);
         if can_expand && !expanded {
-            // card edges peeking out beneath the top one
-            for class in ["notif-stack-layer-1", "notif-stack-layer-2"].iter().take(clusters.len() - 1) {
-                let layer = boxed(Horizontal, 0, &[class]);
-                layer.set_size_request(-1, 5);
-                set_class(&layer, "unread", unread);
-                outer.pack_start(&layer, false, false, 0);
-            }
+            // the edge of the next card beneath
+            let layer = boxed(Horizontal, 0, &["notif-stack-layer"]);
+            layer.set_size_request(-1, 5);
+            outer.pack_start(&layer, false, false, 0);
         }
         outer
     }
@@ -619,12 +648,6 @@ impl View {
         use gtk::Orientation::{Horizontal, Vertical};
         let note = &cluster.note;
         let row = boxed(Horizontal, 0, &["notif-item"]);
-        set_class(&row, "critical", note.critical);
-        let dot = boxed(Horizontal, 0, &["notif-dot"]);
-        dot.set_valign(gtk::Align::Start);
-        set_class(&dot, "critical", note.critical);
-        set_class(&dot, "unread", !note.critical && cluster.unread);
-        row.pack_start(&dot, false, false, 0);
 
         let open = gtk::Button::new();
         open.style_context().add_class("notif-open-btn");
@@ -648,6 +671,9 @@ impl View {
             }
             if let Some(source) = source {
                 line.pack_end(&label(source, &["notif-src-pill"], 0.0), false, false, 0);
+            }
+            if let Some(ago) = arrivals::ago(note.id).filter(|_| show_dismiss) {
+                line.pack_end(&label(&ago, &["notif-time"], 0.0), false, false, 0);
             }
             column.pack_start(&line, false, false, 0);
         }
@@ -737,29 +763,60 @@ pub fn build(handle: Handle) -> Popup {
     root.set_valign(gtk::Align::Start);
     root.set_margin_end(56);
     window.add(&root);
-    let window_box = boxed(Vertical, 4, &["win-section"]);
+    let window_box = boxed(Horizontal, 10, &["win-section"]);
     root.pack_start(&window_box, false, false, 0);
 
     // ---- quick actions ----
-    let quick = boxed(Horizontal, 6, &["jak-buttons-grid"]);
+    let quick = boxed(Horizontal, 6, &["notif-quick"]);
     quick.set_homogeneous(true);
     let dmon = glib::find_program_in_path("dmon").unwrap_or_else(|| util::home().join(".local/bin/dmon"));
     let popup = util::config_home().join("sway/waybar/scripts/popup.sh").to_string_lossy().into_owned();
-    let runs = |glyph: &str, tip: &str, classes: &[&str], command: Vec<String>| {
-        icon_button(glyph, tip, classes, move || close_then(handle, command.clone()))
+    let runs = |glyph: &str, caption: &str, tip: &str, command: Vec<String>| {
+        let (button, _) = quick_button(glyph, caption, tip);
+        button.connect_clicked(move |_| close_then(handle, command.clone()));
+        quick.pack_start(&button, true, true, 0);
+        button
     };
-    let mute = icon_button("\u{F075F}", "Mute Audio", &["jak-quick-btn"], || {});
-    let lock = vec![dmon.to_string_lossy().into_owned(), "lock".into()];
-    for button in [
-        &runs("\u{F033E}", "Lock Screen", &["jak-quick-btn"], lock),
-        &mute,
-        &runs("\u{F05A9}", "Wi-Fi", &["jak-quick-btn"], vec![popup.clone(), "wifi".into()]),
-        &runs("\u{F00AF}", "Bluetooth", &["jak-quick-btn"], vec![popup.clone(), "bluetooth".into()]),
-        &runs("\u{F0425}", "Power Menu", &["jak-quick-btn", "danger"], vec![popup, "power".into()]),
-    ] {
-        quick.pack_start(button, true, true, 0);
-    }
+    runs("\u{F033E}", "Lock", "Lock the screen", vec![dmon.to_string_lossy().into_owned(), "lock".into()]);
+    let (mute, mute_icon) = quick_button("\u{F057E}", "Sound", "Turn the sound off");
+    quick.pack_start(&mute, true, true, 0);
+    runs("\u{F05A9}", "Wi-Fi", "Wi-Fi networks", vec![popup.clone(), "wifi".into()]);
+    runs("\u{F00AF}", "Bluetooth", "Bluetooth devices", vec![popup.clone(), "bluetooth".into()]);
+    runs("\u{F0425}", "Power", "Power menu", vec![popup, "power".into()]).style_context().add_class("danger");
     root.pack_start(&quick, false, false, 0);
+
+    // ---- the list ----
+    let head = boxed(Horizontal, 8, &["notif-head"]);
+    head.pack_start(&label("Notifications", &["title"], 0.0), false, false, 0);
+    let count = label("", &["notif-count-pill"], 0.5);
+    count.set_valign(gtk::Align::Center);
+    head.pack_start(&count, false, false, 0);
+    let quiet = label("", &["notif-quiet"], 0.0);
+    head.pack_start(&quiet, false, false, 0);
+    let settings = icon_button("\u{F0493}", "Notification settings", &["notif-icon-btn"], move || {
+        ui::open_popup_from(handle, &["hub", "--settings", "notifications"]);
+    });
+    head.pack_end(&settings, false, false, 0);
+    head.pack_end(&crate::notification_mute::bell(&quiet), false, false, 0);
+    let clear = gtk::Button::with_label("Clear all");
+    ui::accessible_name(&clear, "Clear all notifications");
+    clear.style_context().add_class("notif-clear");
+    head.pack_end(&clear, false, false, 0);
+    for hidden in [quiet.upcast_ref::<gtk::Widget>(), count.upcast_ref(), clear.upcast_ref()] {
+        hidden.set_no_show_all(true);
+    }
+    if let Some(child) = clear.child() {
+        child.show();
+    }
+    root.pack_start(&head, false, false, 0);
+    let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    let screen = anchor::active_output().and_then(|o| o["rect"]["height"].as_i64()).unwrap_or(1080) as i32;
+    scroll.set_max_content_height((screen * 45 / 100).clamp(240, 640));
+    scroll.set_propagate_natural_height(true);
+    let list = boxed(Vertical, 0, &["notif-list"]);
+    scroll.add(&list);
+    root.pack_start(&scroll, true, true, 0);
 
     // ---- media, hidden with its separator while nothing plays ----
     let separator = gtk::Separator::new(Horizontal);
@@ -774,37 +831,12 @@ pub fn build(handle: Handle) -> Popup {
     root.pack_start(&island.widget, false, false, 0);
     root.pack_start(&separator, false, false, 0);
 
-    // ---- the list ----
-    let head = boxed(Horizontal, 6, &["wifi-header", "jak-title-bar"]);
-    head.pack_start(&label("Notifications", &["title"], 0.0), false, false, 0);
-    let count = label("", &["notif-count-pill"], 0.0);
-    head.pack_start(&count, false, false, 0);
-    head.pack_start(&boxed(Horizontal, 0, &[]), true, true, 0);
-    let clear = gtk::Button::with_label("Clear");
-    clear.set_tooltip_text(Some("Clear all notifications"));
-    clear.style_context().add_class("jak-clear-btn");
-    head.pack_start(&clear, false, false, 0);
-    let settings = icon_button("\u{F0493}", "Notification Settings", &["notif-icon-btn"], move || {
-        ui::open_popup_from(handle, &["hub", "--settings", "notifications"]);
-    });
-    head.pack_start(&settings, false, false, 0);
-    let close = icon_button("×", "Close Notification Center (Esc)", &["notif-close", "notif-close-panel"], move || ui::close_later(handle));
-    head.pack_start(&close, false, false, 0);
-    root.pack_start(&head, false, false, 0);
-    root.pack_start(&crate::notification_mute::row(), false, false, 0);
-    let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
-    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    scroll.set_max_content_height(380);
-    scroll.set_propagate_natural_height(true);
-    let list = boxed(Vertical, 4, &["notif-list"]);
-    scroll.add(&list);
-    root.pack_start(&scroll, true, true, 0);
-
     let view = Rc::new(View {
         handle,
         window_box,
         last_window: RefCell::default(),
         mute: mute.clone(),
+        mute_icon,
         count,
         clear: clear.clone(),
         list,
@@ -827,15 +859,25 @@ pub fn build(handle: Handle) -> Popup {
         glib::Propagation::Stop
     });
     view.reload();
+    let v = Rc::downgrade(&view);
+    arrivals::follow(Some(Box::new(move || {
+        if let Some(view) = v.upgrade() {
+            view.reload_later();
+        }
+    })));
 
     let (shown, media) = (window.clone(), island.clone());
     Popup {
         window,
         show: Box::new(move || {
             motion::show_below_bar(&shown, &root);
+            shown.set_focus(None::<&gtk::Widget>); // no frame before Tab is used
             media.refresh();
         }),
-        cleanup: Box::new(move || island.stop()),
+        cleanup: Box::new(move || {
+            arrivals::follow(None);
+            island.stop();
+        }),
     }
 }
 

@@ -355,6 +355,9 @@ pub fn serve(args: &[String]) -> i32 {
     if held.iter().any(|(name, _)| *name == "hotspot") {
         crate::hotspotdoctor::start();
     }
+    if held.iter().any(|(name, _)| *name == "notifications") {
+        crate::arrivals::start();
+    }
     if held.iter().any(|(name, _)| *name == "battery") {
         crate::batterypanel::start();
     }
