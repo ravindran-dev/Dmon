@@ -31,13 +31,7 @@ systemctl enable graphite-powerd.service
 systemctl restart graphite-powerd.service
 
 if command -v kwin_wayland >/dev/null 2>&1; then
-  cat <<'EOF' > /usr/local/bin/sddm-kwin-igpu
-#!/bin/sh
-igpu="$(readlink -f /dev/dri/by-path/pci-0000:00:02.0-card 2>/dev/null)"
-[ -n "$igpu" ] && export KWIN_DRM_DEVICES="$igpu"
-exec kwin_wayland "$@"
-EOF
-  chmod 755 /usr/local/bin/sddm-kwin-igpu
+  install -Dm755 "$REPO/session/sddm/sddm-kwin-igpu" /usr/local/bin/sddm-kwin-igpu
 
   mkdir -p /etc/sddm.conf.d
   cat <<'EOF' > /etc/sddm.conf.d/10-wayland-greeter.conf

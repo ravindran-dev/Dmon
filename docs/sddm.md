@@ -43,6 +43,15 @@ so the greeter can render it before loading any user fonts. Keyboard layout uses
 SDDM's native keyboard model when it reports multiple layouts. The on-screen
 keyboard uses KWin’s input method on Wayland or Qt Virtual Keyboard on X11.
 
+## Mouse cursor
+
+```sh
+sudo bash session/sddm/install-cursor.sh
+```
+
+This copies the Dmon cursor of your active theme to the login screen. Run it
+again after switching themes; `--remove` restores the stock cursor.
+
 ## Recovery and uninstall
 
 The installer prints a backup path under `/var/lib/dmon/sddm/`. To restore

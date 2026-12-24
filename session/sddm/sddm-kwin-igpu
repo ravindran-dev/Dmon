@@ -1,0 +1,10 @@
+#!/bin/sh
+# The greeter's compositor: Intel GPU only, with the Dmon cursor when installed.
+igpu="$(readlink -f /dev/dri/by-path/pci-0000:00:02.0-card 2>/dev/null)"
+[ -n "$igpu" ] && export KWIN_DRM_DEVICES="$igpu"
+if [ -e /usr/share/icons/Dmon/cursors/default ]; then
+  # KWin reads its cursor from kcminputrc; this copy is only for the greeter
+  export XCURSOR_THEME=Dmon XCURSOR_SIZE=24
+  export XDG_CONFIG_DIRS="/etc/dmon/sddm:${XDG_CONFIG_DIRS:-/etc/xdg}"
+fi
+exec kwin_wayland "$@"
