@@ -16,7 +16,8 @@ DMON="$(command -v dmon || printf '%s' "$HOME/.local/bin/dmon")"
 mkdir -p "$ST"
 kind=exam autolock=off muted=no
 # shellcheck source=/dev/null
-# the Hub, the timer and the keyboard may all switch it: one at a time
+# the Hub, the timer and the keyboard may all switch it: one at a time. What is
+# started below must not keep the lock (9>&-): swayidle outlives this script
 exec 9>"$RT.lock"
 flock -w 10 9 || { echo "exam mode is being changed" >&2; exit 1; }
 saved() { sed -n "s/^$1=//p" "$RT" | head -n 1; }   # read, never run, the file
@@ -40,7 +41,7 @@ on)
     echo "focus mode ON: focus-steal blocked, notifications muted"
     exit 0
   fi
-  [ "$autolock" = on ] && "$DMON" autolock off >/dev/null 2>&1
+  [ "$autolock" = on ] && "$DMON" autolock off >/dev/null 2>&1 9>&-
   setsid -f sh -c 'echo $$ > "$2"; exec "$0" exam-log "$1"' "$S/dmon-run.sh" "$LOG" "$RT.pid" >/dev/null 2>&1 9>&-
   echo "exam mode ON: focus-steal blocked, notifications muted, auto-lock off (log: $LOG)"
   ;;
@@ -49,7 +50,7 @@ off)
   [ "$2" = focus ] && [ "$kind" != focus ] && { echo "exam mode stays on"; exit 0; }
   swaymsg 'focus_on_window_activation focus' >/dev/null
   [ "$muted" = yes ] || { command -v makoctl >/dev/null && makoctl mode -r do-not-disturb >/dev/null 2>&1; }
-  [ "$autolock" = on ] && "$DMON" autolock on >/dev/null 2>&1
+  [ "$autolock" = on ] && "$DMON" autolock on >/dev/null 2>&1 9>&-
   [ -f "$RT.pid" ] && kill "$(cat "$RT.pid")" 2>/dev/null || true   # our logger only
   rm -f "$RT" "$RT.pid"
   echo "$kind mode OFF"

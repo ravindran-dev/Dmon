@@ -257,8 +257,8 @@ fn lockscreen(image: &str) {
 }
 
 pub fn apply(path: &str, mono: bool, transition: bool) -> Result<(), String> {
-    let path = &best_size(path, output_size());
-    let image = if mono { themed(path)? } else { path.to_string() };
+    let sized = best_size(path, output_size());
+    let image = if mono { themed(&sized)? } else { sized };
     ensure_daemon();
     let mut command = vec!["awww", "img", image.as_str()];
     command.extend_from_slice(if transition { &TRANSITION } else { &["--transition-type", "none"] });
@@ -266,6 +266,8 @@ pub fn apply(path: &str, mono: bool, transition: bool) -> Result<(), String> {
     let dir = sway_dir();
     let save = || {
         std::fs::create_dir_all(&dir)?;
+        // the listed picture, not the size shown: the picker marks it as current
+        // and another display gets its own size
         let data = json!({ "path": path, "mono": mono, "image": image });
         let staged = dir.join(format!("wallpaper.{}.tmp", std::process::id()));
         std::fs::write(&staged, format!("{}\n", serde_json::to_string_pretty(&data)?))?;

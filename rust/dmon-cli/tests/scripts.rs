@@ -38,6 +38,32 @@ fn the_idle_script_asks_whether_to_lock() {
 }
 
 #[test]
+fn exam_mode_can_be_switched_off_again() {
+    let mut home = Home::new();
+    let config = home.path("config");
+    home.set("XDG_CONFIG_HOME", &config);
+    let runtime = home.path("runtime");
+    fs::create_dir_all(&runtime).unwrap();
+    home.set("XDG_RUNTIME_DIR", &runtime);
+    // like the real one, switching auto-lock leaves an idle watcher running
+    home.stub("dmon", "case \"$2\" in status) echo on ;; *) setsid -f sleep 5 >/dev/null 2>&1 ;; esac");
+    home.stub("swaymsg", "exit 0");
+    home.stub("makoctl", "exit 0");
+    home.write("config/sway/dmon-run.sh", "#!/bin/sh\nexec sleep 5\n");
+    let exam = |action: &str| {
+        let mut script = home.command("bash");
+        script.arg(repo().join("sway/exam-mode.sh")).arg(action);
+        Home::finish(script)
+    };
+    assert_eq!(exam("on").code, 0);
+    assert_eq!(exam("status").out.trim(), "on");
+    let begun = Instant::now();
+    let off = exam("off");
+    assert!(off.code == 0 && begun.elapsed() < Duration::from_secs(4), "the lock was left behind");
+    assert_eq!(exam("status").out.trim(), "off");
+}
+
+#[test]
 fn screenshots_play_the_shutter_only_when_enabled() {
     let Some(daemon) = daemon() else { return };
     let mut home = Home::new();
