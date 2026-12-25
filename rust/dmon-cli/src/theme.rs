@@ -302,10 +302,11 @@ fn fastfetch_default(layout: &Path) -> Result<(), String> {
 /// Write every app's colours for a theme. Returns the files.
 pub fn render_all(id: &str, dry: bool) -> Vec<PathBuf> {
     let t = load(id);
-    render_files(&t, dry).unwrap_or_else(|why| fail(why, 1))
+    render_files(&t, dry, || ()).unwrap_or_else(|why| fail(why, 1))
 }
 
-fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
+/// `coloured` runs once every colour is written, before the slower drawing.
+fn render_files(t: &Theme, dry: bool, coloured: impl FnOnce()) -> Result<Vec<PathBuf>, String> {
     let extra = extras(t);
     let out = theme_out();
     let mut written = Vec::new();
@@ -341,10 +342,6 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     panel_marks(&marks)?;
     codex_icon(t)?;
     gaming_icon();
-    // the cursor is cosmetic: never fail a theme switch on it
-    if let Err(why) = cursor::build(t, &util::data_home().join("icons").join(CURSOR_THEME), CURSOR_THEME) {
-        info(format!("cursor theme not rebuilt: {why}"));
-    }
     firefox_styles(t, &extra)?;
     written.extend(marks);
     let colors: Map<String, Value> = t.colors.iter().map(|(k, v)| (k.clone(), json!(v)))
@@ -368,6 +365,11 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     install_gtk_import("gtk-4.0/gtk.css", "@import url(\"dmon-nautilus.css\");")?;
     install_gtk_import("gtk-4.0/gtk.css", "@import url(\"dmon-adwaita.css\");")?;
     link_gtk_colors().map_err(|e| format!("GTK colours: {e}"))?;
+    coloured();
+    // the cursor is cosmetic: never fail a theme switch on it
+    if let Err(why) = cursor::build(t, &util::data_home().join("icons").join(CURSOR_THEME), CURSOR_THEME) {
+        info(format!("cursor theme not rebuilt: {why}"));
+    }
     Ok(written)
 }
 
@@ -624,7 +626,6 @@ fn apply_live(t: &Theme) {
     run(&["makoctl", "reload"]);
     run(&["pkill", "-u", &uid, "-USR1", "-x", "kitty"]);
     run(&["pkill", "-u", &uid, "-USR2", "-x", "btop"]);
-    apply_cursor();
     apptheme::update_foot(t);
 }
 
@@ -646,11 +647,12 @@ fn recolour_bar(style: &Path) {
 }
 
 /// Redraw a theme-matched wallpaper in the new theme's colours.
-fn retint_wallpaper() {
+fn retint_wallpaper(covered: bool) {
     if !sway_running() {
         return;
     }
-    if run(&dmon_run(&["wallpaper", "retheme"])).ok {
+    let command = dmon_run(&["wallpaper", "retheme", "--still"]);
+    if run(&command[..command.len() - usize::from(!covered)]).ok {
         ok("wallpaper: matched to the theme");
     } else {
         warn("wallpaper: could not be redrawn");
@@ -842,6 +844,44 @@ pub fn preview(name: Option<&str>) -> i32 {
     0
 }
 
+/// The animation of a theme change (dmon-popups, sweep.rs): it holds a picture of
+/// the old desktop on the screen, and uncovers the new one when this is dropped.
+struct Sweep(std::process::Child);
+
+impl Sweep {
+    fn start() -> Option<Sweep> {
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+        if !sway_running() {
+            return None;
+        }
+        let words = dmon_run(&["theme-sweep"]);
+        let mut command = Command::new(&words[0]);
+        command.args(&words[1..]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        // it goes on after this command has ended
+        let mut child = out::own_session(&mut command).spawn().ok()?;
+        let answer = child.stdout.take()?;
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = std::io::BufReader::new(answer).read_line(&mut line);
+            let _ = tell.send(line == "ready\n");
+        });
+        // no picture (motion off, a turned display): the change goes on without
+        if told.recv_timeout(std::time::Duration::from_millis(1500)).unwrap_or(false) {
+            return Some(Sweep(child));
+        }
+        let _ = child.kill();
+        None
+    }
+}
+
+impl Drop for Sweep {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+    }
+}
+
 pub fn set(name: &str, dry: bool, no_reload: bool) -> i32 {
     let t = load(name);
     if dry {
@@ -850,22 +890,35 @@ pub fn set(name: &str, dry: bool, no_reload: bool) -> i32 {
         return 0;
     }
     let _lock = lock();
-    let files = render_all(&t.id, false);
-    {
-        let _editing = conf::editing();
-        let mut cfg = conf::load();
-        conf::set(&mut cfg, "appearance", "theme", t.id.clone().into());
-        conf::save(&cfg);
+    let sweep = if no_reload { None } else { Sweep::start() };
+    let covered = sweep.is_some();
+    // everything one sees first; the cursors are drawn after it
+    let coloured = || {
+        choose(&t);
+        if !no_reload {
+            std::thread::scope(|work| {
+                work.spawn(|| retint_wallpaper(covered));
+                apply_live(&t);
+                match_cli_schemes(&t.mode, false);
+                match_apps(&t, false);
+            });
+        }
+        drop(sweep);
+    };
+    let files = render_files(&t, false, coloured).unwrap_or_else(|why| fail(why, 1));
+    if !no_reload && sway_running() {
+        apply_cursor();
     }
     out::head(format!("theme → {}", t.name));
     ok(format!("rendered {} files + tokens.json", files.len()));
-    if !no_reload {
-        apply_live(&t);
-        retint_wallpaper();
-        match_cli_schemes(&t.mode, false);
-        match_apps(&t, false);
-    }
     0
+}
+
+fn choose(t: &Theme) {
+    let _editing = conf::editing();
+    let mut cfg = conf::load();
+    conf::set(&mut cfg, "appearance", "theme", t.id.clone().into());
+    conf::save(&cfg);
 }
 
 /// Two theme switches at once would mix their files: wait for the other one.

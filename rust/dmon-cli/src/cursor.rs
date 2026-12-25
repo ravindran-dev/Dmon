@@ -412,6 +412,9 @@ pub fn build(t: &Theme, dest: &Path, name: &str) -> Result<(), String> {
 }
 
 fn write(shape: &Shape, p: &Palette, folder: &Path) -> Result<(), String> {
+    // SAFETY: plain call; on Linux it lowers this drawing thread only, so that
+    // the wallpaper's animation keeps its frames.
+    unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 10) };
     let data = encode(shape, p).map_err(|e| e.to_string())?;
     let staged = folder.join(format!("{}.tmp", shape.name));
     let saved = || -> std::io::Result<()> {

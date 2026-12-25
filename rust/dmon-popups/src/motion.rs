@@ -276,13 +276,13 @@ pub fn clear_background(window: &gtk::Window, prefer_dark: bool) {
 }
 
 /// Fast start, long soft landing.
-fn settle(t: f64) -> f64 {
+pub fn settle(t: f64) -> f64 {
     1.0 - (1.0 - t).powi(4)
 }
 
 /// Run `frame` with 0..=1 on every frame of `widget`, then `done` once.
 /// `alive` ends it early, without `done`.
-fn animate(
+pub fn animate(
     widget: &gtk::Widget,
     duration_ms: f64,
     alive: impl Fn() -> bool + 'static,

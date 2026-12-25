@@ -3,7 +3,7 @@
 # Runs a command of the Dmon programs: windows live in dmon-popups, everything
 # else in dmon-daemon.
 case "${1:-}" in
-  hotspot-toggle|launch-toast|screenshot-toast|text-toast|update-window|volume-osd|brightness-osd|power-osd|file-progress|share-picker|format-wheel|quick-look|record|magnifier|serve|list)
+  hotspot-toggle|launch-toast|screenshot-toast|text-toast|update-window|volume-osd|brightness-osd|power-osd|file-progress|share-picker|format-wheel|quick-look|record|magnifier|theme-sweep|serve|list)
     name=dmon-popups chosen=${DMON_POPUPS:-} ;;
   *) name=dmon-daemon chosen=${DMON_DAEMON:-} ;;
 esac
