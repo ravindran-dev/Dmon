@@ -371,6 +371,27 @@ fn the_final_check_resets_the_machine_id_made_by_package_hooks() {
 }
 
 #[test]
+fn an_offline_install_gets_the_arch_package_lists() {
+    let image = Image::new(60, "");
+    let disk = image.disk();
+    let mut p = plan(&disk, "clean");
+    let sp = planned(&mut p, &disk);
+    let mut executor = image.executor(&p, sp, false);
+    let (lists, sync) = (image.dir.path().join("arch-lists"), executor.file("var/lib/pacman/sync"));
+    fs::create_dir_all(&lists).unwrap();
+    fs::create_dir_all(&sync).unwrap();
+    fs::write(sync.join("dmon-offline.db"), "iso").unwrap();
+    // an ISO without them still installs
+    executor.package_lists(&lists).unwrap();
+    assert!(!sync.join("core.db").exists() && !sync.join("dmon-offline.db").exists());
+    for name in ["core.db", "extra.db"] {
+        fs::write(lists.join(name), name).unwrap();
+    }
+    executor.package_lists(&lists).unwrap();
+    assert_eq!(read(&sync.join("extra.db")), "extra.db");
+}
+
+#[test]
 fn commands_report_what_went_wrong() {
     let mut runner = Runner::default();
     assert_eq!(runner.run(&["cat"], Some("top secret")).unwrap(), "top secret");

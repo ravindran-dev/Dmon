@@ -623,8 +623,28 @@ impl Executor {
                           /usr/share/doc/dmon/repository.md");
         }
         self.write("etc/pacman.conf", &config)?;
+        if self.pacman_conf == OFFLINE_CONF {
+            self.package_lists(&Path::new(OFFLINE_REPO).join("arch-lists"))?;
+        }
         self.chroot(&["pacman-key", "--init"], None)?;
         self.chroot(&["pacman-key", "--populate", "archlinux", "dmon"], None).map(drop)
+    }
+
+    /// An offline install knows only the ISO's own packages. Without Arch's lists
+    /// neither pacman nor the Archon store could show anything until an update.
+    fn package_lists(&mut self, from: &Path) -> Result {
+        let sync = self.file("var/lib/pacman/sync");
+        for name in ["core.db", "extra.db"] {
+            let list = from.join(name);
+            if self.runner.dry_run || list.is_file() {
+                self.runner.run(&["install", "-Dpm644", &text(&list), &text(&sync.join(name))], None)?;
+            } else {
+                log::warning(format!("{} is missing; the new system needs an update before it can install packages", list.display()));
+            }
+        }
+        // the ISO's repository does not exist on the new system
+        let own = ["dmon-offline.db", "dmon-offline.db.sig"].map(|name| text(&sync.join(name)));
+        self.runner.run(&["rm", "-f", &own[0], &own[1]], None).map(drop)
     }
 
     fn boot_image(&mut self) -> Result {

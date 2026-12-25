@@ -61,4 +61,7 @@ sort -u "$tmp/urls" | while IFS= read -r url; do
     die "signature check failed: $name"
 done
 (cd "$out" && repo-add --sign --key "$key" dmon-offline.db.tar.zst ./*.pkg.tar.zst >/dev/null)
+# The package lists of the same moment: the installer gives them to the new
+# system, so that Archon and pacman know every Arch package before the first update.
+install -Dpm644 -t "$out/arch-lists" "$db/sync/core.db" "$db/sync/extra.db"
 say "offline repository: $(ls "$out"/*.pkg.tar.zst | wc -l) packages, $(du -sh "$out" | cut -f1)"
