@@ -50,10 +50,11 @@ const BASE: [&str; 33] = [
 fn profile_packages(profile: &str) -> &'static [&'static str] {
     match profile {
         "minimal" => &["dmon-minimal"],
-        "developer" => &["dmon-desktop", "dmon-developer"],
-        "creator" => &["dmon-desktop", "gimp", "inkscape", "krita", "darktable", "audacity", "kdenlive", "obs-studio", "blender"],
-        "gaming" => &["dmon-desktop", "steam", "gamemode", "lib32-gamemode", "mangohud", "lib32-mangohud"],
-        _ => &["dmon-desktop"],
+        "developer" => &["dmon-desktop", "base-devel", "dmon-developer"],
+        "creator" => &["dmon-desktop", "base-devel", "gimp", "inkscape", "krita", "darktable", "audacity", "kdenlive", "obs-studio", "blender"],
+        "gaming" => &["dmon-desktop", "base-devel", "steam", "gamemode", "lib32-gamemode", "mangohud", "lib32-mangohud"],
+        // base-devel: Archon builds AUR apps with it
+        _ => &["dmon-desktop", "base-devel"],
     }
 }
 
@@ -160,7 +161,7 @@ mod tests {
     fn profiles_and_drivers() {
         let gpus = ["intel".to_string(), "nvidia".to_string()];
         let plain = select(&Wanted { gpu_vendors: &gpus, ..WANTED }).unwrap();
-        for want in ["dmon-desktop", "swayfx", "intel-ucode", "btrfs-progs", "cryptsetup", "vulkan-intel"] {
+        for want in ["dmon-desktop", "base-devel", "swayfx", "intel-ucode", "btrfs-progs", "cryptsetup", "vulkan-intel"] {
             assert!(plain.iter().any(|p| p == want), "{want}");
         }
         assert!(!plain.iter().any(|p| p.starts_with("nvidia")), "never NVIDIA's driver unless it was chosen");

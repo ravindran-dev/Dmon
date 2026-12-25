@@ -8,7 +8,9 @@
 # rebuild and retest whenever either changes (docs/building.md).
 pkgname="swayfx"
 pkgver=0.6.1
-pkgrel=10
+pkgrel=11
+# The AUR has a swayfx without Dmon's patches: its next version must not look newer.
+epoch=1
 license=("MIT")
 pkgdesc="SwayFX: Sway, but with eye candy!"
 makedepends=(

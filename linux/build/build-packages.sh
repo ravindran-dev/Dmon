@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Build Dmon packages.
-#   build-packages.sh [dmon] [swayfx]     (default: both)
+#   build-packages.sh [dmon] [swayfx] [archon]     (default: all)
 # Uses makechrootpkg (devtools, clean chroot) when DMON_CHROOT points at a chroot
 # made with mkarchroot; otherwise builds on the host with makepkg and says so:
 # host builds are fine for development and local testing, not for releases.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
-targets=("${@:-dmon swayfx}"); read -ra targets <<<"${targets[*]}"
+targets=("${@:-dmon swayfx archon}"); read -ra targets <<<"${targets[*]}"
 pkgout="$DMON_OUT/packages"; mkdir -p "$pkgout"
 
 build_dir() { # build_dir <dir>
@@ -42,7 +42,12 @@ for t in "${targets[@]}"; do
       cp -a "$DMON_ROOT"/linux/packages/swayfx/. "$b/"
       say "building SwayFX (third party, pinned source)"
       build_dir "$b" ;;
-    *) die "unknown target $t (dmon, swayfx)" ;;
+    archon)
+      b="$DMON_OUT/build/archon"; rm -rf "$b"; mkdir -p "$b"
+      cp "$DMON_ROOT"/linux/packages/archon/PKGBUILD "$b/"
+      say "building Archon (pinned source)"
+      build_dir "$b" ;;
+    *) die "unknown target $t (dmon, swayfx, archon)" ;;
   esac
 done
 ls -1 "$pkgout"/*.pkg.tar.zst 2>/dev/null | sed 's/^/  /'

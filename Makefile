@@ -27,6 +27,7 @@ keys:
 packages:
 	$(B)/build-packages.sh dmon
 	$(B)/build-packages.sh swayfx
+	$(B)/build-packages.sh archon
 
 repository:
 	$(B)/repo.sh build

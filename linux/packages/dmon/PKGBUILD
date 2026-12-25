@@ -12,7 +12,7 @@ pkgname=(dmon-core dmon-shell dmon-system dmon-wallpapers dmon-grub-theme dmon-p
          dmon-branding dmon-keyring dmon-mirrorlist dmon-installer dmon-recovery dmon-sdk
          dmon-base dmon-desktop dmon-minimal dmon-developer dmon-camera dmon-clock)
 pkgver=@PKGVER@
-pkgrel=1
+pkgrel=2
 pkgdesc="Dmon Linux - own your space"
 arch=('x86_64')
 # makepkg's LTO flags break the C and assembly parts of the Rust programs' TLS library (ring)
@@ -227,7 +227,7 @@ package_dmon-desktop() {
            'imagemagick' 'power-profiles-daemon' 'upower' 'pipewire' 'pipewire-pulse' 'wireplumber'
            'noto-fonts' 'noto-fonts-emoji' 'inter-font' 'fastfetch'
            'dmon-camera' 'dmon-clock' 'nautilus' 'tesseract' 'tesseract-data-eng' 'pacman-contrib' 'xdg-utils' 'pciutils'
-           'xdg-terminal-exec' 'nano' 'imv' 'evince' 'mpv')
+           'xdg-terminal-exec' 'nano' 'imv' 'evince' 'mpv' 'archon')
   optdepends=('dmon-grub-theme: Dmon Genesis boot menu'
               'dmon-plymouth: Dmon Awakening boot splash'
               'dmon-sdk: development tools'

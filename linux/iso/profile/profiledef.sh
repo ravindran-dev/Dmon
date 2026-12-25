@@ -7,7 +7,8 @@ iso_name="dmon-linux"
 iso_label="DMON_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
 iso_publisher="Dmon Linux <https://github.com/ravindran-dev/Dmon>"
 iso_application="Dmon Linux Live / Installer (based on Arch Linux)"
-iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
+# DMON_ISO_VERSION names a second image of the same day
+iso_version="${DMON_ISO_VERSION:-$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)}"
 install_dir="dmon"
 buildmodes=('iso')
 bootmodes=('bios.syslinux' 'uefi.grub')

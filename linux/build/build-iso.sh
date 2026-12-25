@@ -78,7 +78,7 @@ if [[ $variant == full ]]; then
     db="$DMON_OFFLINE_REPO/dmon-offline.db.tar.zst"
     gpgv --keyring "$DMON_OUT/keys/keyring/dmon.gpg" "$db.sig" "$db" ||
       die "the supplied offline repository database failed signature verification"
-    for pkg in "$DMON_OFFLINE_REPO"/dmon-*.pkg.tar.zst "$DMON_OFFLINE_REPO"/swayfx-*.pkg.tar.zst; do
+    for pkg in "$DMON_OFFLINE_REPO"/dmon-*.pkg.tar.zst "$DMON_OFFLINE_REPO"/swayfx-*.pkg.tar.zst "$DMON_OFFLINE_REPO"/archon-*.pkg.tar.zst; do
       cmp -s "$pkg" "$repo/${pkg##*/}" ||
         die "offline package differs from staging: ${pkg##*/}"
     done

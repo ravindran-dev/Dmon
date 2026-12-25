@@ -1,0 +1,49 @@
+# Maintainer: Dmon Linux <https://github.com/ravindran-dev/Dmon>
+#
+# Archon and its app store window. The source is one commit of the Archon
+# repository, pinned by SHA-256; raise _commit, pkgver or pkgrel to update it.
+pkgname=archon
+pkgver=0.3.0
+pkgrel=1
+_commit=ee43c575d8d31af14037b97f0fee12fcfc7d2e87
+pkgdesc="Archon: app store and package manager for the Arch repositories and the AUR"
+arch=('x86_64')
+url="https://github.com/ravindran-dev/archon"
+license=('MIT')
+# makepkg's LTO flags break the C and assembly parts of the TLS library (ring)
+options=('!lto')
+depends=('pacman' 'gtk3' 'polkit' 'sudo' 'git' 'bubblewrap' 'libnotify' 'hicolor-icon-theme' 'archlinux-appstream-data')
+makedepends=('rust' 'pkgconf')
+optdepends=('base-devel: build AUR apps'
+            'dmon-shell: password window, themes and the Gaming Hub')
+source=("archon-$_commit.tar.gz::$url/archive/$_commit.tar.gz")
+sha256sums=('7cb895c6f5da0cd633afd147c83c9b87e4b6f69c3544e360259fcf1addaac2c5')
+
+prepare() {
+  cd "archon-$_commit"
+  cargo fetch --locked --target x86_64-unknown-linux-gnu
+}
+
+build() {
+  cd "archon-$_commit"
+  CARGO_TARGET_DIR="$srcdir/target" cargo build --release --frozen -p archon-cli -p archon-store
+}
+
+check() {
+  cd "archon-$_commit"
+  # the skipped test builds a package in the sandbox, which needs a full session
+  CARGO_TARGET_DIR="$srcdir/target" cargo test --frozen -p archon-cli -p archon-store -- \
+    --skip build_command_succeeds_on_benign_demo_package
+}
+
+package() {
+  cd "archon-$_commit"
+  install -Dm755 "$srcdir/target/release/archon" "$pkgdir/usr/bin/archon"
+  install -Dm755 "$srcdir/target/release/archon-store" "$pkgdir/usr/bin/archon-store"
+  # started through polkit or sudo only; `archon` looks for it here
+  install -Dm755 "$srcdir/target/release/archon-install-helper" "$pkgdir/usr/lib/archon/archon-install-helper"
+  local data=crates/archon-store/data
+  install -Dm644 "$data/org.dmon.Archon.desktop" "$pkgdir/usr/share/applications/org.dmon.Archon.desktop"
+  install -Dm644 "$data/org.dmon.Archon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.dmon.Archon.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/archon/LICENSE"
+}
