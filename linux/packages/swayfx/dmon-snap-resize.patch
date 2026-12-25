@@ -1,0 +1,44 @@
+diff --git a/sway/commands/resize.c b/sway/commands/resize.c
+index 3530ee5..9bb4255 100644
+--- a/sway/commands/resize.c
++++ b/sway/commands/resize.c
+@@ -216,6 +216,7 @@ static struct cmd_results *resize_adjust_floating(uint32_t axis,
+ 	if (grow_width == 0 && grow_height == 0) {
+ 		return cmd_results_new(CMD_INVALID, "Cannot resize any further");
+ 	}
++	con->dmon_snapped = false;
+ 	con->pending.x += grow_x;
+ 	con->pending.y += grow_y;
+ 	con->pending.width += grow_width;
+@@ -392,6 +393,7 @@ static struct cmd_results *resize_set_floating(struct sway_container *con,
+ 		}
+ 	}
+ 
++	con->dmon_snapped = false;
+ 	con->pending.content_x -= grow_width / 2;
+ 	con->pending.content_y -= grow_height / 2;
+ 	con->pending.content_width += grow_width;
+diff --git a/sway/input/seatop_resize_floating.c b/sway/input/seatop_resize_floating.c
+index bec86e3..800ed22 100644
+--- a/sway/input/seatop_resize_floating.c
++++ b/sway/input/seatop_resize_floating.c
+@@ -184,6 +184,7 @@ void seatop_begin_resize_floating(struct sway_seat *seat,
+ 	seat->seatop_impl = &seatop_impl;
+ 	seat->seatop_data = e;
+ 
++	con->dmon_snapped = false; // the new size is the one to keep
+ 	container_set_resizing(con, true);
+ 	container_raise_floating(con);
+ 	transaction_commit_dirty();
+diff --git a/sway/tree/container.c b/sway/tree/container.c
+index 14d7576..7014fd0 100644
+--- a/sway/tree/container.c
++++ b/sway/tree/container.c
+@@ -1067,6 +1067,7 @@ void container_set_floating(struct sway_container *container, bool enable) {
+ 
+ 	container->animation_state.seat_is_moving_float = false;
+ 	container->animation_state.seat_is_resizing = false;
++	container->dmon_snapped = false;
+ 
+ 	struct sway_seat *seat = input_manager_current_seat();
+ 	struct sway_workspace *workspace = container->pending.workspace;

@@ -17,7 +17,7 @@ git -C "$work/upstream" archive HEAD | tar -x -C "$work/source"
 git -C "$work/source" apply --whitespace=error \
   "$scripts/swayfx-click-ripple.patch" "$packages/dmon-workspace-drop.patch" \
   "$packages/dmon-drag-style.patch" "$packages/dmon-motion.patch" \
-  "$packages/dmon-drag-cursor.patch"
+  "$packages/dmon-drag-cursor.patch" "$packages/dmon-snap-resize.patch"
 meson setup --prefix=/usr --sysconfdir=/etc --buildtype=release --wrap-mode=nodownload \
   -Dsd-bus-provider=libsystemd -Dman-pages=disabled -Dwerror=false "$work/build" "$work/source"
 meson compile -C "$work/build" -j 4 sway
