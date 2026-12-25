@@ -37,27 +37,29 @@ prepare() {
   cargo fetch --locked --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-root/Cargo.toml"
 }
 
+# name:crate, the slowest first so that they do not finish last
+_crates=(popups:rust/dmon-popups camera:rust/dmon-camera cli:rust/dmon-cli daemon:rust/dmon-daemon gaming:core/gaming-engine
+         installer:rust/dmon-installer clock:rust/dmon-clock build:rust/dmon-build root:rust/dmon-root)
+
+# _cargo COMMAND...: run it for every crate, four side by side. Each has its own
+# target directory; its output is printed in one piece when it is done.
+_cargo() {
+  printf '%s\n' "${_crates[@]}" | xargs -P4 -I{} bash -c '
+    crate=$1 src=$2 cargo=("${@:3}"); name=${crate%%:*}
+    # the apps are tested as they ship
+    [[ ${cargo[0]} != test || $name != @(camera|clock) ]] || cargo+=(--release)
+    export CARGO_BUILD_JOBS=$((($(nproc) + 2) / 3))
+    out="$(CARGO_TARGET_DIR="$src/$name-target" cargo "${cargo[@]}" --frozen \
+      --manifest-path "$src/dmon-$pkgver/${crate#*:}/Cargo.toml" 2>&1)" && result=0 || result=1
+    printf "%s\n" "== $name: cargo ${cargo[*]}" "$out"
+    exit $result' _ {} "$srcdir" "$@"
+}
+
 build() {
-  CARGO_TARGET_DIR="$srcdir/camera-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-camera/Cargo.toml"
-  CARGO_TARGET_DIR="$srcdir/clock-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-clock/Cargo.toml"
+  export pkgver
+  _cargo build --release
   local url=""
   url="$(<"$srcdir/repo-url")"
-  CARGO_TARGET_DIR="$srcdir/gaming-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/core/gaming-engine/Cargo.toml"
-  CARGO_TARGET_DIR="$srcdir/daemon-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-daemon/Cargo.toml"
-  CARGO_TARGET_DIR="$srcdir/popups-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-popups/Cargo.toml"
-  CARGO_TARGET_DIR="$srcdir/cli-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-cli/Cargo.toml"
-  CARGO_TARGET_DIR="$srcdir/build-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-build/Cargo.toml"
-  CARGO_TARGET_DIR="$srcdir/installer-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-installer/Cargo.toml"
-  CARGO_TARGET_DIR="$srcdir/root-target" cargo build --release --frozen \
-    --manifest-path "$srcdir/dmon-${pkgver}/rust/dmon-root/Cargo.toml"
   "$srcdir/build-target/release/dmon-build" stage "$srcdir/dmon-${pkgver}" "$srcdir/stage" \
     --keyring "$srcdir" --gaming-engine "$srcdir/gaming-target/release/dmon-gaming-engine" \
     --cli "$srcdir/cli-target/release/dmon" \
@@ -70,15 +72,14 @@ build() {
 
 check() {
   cd "$srcdir/dmon-${pkgver}"
-  CARGO_TARGET_DIR="$srcdir/camera-target" cargo test --release --frozen --manifest-path rust/dmon-camera/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/clock-target" cargo test --release --frozen --manifest-path rust/dmon-clock/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/gaming-target" cargo test --frozen --manifest-path core/gaming-engine/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/daemon-target" cargo test --frozen --manifest-path rust/dmon-daemon/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/popups-target" cargo test --frozen --manifest-path rust/dmon-popups/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/cli-target" cargo test --frozen --manifest-path rust/dmon-cli/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/build-target" cargo test --frozen --manifest-path rust/dmon-build/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/installer-target" cargo test --frozen --manifest-path rust/dmon-installer/Cargo.toml
-  CARGO_TARGET_DIR="$srcdir/root-target" cargo test --frozen --manifest-path rust/dmon-root/Cargo.toml
+  export pkgver
+  _cargo test --no-run
+  # compiled together, run one after another: some tests measure time
+  local c profile
+  for c in "${_crates[@]}"; do
+    profile=(); [[ $c != @(camera|clock):* ]] || profile=(--release)
+    CARGO_TARGET_DIR="$srcdir/${c%%:*}-target" cargo test "${profile[@]}" --frozen --manifest-path "${c#*:}/Cargo.toml"
+  done
   test -s "$srcdir/stage/dmon-shell/usr/share/dmon/desktop/MANIFEST.json"
   ! grep -rq '/home/ravi' "$srcdir/stage/dmon-shell/usr/share/dmon/desktop/config"
 }

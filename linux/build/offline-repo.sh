@@ -46,7 +46,7 @@ sort -u "$tmp/urls" | while IFS= read -r url; do
     file://*) src="${url#file://}"; cp -- "$src" "$src.sig" "$out/" ;;
     https://*)
       for dir in "${cache_dirs[@]}"; do
-        [[ ! -f $dir/$name ]] || { cp -- "$dir/$name" "$out/"; break; }
+        [[ ! -f $dir/$name ]] || { cp -l -- "$dir/$name" "$out/" 2>/dev/null || cp -- "$dir/$name" "$out/"; break; }
       done
       [[ -f $out/$name ]] || die "downloaded package missing: $name"
       for dir in "${cache_dirs[@]}"; do
