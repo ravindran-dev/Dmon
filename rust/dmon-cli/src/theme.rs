@@ -619,12 +619,30 @@ fn apply_live(t: &Theme) {
     if agent.is_file() {
         run(&["swaymsg", &format!("exec {}", crate::gaming::shell_quoted(&agent.to_string_lossy()))]);
     }
+    recolour_bar(&cfg.join("sway/waybar/style.css"));
     let uid = util::uid().to_string();
     run(&["makoctl", "reload"]);
     run(&["pkill", "-u", &uid, "-USR1", "-x", "kitty"]);
     run(&["pkill", "-u", &uid, "-USR2", "-x", "btop"]);
     apply_cursor();
     apptheme::update_foot(t);
+}
+
+/// waybar reloads when its own stylesheet changes, but not when the colours that
+/// it imports from another folder do. Write the first byte again: the content
+/// stays the same, and the bar reads both files.
+fn recolour_bar(style: &Path) {
+    use std::io::{Read, Seek, Write};
+    let nudge = || -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new().read(true).write(true).open(style)?;
+        let mut first = [0];
+        file.read_exact(&mut first)?;
+        file.rewind()?;
+        file.write_all(&first)
+    };
+    if style.is_file() && nudge().is_err() {
+        warn("bar: keeps the old colours until the next sign-in");
+    }
 }
 
 /// Redraw a theme-matched wallpaper in the new theme's colours.
@@ -896,6 +914,20 @@ pub fn repo_theme(id: &str) -> Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bar_is_nudged_without_changing_its_stylesheet() {
+        let dir = tempfile::tempdir().unwrap();
+        let style = dir.path().join("style.css");
+        std::fs::write(&style, "@import url(\"x\");\n* { border: none; }\n").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&style).unwrap().set_modified(old).unwrap();
+        recolour_bar(&style);
+        assert_eq!(std::fs::read_to_string(&style).unwrap(), "@import url(\"x\");\n* { border: none; }\n");
+        assert!(std::fs::metadata(&style).unwrap().modified().unwrap() > old);
+        recolour_bar(&dir.path().join("missing.css"));
+        assert!(!dir.path().join("missing.css").exists());
+    }
 
     #[test]
     fn fresh_installs_get_the_lion_and_existing_configs_stay() {
