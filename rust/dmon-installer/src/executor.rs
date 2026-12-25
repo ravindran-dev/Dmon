@@ -572,11 +572,11 @@ impl Executor {
             self.chroot(&["mkswap", "--file", "/swapfile", "--size", &format!("{}G", p.swap_file_gib)], None)?;
         }
         let mut services = vec!["NetworkManager.service", "sddm.service", "systemd-timesyncd.service", "power-profiles-daemon.service"];
-        if self.hw.bluetooth {
-            services.push("bluetooth.service");
-        }
-        if self.file("usr/lib/systemd/system/graphite-powerd.service").is_file() {
-            services.push("graphite-powerd.service");
+        // bluetooth.service waits for an adapter by itself, so one plugged in later works too
+        for optional in ["bluetooth.service", "graphite-powerd.service"] {
+            if self.file(&format!("usr/lib/systemd/system/{optional}")).is_file() {
+                services.push(optional);
+            }
         }
         if !self.sp.disk.rotational {
             services.push("fstrim.timer");

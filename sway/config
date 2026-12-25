@@ -234,7 +234,7 @@ bindsym $mod+h exec $HOME/.config/sway/show_keybindings.sh
 bindsym $mod+v exec $HOME/.config/sway/waybar/scripts/popup.sh clipboard
 
 ### FASTFETCH POPUP TERMINAL
-bindsym $mod+t exec $HOME/.config/sway/launch.sh Fastfetch utilities-terminal kitty kitty --title fastfetch-popup -o font_size=11.5 -o window_padding_width=12 -e sh -c 'fastfetch; exec "${SHELL:-sh}"'
+bindsym $mod+t exec $HOME/.config/sway/launch.sh Fastfetch utilities-terminal kitty kitty --title fastfetch-popup -o confirm_os_window_close=0 -o font_size=11.5 -o window_padding_width=12 -e sh -c 'fastfetch; exec "${SHELL:-sh}"'
 for_window [app_id="kitty" title="fastfetch-popup"] floating enable, resize set 900 490, move position center
 
 ### SPEEDOMETER POPUP
