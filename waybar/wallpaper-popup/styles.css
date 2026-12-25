@@ -281,8 +281,11 @@ row.hs-recent label.ssid { color: @fg3; }
 row.hs-recent label.hs-device-icon { color: @fg3; }
 
 /* ---- wallpaper picker (Dmon) ----------------------------------- */
-box.wp-panel { padding-bottom: 6px; }
-flowbox.wp-grid { padding: 10px 14px 6px 14px; }
+/* the space at the sides belongs to the panel: GTK does not count a grid's own
+ * padding, and the last column would lie on the edge */
+box.wp-panel { padding: 0 14px 6px 14px; }
+box.wp-panel .wifi-header { padding: 12px 2px 8px 2px; }
+box.wp-panel .wifi-separator { margin-bottom: 10px; }
 flowboxchild.wp-tile {
   padding: 6px;
   margin: 2px;

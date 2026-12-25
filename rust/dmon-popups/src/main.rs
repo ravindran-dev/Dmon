@@ -82,6 +82,7 @@ mod shottoast;
 #[allow(dead_code)]
 #[path = "../../dmon-daemon/src/sway.rs"]
 mod sway;
+mod sweep;
 mod switcher;
 mod symbols;
 mod texttoast;
@@ -125,6 +126,7 @@ fn main() {
         Some("power-osd") => std::process::exit(osd::power(&args[1..])),
         Some("file-progress") => std::process::exit(fileprogress::main()),
         Some("quick-look") => std::process::exit(quicklook::main(&args[1..])),
+        Some("theme-sweep") => std::process::exit(sweep::main()),
         Some("magnifier") => std::process::exit(magnifier::main()),
         Some("record") => std::process::exit(record::main(&args[1..])),
         Some("capture-check") => std::process::exit(capture::check(&args[1..])),

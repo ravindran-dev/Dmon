@@ -11,12 +11,9 @@ const SYSTEM_DIR: &str = "/usr/share/backgrounds/dmon"; // shipped by dmon-wallp
 const SYSTEM_SUFFIX: &str = "-1920x1080";
 const EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 const THUMB: &str = "440x248"; // 2x of the 220x124 tile
-const TRANSITION: [&str; 8] = [
-    "--transition-fps", "60", "--transition-type", "any",
-    "--transition-duration", "2", "--transition-bezier", ".43,1.19,1,.4",
-];
+const TRANSITION_SECS: &str = "2";
 const USAGE: &str = "usage: wallpaper list | set <path> [--mono|--color] | random [--mono|--color] \
-| restore | redraw | retheme | thumbs";
+| restore | redraw | retheme [--still] | thumbs";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wallpaper {
@@ -120,10 +117,29 @@ pub fn thumb(path: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+fn output_mode() -> Value {
+    sway::outputs().iter().find(|o| o["active"] == true).map_or(Value::Null, |o| o["current_mode"].clone())
+}
+
 fn output_size() -> (i64, i64) {
-    let outputs = sway::outputs();
-    let mode = outputs.iter().find(|o| o["active"] == true).map(|o| &o["current_mode"]);
-    mode.and_then(|m| Some((m["width"].as_i64()?, m["height"].as_i64()?))).unwrap_or((1920, 1080))
+    let mode = output_mode();
+    mode["width"].as_i64().zip(mode["height"].as_i64()).unwrap_or((1920, 1080))
+}
+
+/// Frames per second for the wallpaper's own animation: what the display shows.
+/// sway gives the rate in thousandths of a hertz.
+fn frame_rate(mode: &Value) -> i64 {
+    mode["refresh"].as_i64().filter(|r| *r > 0).map_or(60, |r| ((r + 500) / 1000).clamp(30, 240))
+}
+
+/// No wallpaper animation in power-saver or with `dmon motion` turned down.
+fn animated() -> bool {
+    if util::runtime_dir().join("graphite-saver").exists() {
+        return false;
+    }
+    let config = std::fs::read_to_string(util::config_home().join("dmon/config.toml")).unwrap_or_default();
+    let config = config.parse::<toml::Table>().unwrap_or_default();
+    config.get("appearance").and_then(|a| a.get("motion")?.as_str()).is_none_or(|m| m == "full")
 }
 
 /// The shipped wallpapers come in several sizes and the list shows one of each:
@@ -149,11 +165,51 @@ fn best_size(path: &str, (width, height): (i64, i64)) -> String {
 }
 
 #[derive(Debug, PartialEq)]
-enum Grade {
+pub enum Grade {
     Original,
     /// Two to four colours running from shadow to highlight.
     Ramp(Vec<String>),
     Graphite,
+}
+
+impl Grade {
+    pub fn active() -> Grade {
+        let tokens = std::fs::read_to_string(util::home().join(".config/dmon/theme/tokens.json")).unwrap_or_default();
+        grade(&serde_json::from_str(&tokens).unwrap_or(Value::Null))
+    }
+
+    /// One pixel (0 to 1) as `themed` draws it, for previews.
+    #[allow(dead_code)] // used by dmon-popups, which shares this file
+    pub fn colour(&self, [r, g, b]: [f64; 3]) -> [f64; 3] {
+        let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        match self {
+            Grade::Graphite => [grey / 1.4 * 0.65; 3],
+            Grade::Ramp(ramp) => {
+                // the colours sit in the middle of equal parts
+                let at = (grey * ramp.len() as f64 - 0.5).clamp(0.0, ramp.len() as f64 - 1.0);
+                let part = |i: usize, channel: usize| {
+                    let hex = ramp.get(i).and_then(|c| c.get(1 + channel * 2..3 + channel * 2)).unwrap_or("00");
+                    f64::from(u8::from_str_radix(hex, 16).unwrap_or(0)) / 255.0
+                };
+                let (low, mix) = (at.floor() as usize, at.fract());
+                let high = (low + 1).min(ramp.len() - 1);
+                std::array::from_fn(|c| part(low, c) * (1.0 - mix) + part(high, c) * mix)
+            }
+            Grade::Original => {
+                // -modulate 112,95 in HSL, then -sigmoidal-contrast 2x45%
+                let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+                let light = (max + min) / 2.0;
+                let brighter = (light * 1.12).min(1.0);
+                let room = |l: f64| 1.0 - (2.0 * l - 1.0).abs();
+                let gain = if room(light) > 0.0 { room(brighter) / room(light) * 0.95 } else { 0.0 };
+                let curve = |u: f64| 1.0 / (1.0 + (2.0 * (0.45 - u)).exp());
+                [r, g, b].map(|v| {
+                    let v = (brighter + (v - light) * gain).clamp(0.0, 1.0);
+                    (curve(v) - curve(0.0)) / (curve(1.0) - curve(0.0))
+                })
+            }
+        }
+    }
 }
 
 /// The active theme's wallpaper style.
@@ -175,8 +231,7 @@ fn themed(path: &str) -> Result<String, String> {
     let (w, h) = output_size();
     let (size, fill) = (format!("{w}x{h}"), format!("{w}x{h}^"));
     let fit = ["-resize", &fill, "-gravity", "center", "-extent", &size];
-    let tokens = std::fs::read_to_string(util::home().join(".config/dmon/theme/tokens.json")).unwrap_or_default();
-    let style = grade(&serde_json::from_str(&tokens).unwrap_or(Value::Null));
+    let style = Grade::active();
     let mut colours = Vec::new();
     let mut ops: Vec<&str> = Vec::new();
     let mut suffix = String::new();
@@ -240,28 +295,48 @@ fn ensure_daemon() {
     }
 }
 
-/// Blurred, darkened copy for the lock screen, made in the background.
-fn lockscreen(image: &str) {
-    let script = "magick \"$1\" -resize \"$4^\" -gravity center -extent \"$4\" \
+/// Blurred, darkened copy for the lock screen, made in the background: after the
+/// wallpaper's animation, at the lowest priority, and only for the last choice.
+fn lockscreen(image: &str, animating: bool) {
+    let script = "sleep \"$5\"; [ \"$(cat \"$6\")\" = \"$1\" ] || exit 0; \
+                  nice -n 19 magick \"$1\" -resize \"$4^\" -gravity center -extent \"$4\" \
                   -blur 0x28 -modulate 55 \"$2\" && mv \"$2\" \"$3\" || rm -f \"$2\"";
     let dir = sway_dir();
     let (width, height) = output_size();
+    let last = dir.join("lockscreen.for");
+    if std::fs::write(&last, image).is_err() {
+        return;
+    }
     util::spawn_detached(
         Command::new("sh")
             .args(["-c", script, "_", image])
             // its own name: the next wallpaper may be chosen before this is done
             .arg(dir.join(format!("lockscreen.{}.tmp.png", std::process::id())))
             .arg(dir.join("lockscreen.png"))
-            .arg(format!("{width}x{height}")),
+            .arg(format!("{width}x{height}"))
+            .arg(if animating { "3" } else { "0" })
+            .arg(last),
     );
 }
 
 pub fn apply(path: &str, mono: bool, transition: bool) -> Result<(), String> {
+    show(path, mono, transition, transition)
+}
+
+/// `moving`: something is animated, by awww or by the theme change.
+fn show(path: &str, mono: bool, transition: bool, moving: bool) -> Result<(), String> {
     let sized = best_size(path, output_size());
     let image = if mono { themed(&sized)? } else { sized };
     ensure_daemon();
+    let transition = transition && animated();
+    let rate = frame_rate(&output_mode()).to_string();
     let mut command = vec!["awww", "img", image.as_str()];
-    command.extend_from_slice(if transition { &TRANSITION } else { &["--transition-type", "none"] });
+    if transition {
+        command.extend(["--transition-fps", &rate, "--transition-type", "any"]);
+        command.extend(["--transition-duration", TRANSITION_SECS, "--transition-bezier", ".43,1.19,1,.4"]);
+    } else {
+        command.extend(["--transition-type", "none"]);
+    }
     run(&command)?;
     let dir = sway_dir();
     let save = || {
@@ -274,7 +349,7 @@ pub fn apply(path: &str, mono: bool, transition: bool) -> Result<(), String> {
         std::fs::rename(staged, dir.join("wallpaper.json"))
     };
     save().map_err(|e: std::io::Error| format!("could not save the choice: {e}"))?;
-    lockscreen(&image);
+    lockscreen(&image, moving);
     Ok(())
 }
 
@@ -330,7 +405,8 @@ pub fn main(args: &[String]) -> i32 {
         ("restore", _) => restore(state),
         ("redraw", _) => redraw(state),
         ("retheme", _) => match state.path.filter(|p| state.mono && Path::new(p).exists()) {
-            Some(path) => apply(&path, true, true),
+            // the theme change has an animation of its own over it
+            Some(path) => show(&path, true, !has("--still"), true),
             None => Ok(()),
         },
         ("thumbs", _) => {
@@ -372,6 +448,37 @@ mod tests {
         assert_eq!(grade(&ramp), Grade::Ramp(vec!["#000000".into(), "#B8F53D".into()]));
         for bad in [json!({}), Value::Null, json!({"wallpaper": ["#000000"]}), json!({"wallpaper": ["#000000", "red; x"]})] {
             assert_eq!(grade(&bad), Grade::Graphite);
+        }
+    }
+
+    #[test]
+    fn the_animation_runs_at_the_displays_rate() {
+        for (refresh, fps) in [(144003, 144), (59940, 60), (0, 60), (500000, 240)] {
+            assert_eq!(frame_rate(&json!({ "refresh": refresh })), fps);
+        }
+        assert_eq!(frame_rate(&Value::Null), 60);
+    }
+
+    /// Previews and the wallpaper itself have to show the same colours.
+    #[test]
+    fn a_preview_pixel_matches_the_wallpaper() {
+        let near = |got: [f64; 3], want: [u8; 3]| {
+            let got = got.map(|v| (v * 255.0).round() as i32);
+            assert!(got.iter().zip(want).all(|(g, w)| (g - i32::from(w)).abs() <= 4), "{got:?} is not {want:?}");
+        };
+        let ramp = Grade::Ramp(["#0E0503", "#45190D", "#B85A2A", "#FFDCAE"].map(String::from).to_vec());
+        near(ramp.colour([0.0; 3]), [0x0E, 0x05, 0x03]);
+        near(ramp.colour([1.0; 3]), [0xFF, 0xDC, 0xAE]);
+        // what the same steps of ImageMagick give
+        for (pixel, by_ramp, by_original, by_graphite) in [
+            ([51, 102, 204], [74, 28, 14], [78, 124, 212], [46, 46, 46]),
+            ([192, 128, 64], [144, 67, 32], [203, 148, 90], [64, 64, 64]),
+            ([32, 40, 48], [20, 7, 4], [34, 43, 51], [18, 18, 18]),
+        ] {
+            let pixel = pixel.map(|v: u8| f64::from(v) / 255.0);
+            near(ramp.colour(pixel), by_ramp);
+            near(Grade::Original.colour(pixel), by_original);
+            near(Grade::Graphite.colour(pixel), by_graphite);
         }
     }
 

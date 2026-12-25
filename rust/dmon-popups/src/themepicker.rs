@@ -18,6 +18,73 @@ use std::rc::Rc;
 
 const TILE: (f64, f64) = (220.0, 132.0);
 const COLUMNS: u32 = 4;
+/// Short: a click also starts the theme change, which takes a picture of this.
+const GLIDE_MS: f64 = 150.0;
+/// x, y, width, height
+type Area = [f64; 4];
+
+/// The outline of the selected tile, drawn below the tiles so that it can glide
+/// from one to the next.
+#[derive(Default)]
+struct Glide {
+    from: Cell<Area>,
+    shown: Cell<Option<Area>>,
+    progress: Cell<f64>,
+    /// Counts glides, so that a newer one ends an older one.
+    run: Cell<u32>,
+}
+
+fn between(from: Area, to: Area, t: f64) -> Area {
+    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t)
+}
+
+impl Glide {
+    /// Go from where the outline is now to the tile selected last.
+    fn start(self: &Rc<Self>, grid: &gtk::FlowBox) {
+        let run = self.run.get() + 1;
+        self.run.set(run);
+        let Some(from) = self.shown.get().filter(|_| motion::motion_enabled() && grid.is_mapped()) else {
+            self.progress.set(1.0);
+            return grid.queue_draw();
+        };
+        self.from.set(from);
+        let (alive, step, end) = (self.clone(), self.clone(), self.clone());
+        let last = grid.clone();
+        motion::animate(
+            grid.upcast_ref(),
+            GLIDE_MS,
+            move || alive.run.get() == run,
+            move |grid, t| {
+                step.progress.set(motion::settle(t));
+                grid.queue_draw();
+            },
+            move || {
+                end.progress.set(1.0);
+                last.queue_draw();
+            },
+        );
+    }
+
+    fn draw(&self, grid: &gtk::FlowBox, cr: &Context) -> Result<(), Error> {
+        let Some(child) = grid.selected_children().into_iter().next() else { return Ok(()) };
+        let place = child.allocation();
+        // the tile's own margin
+        let target = [place.x() + 2, place.y() + 2, place.width() - 4, place.height() - 4].map(f64::from);
+        let area = between(self.from.get(), target, self.progress.get());
+        self.shown.set(Some(area));
+        let style = grid.style_context();
+        let colour = |name: &str| style.lookup_color(name).map_or((0.5, 0.5, 0.5), |c| (c.red(), c.green(), c.blue()));
+        let [x, y, w, h] = area;
+        rounded_rect(cr, x + 0.5, y + 0.5, w - 1.0, h - 1.0, 14.0);
+        let (r, g, b) = colour("overlay");
+        cr.set_source_rgba(r, g, b, 0.09);
+        cr.fill_preserve()?;
+        let (r, g, b) = colour("accent");
+        cr.set_source_rgba(r, g, b, 0.85);
+        cr.set_line_width(1.5);
+        cr.stroke()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct Theme {
@@ -168,7 +235,9 @@ struct View {
     tiles: Vec<Tile>,
     grid: gtk::FlowBox,
     status: gtk::Label,
+    /// The theme chosen last: marked at once, applied right after.
     active: RefCell<String>,
+    glide: Rc<Glide>,
     busy: Cell<bool>,
 }
 
@@ -204,29 +273,43 @@ impl View {
 
     fn apply(self: &Rc<Self>, at: usize) {
         let Some(theme) = self.tiles.get(at).map(|t| t.theme.clone()) else { return };
-        if theme.id == *self.active.borrow() || self.busy.replace(true) {
+        if theme.id == *self.active.borrow() {
             return;
         }
+        self.active.replace(theme.id);
+        self.mark();
         self.status.set_text(&format!("Applying {}…", theme.name));
+        if self.busy.replace(true) {
+            return; // the switch under way goes on with this one
+        }
         let view = self.clone();
         glib::spawn_future_local(async move {
-            let id = theme.id.clone();
-            let done = gio::spawn_blocking(move || Command::new(hub::dmon()).args(["theme", "set", &id]).output()).await;
+            let done = loop {
+                let id = view.active.borrow().clone();
+                let wanted = id.clone();
+                let done = gio::spawn_blocking(move || Command::new(hub::dmon()).args(["theme", "set", &id]).output()).await;
+                if *view.active.borrow() == wanted {
+                    break done;
+                }
+            };
             view.busy.set(false);
+            let failed = !matches!(&done, Ok(Ok(out)) if out.status.success());
+            if failed {
+                view.active.replace(current());
+            }
             if !view.handle.is_open() {
                 return;
             }
             match done {
-                Ok(Ok(out)) if out.status.success() => {
-                    view.active.replace(theme.id);
-                    view.mark();
-                    view.describe();
-                }
+                Ok(Ok(out)) if out.status.success() => view.describe(),
                 Ok(Ok(out)) => {
                     let why = String::from_utf8_lossy(&out.stderr);
                     view.status.set_text(&format!("Failed: {}", why.lines().last().unwrap_or("dmon theme stopped")));
                 }
                 _ => view.status.set_text("Failed: the dmon command did not start"),
+            }
+            if failed {
+                view.mark();
             }
         });
     }
@@ -282,11 +365,18 @@ pub fn build(handle: Handle) -> Popup {
     root.pack_start(&label("↵ apply   ←↑↓→ move   R random   Esc close", &["theme-hint"], 0.5), false, false, 0);
 
     let view = Rc::new(View {
-        handle, root: root.clone(), tiles, grid: grid.clone(), status, active: RefCell::new(current()), busy: Cell::new(false),
+        handle, root: root.clone(), tiles, grid: grid.clone(), status, active: RefCell::new(current()),
+        glide: Rc::default(), busy: Cell::new(false),
+    });
+    let glide = view.glide.clone();
+    grid.connect_draw(move |grid, cr| {
+        let _ = glide.draw(grid, cr);
+        glib::Propagation::Proceed
     });
     let v = Rc::downgrade(&view);
-    grid.connect_selected_children_changed(move |_| {
+    grid.connect_selected_children_changed(move |grid| {
         if let Some(view) = v.upgrade() {
+            view.glide.start(grid);
             view.describe();
         }
     });
@@ -316,6 +406,7 @@ pub fn build(handle: Handle) -> Popup {
     Popup {
         window,
         show: Box::new(move || {
+            view.glide.shown.set(None); // appears on the active theme, without a glide
             motion::show_centered(&shown, &root);
             view.mark();
             let at = view.tiles.iter().position(|t| t.theme.id == *view.active.borrow()).unwrap_or(0);
@@ -348,6 +439,14 @@ mod tests {
             count += 1;
         }
         assert!(count >= 10 && pictures.len() == count);
+    }
+
+    #[test]
+    fn the_outline_starts_and_ends_on_a_tile() {
+        let (from, to) = ([2.0, 2.0, 230.0, 170.0], [240.0, 180.0, 230.0, 170.0]);
+        assert_eq!(between(from, to, 0.0), from);
+        assert_eq!(between(from, to, 1.0), to);
+        assert_eq!(between(from, to, 0.5), [121.0, 91.0, 230.0, 170.0]);
     }
 
     #[test]

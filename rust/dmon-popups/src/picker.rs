@@ -1,10 +1,10 @@
 //! Wallpaper picker (Super+W): a thumbnail grid with a theme filter.
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, label};
-use crate::wallpaper::{self, Wallpaper};
+use crate::wallpaper::{self, Grade, Wallpaper};
 use crate::{motion, util};
 use gtk::gdk::{keys::constants as key, prelude::GdkContextExt};
-use gtk::gdk_pixbuf::Pixbuf;
+use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use gtk::gio;
 use gtk::glib;
 use gtk::pango;
@@ -39,8 +39,24 @@ fn rounded(cr: &gtk::cairo::Context, inset: f64, r: f64) {
     cr.close_path();
 }
 
+fn graded(picture: &Pixbuf, style: &Grade) -> Option<Pixbuf> {
+    let (width, height) = (picture.width(), picture.height());
+    let (channels, row) = (picture.n_channels() as usize, picture.rowstride() as usize);
+    let from = picture.read_pixel_bytes();
+    let mut data = Vec::with_capacity((width * height * 3) as usize);
+    for line in from.chunks(row).take(height as usize) {
+        for pixel in line.chunks_exact(channels).take(width as usize) {
+            let colour = style.colour([pixel[0], pixel[1], pixel[2]].map(|v| f64::from(v) / 255.0));
+            data.extend(colour.map(|v| (v * 255.0).round() as u8));
+        }
+    }
+    let whole = data.len() == (width * height * 3) as usize;
+    let bytes = glib::Bytes::from_owned(data);
+    whole.then(|| Pixbuf::from_bytes(&bytes, Colorspace::Rgb, false, 8, width, height, width * 3))
+}
+
 impl Tile {
-    fn new(item: &Wallpaper, current: bool, mono: Rc<Cell<bool>>) -> Rc<Self> {
+    fn new(item: &Wallpaper, current: bool) -> Rc<Self> {
         let child = gtk::FlowBoxChild::new();
         child.style_context().add_class("wp-tile");
         let content = boxed(gtk::Orientation::Vertical, 6, &[]);
@@ -57,38 +73,27 @@ impl Tile {
         let weak = Rc::downgrade(&tile);
         tile.area.connect_draw(move |_, cr| {
             if let Some(tile) = weak.upgrade() {
-                let _ = tile.draw(cr, mono.get());
+                let _ = tile.draw(cr);
             }
             glib::Propagation::Proceed
         });
         tile
     }
 
-    fn set_thumb(&self, path: &std::path::Path, mono: bool) {
-        let pixbuf = Pixbuf::from_file_at_scale(path, TILE_W, TILE_H, false).ok().map(|p| {
-            // preview the filter on the tile itself
-            match p.copy().filter(|_| mono) {
-                Some(grey) => {
-                    p.saturate_and_pixelate(&grey, 0.0, false);
-                    grey
-                }
-                None => p,
-            }
-        });
+    fn set_thumb(&self, path: &std::path::Path, style: Option<&Grade>) {
+        let pixbuf = Pixbuf::from_file_at_scale(path, TILE_W, TILE_H, false).ok();
+        // the tile shows what the active theme makes of the picture
+        let pixbuf = pixbuf.map(|p| style.and_then(|s| graded(&p, s)).unwrap_or(p));
         self.pixbuf.replace(pixbuf);
         self.area.queue_draw();
     }
 
-    fn draw(&self, cr: &gtk::cairo::Context, mono: bool) -> Result<(), gtk::cairo::Error> {
+    fn draw(&self, cr: &gtk::cairo::Context) -> Result<(), gtk::cairo::Error> {
         rounded(cr, 0.0, RADIUS);
         cr.clip();
         if let Some(pixbuf) = self.pixbuf.borrow().as_ref() {
             cr.set_source_pixbuf(pixbuf, 0.0, 0.0);
             cr.paint()?;
-            if mono {
-                cr.set_source_rgba(0.0, 0.0, 0.0, 0.30);
-                cr.paint()?;
-            }
         } else {
             cr.set_source_rgb(0.10, 0.10, 0.11);
             cr.paint()?;
@@ -111,7 +116,8 @@ struct View {
     all: Vec<Wallpaper>,
     tiles: Vec<Rc<Tile>>,
     current: Option<String>,
-    mono: Rc<Cell<bool>>,
+    mono: Cell<bool>,
+    run: Cell<u32>,
     busy: Cell<bool>,
     status: gtk::Label,
 }
@@ -120,15 +126,19 @@ impl View {
     /// Thumbnails are made off the UI thread, one at a time.
     fn load_thumbs(self: &Rc<Self>) {
         let view = self.clone();
+        let style = self.mono.get().then(Grade::active);
+        // switched on and off again: only the last run goes on
+        let run = self.run.get() + 1;
+        self.run.set(run);
         glib::spawn_future_local(async move {
             for tile in &view.tiles {
                 let path = tile.path.clone();
                 let thumb = gio::spawn_blocking(move || wallpaper::thumb(&path)).await;
-                if !view.handle.is_open() {
+                if !view.handle.is_open() || view.run.get() != run {
                     return;
                 }
                 if let Ok(Ok(thumb)) = thumb {
-                    tile.set_thumb(&thumb, view.mono.get());
+                    tile.set_thumb(&thumb, style.as_ref());
                 }
             }
         });
@@ -174,7 +184,7 @@ pub fn build(handle: Handle) -> Popup {
     window.add(&root);
 
     let state = wallpaper::state();
-    let mono = Rc::new(Cell::new(state.mono));
+    let mono = Cell::new(state.mono);
 
     let head = boxed(Horizontal, 10, &["wifi-header"]);
     let titles = boxed(Vertical, 2, &[]);
@@ -209,14 +219,14 @@ pub fn build(handle: Handle) -> Popup {
     grid.set_activate_on_single_click(true);
     let all = wallpaper::wallpapers();
     let tiles: Vec<Rc<Tile>> =
-        all.iter().map(|w| Tile::new(w, Some(&w.path) == state.path.as_ref(), mono.clone())).collect();
+        all.iter().map(|w| Tile::new(w, Some(&w.path) == state.path.as_ref())).collect();
     tiles.iter().for_each(|t| grid.add(&t.child));
     scroller.add(&grid);
     root.pack_start(&scroller, true, true, 0);
     let hint = label("↵ apply   ←↑↓→ move   R random   G filter   Esc close", &["wp-hint"], 0.5);
     root.pack_start(&hint, false, false, 0);
 
-    let view = Rc::new(View { handle, all, tiles, current: state.path, mono, busy: Cell::new(false), status });
+    let view = Rc::new(View { handle, all, tiles, current: state.path, mono, run: Cell::new(0), busy: Cell::new(false), status });
     let v = view.clone();
     grid.connect_child_activated(move |_, child| {
         if let Some(tile) = usize::try_from(child.index()).ok().and_then(|i| v.tiles.get(i)) {
