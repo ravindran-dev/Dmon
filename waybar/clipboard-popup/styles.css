@@ -34,7 +34,7 @@ button.clip-clear {
 button.clip-clear label { color: @fg2; font-size: 12px; }
 button.clip-clear:hover { background: @elevated; }
 button.clip-clear.armed { border-color: @error; background: alpha(@error, 0.14); }
-button.clip-clear.armed label { color: @error; }
+button.clip-clear.armed label { color: @error_ink; }
 
 .searchbar {
   min-height: 46px;

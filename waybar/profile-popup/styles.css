@@ -56,7 +56,7 @@ box.profile-body {
 
 .wifi-popup button.profile-row.selected label.profile-icon,
 .wifi-popup label.profile-check {
-  color: @accent;
+  color: @accent_ink;
 }
 
 .wifi-popup label.profile-title {

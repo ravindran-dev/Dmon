@@ -50,12 +50,13 @@ pub fn light_icons(colors: &mut BTreeMap<String, String>, theme: &serde_json::Va
     }
 }
 
-/// A colour by name. Icons follow the text of the same palette unless the theme lights them.
+/// A colour by name. Icons follow the text of the same palette unless the theme lights
+/// them, and an ink is its plain colour where the palette has none.
 pub fn color<'a>(colors: &'a BTreeMap<String, String>, name: &str) -> Option<&'a String> {
     colors.get(name).or_else(|| match name {
         "icon_main" => colors.get("fg"),
         "icon_quiet" => colors.get("fg2"),
-        _ => None,
+        _ => colors.get(name.strip_suffix("_ink")?),
     })
 }
 
@@ -140,6 +141,8 @@ mod tests {
         let mut frost = BTreeMap::from([("fg", "#141414"), ("fg2", "#2E2E2E"), ("accent", "#1A1A1A")].map(|(k, v)| (k.into(), v.into())));
         assert_eq!(color(&frost, "icon_quiet").unwrap(), "#2E2E2E");
         assert!(!void().contains_key("icon_quiet") && !void().contains_key("icon_main"));
+        assert_eq!(color(&frost, "accent_ink").unwrap(), "#1A1A1A");
+        assert!(color(&frost, "nope").is_none() && color(&frost, "nope_ink").is_none());
         light_icons(&mut frost, &serde_json::json!({"icons": "accent"}));
         assert_eq!(color(&frost, "icon_main").unwrap(), "#1A1A1A");
     }
@@ -159,7 +162,7 @@ mod tests {
         // SAFETY: parsing CSS needs no display, and GTK is used by this test only.
         unsafe { gtk::set_initialized() };
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let definitions: String = void().iter().map(|(k, v)| format!("@define-color {k} {v};\n")).collect();
+        let definitions: String = void().iter().map(|(k, v)| format!("@define-color {k} {v};\n@define-color {k}_ink {v};\n")).collect();
         let mut found = Vec::new();
         for dir in ["waybar", "ai-usage"] {
             sheets(&repo.join(dir), &mut found);

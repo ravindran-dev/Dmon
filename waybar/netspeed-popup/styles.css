@@ -180,7 +180,7 @@ button.ns-action-btn {
   padding: 6px 14px;
   font-size: 12px;
   font-weight: 600;
-  color: @accent;
+  color: @accent_ink;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 

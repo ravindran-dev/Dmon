@@ -15,6 +15,7 @@ Every colour on every Dmon surface comes from one theme file in
 | `faint` | disabled, tracks, inactive meters | `#46505C` |
 | `fg` / `fg2` / `fg3` | primary / secondary / muted text | `#F4F6F8` `#A4ADB8` `#9AA1AA` |
 | `accent` / `accent_hover` / `on_accent` | signature accent, hover, text on accent | `#B8F53D` `#CCFF65` `#0B1003` |
+| `accent_ink` `success_ink` `warning_ink` `error_ink` | text on a wash of the same colour (badge, chosen button); made by `dmon theme set` | the plain colour |
 | `success` `warning` `error` `info` | status | `#48D597` `#F5C451` `#F87171` `#79AAFF` |
 | `magenta` `cyan` | terminal palette only | |
 | `overlay` / `shadow` | white (dark themes) or black (Frost) for hairlines; shadows | |
@@ -36,7 +37,11 @@ GRAPHITE look).
 The bundled themes provide at least 4.5:1 contrast for text and status
 colours on `bg0`, `bg1`, `surface`, and `elevated`. The `on_accent` colour
 meets the same target on `accent` and `accent_hover`. Use `fg3` for muted
-text and reserve `faint` for decoration and disabled controls. The palette
+text and reserve `faint` for decoration and disabled controls. Text
+on a wash of its own colour, such as `alpha(@accent, 0.14)`, takes the `_ink`
+of that colour: the same colour, moved towards `fg` only where it would fall
+below 4.5:1. A filled button sets the colour of its `label` too, because
+`.hub label` and `.gaming-window label` beat what a button passes down. The palette
 checks in `rust/dmon-cli/tests/design.rs` cover solid colours. Check tinted
 or translucent controls on their actual backgrounds.
 [WCAG contrast guidance](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)

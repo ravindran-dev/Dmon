@@ -20,7 +20,7 @@
     padding: 4px;
     border-radius: 6px;
     background-color: alpha(@accent, 0.12);
-    color: @accent;
+    color: @accent_ink;
 }
 
 .dmon-desktop-widgets .desktop-date-month {

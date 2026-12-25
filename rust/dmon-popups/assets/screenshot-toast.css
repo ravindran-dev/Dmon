@@ -68,7 +68,7 @@ window, .toast-root {
   color: @fg;
 }
 .toast-btn-primary image {
-  color: @accent;
+  color: @accent_ink;
 }
 .toast-btn-primary:hover {
   background-color: alpha(@accent, 0.24);
@@ -79,11 +79,11 @@ window, .toast-root {
 .toast-btn-primary.toast-btn-copied:disabled {
   background-color: alpha(@success, 0.14);
   border-color: alpha(@success, 0.45);
-  color: @success;
+  color: @success_ink;
   opacity: 1;
 }
 .toast-btn-primary.toast-btn-copied image {
-  color: @success;
+  color: @success_ink;
 }
 .toast-btn-danger {
   background-color: @surface;
@@ -96,7 +96,7 @@ window, .toast-root {
 .toast-btn-danger:hover {
   background-color: alpha(@error, 0.16);
   border-color: alpha(@error, 0.55);
-  color: @error;
+  color: @error_ink;
 }
 .toast-close {
   background-image: none;

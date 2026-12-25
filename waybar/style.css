@@ -125,7 +125,7 @@ label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @e
 
 #workspaces button.urgent {
   background: alpha(@warning, 0.18);
-  color: @warning;
+  color: @warning_ink;
 }
 
 #workspaces button:active {
@@ -263,8 +263,8 @@ label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @e
 
 #clock:hover {
   background-color: alpha(@accent, 0.14);
-  color: @accent;
-  -gtk-icon-palette: success @accent;
+  color: @accent_ink;
+  -gtk-icon-palette: success @accent_ink;
 }
 
 #clock:active {
@@ -354,8 +354,8 @@ label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @e
 #battery.p20:not(.charging):not(.plugged):not(.not-charging),
 #battery.p25:not(.charging):not(.plugged):not(.not-charging),
 #battery.p30:not(.charging):not(.plugged):not(.not-charging) {
-  color: @warning;
-  -gtk-icon-palette: success @warning;
+  color: @warning_ink;
+  -gtk-icon-palette: success @warning_ink;
   background-color: alpha(@warning, 0.10);
 }
 
@@ -363,8 +363,8 @@ label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @e
 #battery.p10:not(.charging):not(.plugged):not(.not-charging),
 #battery.p15:not(.charging):not(.plugged):not(.not-charging),
 #custom-hotspot.error {
-  color: @error;
-  -gtk-icon-palette: success @error;
+  color: @error_ink;
+  -gtk-icon-palette: success @error_ink;
   background-color: alpha(@error, 0.12);
 }
 

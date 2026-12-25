@@ -19,7 +19,7 @@ window.update-window { background-color: @bg1; }
   border-radius: 999px;
   padding: 1px 8px;
 }
-.update-window label.update-badge.urgent { color: @warning; background-color: alpha(@warning, 0.14); }
+.update-window label.update-badge.urgent { color: @warning_ink; background-color: alpha(@warning, 0.14); }
 
 .update-window scrolledwindow,
 .update-window viewport,
@@ -76,13 +76,13 @@ window.update-window { background-color: @bg1; }
 /* the end: a mark, what happened, and what to do now */
 .update-window label.update-mark {
   font-size: 34px;
-  color: @success;
+  color: @success_ink;
   background-color: alpha(@success, 0.14);
   border-radius: 999px;
   min-width: 76px;
   min-height: 76px;
 }
-.update-window label.update-mark.bad { color: @warning; background-color: alpha(@warning, 0.14); }
+.update-window label.update-mark.bad { color: @warning_ink; background-color: alpha(@warning, 0.14); }
 .update-window label.update-result { font-size: 20px; font-weight: 700; }
 .update-window label.update-result-note {
   font-size: 12.5px;

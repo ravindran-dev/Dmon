@@ -116,7 +116,7 @@ window.dmon-desktop-widgets {
 }
 
 .dmon-desktop-widgets .cal-month-day.outside-month {
-    color: alpha(@fg2, 0.5);
+    color: alpha(@fg2, 0.85);
 }
 
 .dmon-desktop-widgets .cal-month-day.today {
@@ -129,7 +129,7 @@ window.dmon-desktop-widgets {
     background: @error;
     border: 1.5px solid alpha(@bg0, 0.75);
     border-radius: 999px;
-    color: #FFFFFF;
+    color: @on_accent;
     min-width: 24px;
     min-height: 24px;
     padding: 0;
@@ -140,7 +140,7 @@ window.dmon-desktop-widgets {
 }
 
 .dmon-desktop-widgets .widget-remove-btn:hover {
-    background: mix(@error, #FFFFFF, 0.14);
+    background: mix(@error, @fg, 0.14);
 }
 
 .dmon-desktop-widgets .widget-done-btn {

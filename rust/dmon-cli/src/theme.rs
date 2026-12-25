@@ -115,16 +115,56 @@ pub fn mix(a: &str, b: &str, t: f64) -> String {
     format!("#{:02X}{:02X}{:02X}", part(a.0, b.0), part(a.1, b.1), part(a.2, b.2))
 }
 
+/// WCAG contrast of two colours, from 1 to 21.
+fn contrast(a: &str, b: &str) -> f64 {
+    let light = |hex: &str| {
+        let (r, g, b) = rgb(hex);
+        let part = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b) + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
+}
+
+/// The least contrast text may have (WCAG AA).
+const READABLE: f64 = 4.5;
+
+/// `from`, moved towards `to` only as far as `good` asks for.
+fn nudge(from: &str, to: &str, good: impl Fn(&str) -> bool) -> String {
+    (0..20).map(|step| mix(from, to, f64::from(step) * 0.05)).find(|c| good(c)).unwrap_or_else(|| to.to_string())
+}
+
+/// The strongest wash of a colour that text in the same colour is written on.
+const WASH: f64 = 0.20;
+
+/// Colours that also write on a wash of themselves: a badge, a chosen button.
+const INKS: [(&str, &str); 4] =
+    [("accent_ink", "accent"), ("success_ink", "success"), ("warning_ink", "warning"), ("error_ink", "error")];
+
+/// The colour itself where it can be read on its own wash, else nearer to the text colour.
+fn ink(t: &Theme, name: &str) -> String {
+    let washes = ["bg1", "surface", "elevated"].map(|base| mix(t.color(base), t.color(name), WASH));
+    nudge(t.color(name), t.color("fg"), |c| washes.iter().all(|wash| contrast(c, wash) >= READABLE))
+}
+
 pub fn ansi(t: &Theme) -> Vec<String> {
     let c = |name: &str| t.color(name).to_string();
     let hues: Vec<String> = ["error", "success", "warning", "info", "magenta", "cyan"].map(c).into();
     let bright = hues.iter().map(|h| mix(h, t.color("fg"), 0.25));
-    // "black" and "bright black" must stay readable on a white page
-    let (black, white, bright_black) =
-        if t.light() { ("fg", "fg2", "fg3") } else { ("elevated", "fg2", "faint") };
+    // "black" must stay readable on a white page; "bright black" writes comments
+    // and the shell's suggestions, so it is quiet but readable everywhere
+    let black = if t.light() { "fg" } else { "elevated" };
+    let bright_black = if t.light() {
+        c("fg3")
+    } else {
+        nudge(t.color("faint"), t.color("fg3"), |c| contrast(c, t.color("bg0")) >= READABLE)
+    };
     let mut all = vec![c(black)];
     all.extend(hues.iter().cloned());
-    all.extend([c(white), c(bright_black)]);
+    all.extend([c("fg2"), bright_black]);
     all.extend(bright);
     all.push(c("fg"));
     all
@@ -231,6 +271,9 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
         ("hub_bg", if void { "#13171C".into() } else { mix(t.color("bg1"), t.color("surface"), 0.35) }),
         ("hub_border", if void { "#303740".into() } else { mix(t.color("border"), t.color("faint"), 0.18) }),
     ]
+    .into_iter()
+    .chain(INKS.map(|(name, color)| (name, ink(t, color))))
+    .collect()
 }
 
 fn template(name: &str) -> Result<String, String> {
@@ -304,7 +347,9 @@ fn render_files(t: &Theme, dry: bool) -> Result<Vec<PathBuf>, String> {
     }
     firefox_styles(t, &extra)?;
     written.extend(marks);
-    let colors: Map<String, Value> = t.colors.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+    let colors: Map<String, Value> = t.colors.iter().map(|(k, v)| (k.clone(), json!(v)))
+        .chain(INKS.map(|(name, color)| (name.to_string(), json!(ink(t, color)))))
+        .collect();
     let mut tokens = json!({
         "id": t.id, "name": t.name, "mode": t.mode, "glass": t.glass(), "colors": colors,
         "ansi": ansi(t), "wallpaper": t.raw["wallpaper"], "icon_theme": apptheme::icon_theme(t),
@@ -880,6 +925,27 @@ mod tests {
         assert_eq!(fill("{{ansi0}} {{ansi15}}").unwrap(), format!("{} {}", t.color("elevated"), t.color("fg")));
         assert!(fill("{{nope}}").unwrap_err().contains("'nope'"));
         assert_eq!(ansi(&t).len(), 16);
+    }
+
+    #[test]
+    fn inks_and_quiet_terminal_text_are_readable_in_every_theme() {
+        for file in stems(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../branding/themes"), "json") {
+            let t = repo_theme(&file);
+            for (name, color) in INKS {
+                let ink = ink(&t, color);
+                for base in ["bg1", "surface", "elevated"] {
+                    for wash in [0.0, 0.10, 0.14, WASH] {
+                        let paper = mix(t.color(base), t.color(color), wash);
+                        let ratio = contrast(&ink, &paper);
+                        assert!(ratio >= READABLE, "{file}: {name} on {wash} of {color} over {base} is {ratio:.2}:1");
+                    }
+                }
+            }
+            let quiet = contrast(&ansi(&t)[8], t.color("bg0"));
+            assert!(quiet >= READABLE, "{file}: bright black is {quiet:.2}:1");
+        }
+        // a colour that can be read already stays as the theme has it
+        assert_eq!(ink(&repo_theme("void"), "accent"), "#B8F53D");
     }
 
     #[test]

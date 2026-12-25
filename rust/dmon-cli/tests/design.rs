@@ -70,10 +70,11 @@ fn stylesheets_take_their_colours_from_the_theme() {
     // Claude provider brand colours (ai-usage)
     let allowed = ["d98a5f", "c4673c", "a4481c", "f0a27a", "f2bb9c"];
     let hex = Regex::new(r"#([0-9a-fA-F]{6})\b").unwrap();
-    for dir in ["waybar", "wofi", "applications", "ai-usage", "sway", "assets", "rust/dmon-popups/assets"] {
+    for dir in ["waybar", "wofi", "applications", "ai-usage", "sway", "assets", "rust/dmon-popups/assets", "rust/dmon-popups/src"] {
         for sheet in files(&repo().join(dir)).into_iter().filter(|p| p.extension().is_some_and(|e| e == "css")) {
             let css = read(&sheet);
-            if css.contains("colors.css") {
+            // the desktop widgets get the palette from dmon-popups instead of an import
+            if css.contains("colors.css") || sheet.starts_with(repo().join("rust/dmon-popups/src")) {
                 for m in hex.captures_iter(&css) {
                     assert!(allowed.contains(&m[1].to_lowercase().as_str()), "{}: #{}", sheet.display(), &m[1]);
                 }
@@ -88,12 +89,63 @@ fn stylesheets_take_their_colours_from_the_theme() {
     }
 }
 
+/// Every rule of a stylesheet: (selectors, declarations).
+fn rules(css: &str) -> Vec<(String, String)> {
+    let css = Regex::new(r"(?s)/\*.*?\*/").unwrap().replace_all(css, "").into_owned();
+    let rule = Regex::new(r"([^{};]+)\{([^{}]*)\}").unwrap();
+    rule.captures_iter(&css).map(|m| (m[1].split_whitespace().collect::<Vec<_>>().join(" "), m[2].to_string())).collect()
+}
+
+#[test]
+fn text_on_a_wash_of_its_own_colour_uses_the_ink() {
+    let ink = Regex::new(r"(?:^|[;\s])color:\s*@(accent|success|warning|error)\s*(?:;|$)").unwrap();
+    let mut checked = 0;
+    for dir in ["waybar", "ai-usage", "assets", "rust/dmon-popups/assets", "rust/dmon-popups/src"] {
+        for sheet in files(&repo().join(dir)).into_iter().filter(|p| p.extension().is_some_and(|e| e == "css")) {
+            for (selector, body) in rules(&read(&sheet)) {
+                checked += 1;
+                let Some(color) = ink.captures(&body) else { continue };
+                let wash = Regex::new(&format!(r"background[a-z-]*:[^;]*alpha\(@{}\b", &color[1])).unwrap();
+                assert!(!wash.is_match(&body), "{}: {selector}: use @{}_ink", sheet.display(), &color[1]);
+            }
+        }
+    }
+    assert!(checked > 500, "{checked}");
+}
+
+#[test]
+fn filled_buttons_set_the_colour_of_their_label() {
+    // ".hub label" and ".gaming-window label" beat a colour inherited from the button
+    for (sheet, filled) in [("waybar/hub-popup/styles.css", ["button.primary", "button.acct-pill.busy"].as_slice()),
+                            ("assets/gaming/dashboard.css", ["button.primary"].as_slice())] {
+        let rules = rules(&read(repo().join(sheet)));
+        for button in filled {
+            let label = format!("{button} label");
+            assert!(rules.iter().any(|(s, body)| s.contains(&label) && body.contains("color: @on_accent")), "{sheet}: {label}");
+        }
+    }
+    // a switch that is on: the knob must stand out from the accent
+    for sheet in ["ai-usage/popup/styles.css", "assets/gaming/dashboard.css"] {
+        let rules = rules(&read(repo().join(sheet)));
+        assert!(rules.iter().any(|(s, body)| s.ends_with("switch:checked slider") && body.contains("@on_accent")), "{sheet}");
+    }
+}
+
 #[test]
 fn panel_icons_follow_the_theme_and_keep_their_spacing() {
     let config = read(repo().join("waybar/config"));
     assert!(!config.contains("#cfcfd2"));
     // every icon span carries its own gap: "<glyph> </span>", never "</span> "
     assert!(!Regex::new("Nerd Font' fgalpha='78%'>[^<]*[^ ]</span> ").unwrap().is_match(&config));
+}
+
+#[test]
+fn wifi_button_stays_on_the_bar_when_wifi_is_off() {
+    // waybar falls back to "{ifname}", which is empty then, and hides the module
+    let config = read(repo().join("waybar/config"));
+    for state in ["wifi", "ethernet", "disconnected", "disabled"] {
+        assert!(Regex::new(&format!("\"format-{state}\": \"[^\"]+\"")).unwrap().is_match(&config), "{state}");
+    }
 }
 
 #[test]

@@ -83,7 +83,7 @@ label.gpu-pill.sleep {
 }
 
 label.gpu-pill.transition {
-  color: @warning;
+  color: @warning_ink;
   border-color: alpha(@warning, 0.55);
   background-color: alpha(@warning, 0.12);
 }
@@ -130,11 +130,11 @@ button.gpu-mode-btn:hover:not(:disabled) label {
 }
 
 button.gpu-mode-btn.selected label {
-  color: @accent;
+  color: @accent_ink;
 }
 
 button.gpu-mode-btn.pending label {
-  color: @warning;
+  color: @warning_ink;
 }
 
 button.gpu-mode-btn:disabled {

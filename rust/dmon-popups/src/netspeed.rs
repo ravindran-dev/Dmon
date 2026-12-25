@@ -302,7 +302,9 @@ impl Gauge {
         cr.save()?;
         cr.set_line_width(width);
         cr.set_line_cap(cairo::LineCap::Butt);
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.055);
+        // outside the dark dial: the text colour, so it also shows on a light theme
+        let ink = self.area.style_context().color(gtk::StateFlags::NORMAL);
+        cr.set_source_rgba(ink.red(), ink.green(), ink.blue(), 0.08);
         cr.arc(cx, cy, outer, start, end);
         cr.stroke()?;
         cr.restore()?;
@@ -359,7 +361,7 @@ impl Gauge {
         }
         if self.gigabit.get() {
             let at = (cx + outer + 18.0, cy - outer + 10.0);
-            let color = (accent.0, accent.1, accent.2, 0.80);
+            let color = (ink.red(), ink.green(), ink.blue(), 0.80);
             text(&self.area, cr, at, "1G SCALE", "JetBrainsMono Nerd Font Bold 8.5", color);
         }
         let readout = format!("{value:.2}");

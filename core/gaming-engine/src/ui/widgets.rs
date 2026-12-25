@@ -180,6 +180,14 @@ fn theme_colors(theme: &serde_json::Value) -> Colors {
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
+    // tokens written before the inks existed: the plain colour
+    for name in ["accent", "success", "warning", "error"] {
+        if let Some(plain) = theme["colors"][name].as_str().filter(|value| rgb(value).is_some()) {
+            result.insert(format!("{name}_ink"), plain.to_owned());
+        } else if let Some(plain) = result.get(name).cloned() {
+            result.insert(format!("{name}_ink"), plain);
+        }
+    }
     if let Some(colors) = theme["colors"].as_object() {
         for (key, value) in colors {
             if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {

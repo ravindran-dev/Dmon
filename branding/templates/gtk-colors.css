@@ -20,6 +20,12 @@
 @define-color info {{info}};
 @define-color magenta {{magenta}};
 @define-color cyan {{cyan}};
+/* Text on a wash of its own colour (badges, chosen buttons): the same colour, moved
+ * towards the text colour only where it could not be read. */
+@define-color accent_ink {{accent_ink}};
+@define-color success_ink {{success_ink}};
+@define-color warning_ink {{warning_ink}};
+@define-color error_ink {{error_ink}};
 @define-color overlay {{overlay}};
 @define-color shadow {{shadow}};
 @define-color hub_bg {{hub_bg}};

@@ -20,7 +20,7 @@ box.tools-panel {
   font-size: 19px;
   min-width: 34px;
   min-height: 34px;
-  color: @accent;
+  color: @accent_ink;
   background-color: alpha(@accent, 0.13);
   border-radius: 10px;
 }
@@ -67,13 +67,13 @@ box.tools-panel {
 .tools-panel button.grab-new label { color: @on_accent; font-weight: 700; }
 .tools-panel button.grab-new:hover { background-color: @accent_hover; border-color: @accent_hover; }
 .tools-panel button.grab-copy.copied { background-color: alpha(@success, 0.14); border-color: alpha(@success, 0.45); }
-.tools-panel button.grab-copy.copied label { color: @success; }
+.tools-panel button.grab-copy.copied label { color: @success_ink; }
 .tools-panel button.grab-copy.sure { border-color: @error; }
 .tools-panel button.grab-copy.sure label { color: @error; }
 .tools-panel button.grab-remove { background-color: transparent; border: none; border-radius: 7px; padding: 0 7px; min-height: 20px; }
 .tools-panel button.grab-remove label { font-size: 13px; color: @fg2; }
 .tools-panel button.grab-remove:hover { background-color: alpha(@error, 0.14); }
-.tools-panel button.grab-remove:hover label { color: @error; }
+.tools-panel button.grab-remove:hover label { color: @error_ink; }
 .tools-panel entry.grab-search {
   background-image: none;
   background-color: @surface;
