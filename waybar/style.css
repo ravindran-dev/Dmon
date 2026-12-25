@@ -231,16 +231,14 @@ label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @e
  * label inside a second box alongside the optional image. */
 .modules-right label.module:hover,
 .modules-right widget:hover > label.module,
-.modules-right widget > box:hover > label.module,
-#tray > widget:hover {
+.modules-right widget > box:hover > label.module {
   background-color: @right_hover;
   box-shadow: inset 0 0 0 1px @right_hover_border, 0 1px 2px alpha(@shadow, 0.20);
 }
 
 .modules-right label.module:active,
 .modules-right widget:active > label.module,
-.modules-right widget > box:active > label.module,
-#tray > widget:active {
+.modules-right widget > box:active > label.module {
   background-color: mix(@pill_bg, @accent, 0.21);
   box-shadow: inset 0 0 0 1px @right_hover_border, inset 0 1px 2px alpha(@shadow, 0.24);
   transition-duration: 0s;
@@ -404,25 +402,48 @@ label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @e
 }
 #battery.charging { animation: battery-charging 2.8s steps(6, end) infinite; }
 
+/* Background apps */
 #tray {
-  padding: 0 4px;
+  padding: 0 3px;
 }
 
-#tray > widget {
-  min-width: 28px;
-  min-height: 24px;
-  padding: 0 3px;
-  border-radius: 8px;
+/* On hover the icon grows a little and an accent line opens under it, the same
+ * mark the focused workspace has. All of it is on the image: GTK ignores padding
+ * on the event box around it, so a background there hides behind the icon. */
+#tray > widget image {
   margin: 2px 0;
-  transition: background-color 145ms ease-out, box-shadow 145ms ease-out;
+  padding: 0 6px;
+  border-radius: 8px;
+  background-color: transparent;
+  background-image: linear-gradient(@accent, @accent);
+  background-size: 0 2px;
+  background-position: 50% 100%;
+  background-repeat: no-repeat;
+  transition: background-color 145ms ease-out, background-size 180ms ease-out, -gtk-icon-transform 180ms ease-out;
+}
+
+#tray > widget:hover image {
+  background-color: alpha(@accent, 0.16);
+  background-size: 14px 2px;
+  -gtk-icon-transform: scale(1.1);
+}
+
+#tray > widget:active image {
+  background-color: alpha(@accent, 0.26);
+  background-size: 20px 2px;
+  -gtk-icon-transform: scale(0.94);
+  transition-duration: 0s;
 }
 
 #tray > .passive {
   -gtk-icon-effect: dim;
 }
 
-#tray > .needs-attention {
+/* Wants attention: the line stays, in the warning colour. */
+#tray > .needs-attention image {
   background-color: alpha(@warning, 0.18);
+  background-image: linear-gradient(@warning, @warning);
+  background-size: 14px 2px;
 }
 
 /* GTK positions tray tooltips and menus in their own popup surfaces. */

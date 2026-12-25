@@ -144,7 +144,8 @@
   },
 
   "tray": {
-    "spacing": 4
+    "icon-size": 18,
+    "spacing": 2
   },
 
   "pulseaudio": {
