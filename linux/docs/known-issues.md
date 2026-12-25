@@ -26,6 +26,8 @@
 - `dmon-studio` and `dmon-welcome` are not built yet (no implementation).
 - The AI usage widgets and voice dictation are not packaged.
 - Dmon Jarvis needs LocalMind and Ollama, which are not included.
+- Archon builds AUR apps without internet, so recipes that download files while
+  they build fail. Their `-bin` versions usually work.
 - The phone page needs KDE Connect: `sudo pacman -S kdeconnect`.
 - The hotspot shares the Wi-Fi connection only when the Wi-Fi card can do both
   at once. It has been tried on one computer.

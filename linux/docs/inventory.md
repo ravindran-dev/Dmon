@@ -80,6 +80,7 @@ generated gradient instead, and `theme-spotlight` is not packaged.
 | `dmon-base`, `dmon-desktop`, `dmon-minimal`, `dmon-developer` | Metapackages (`dmon-base` also ships these docs) |
 | `dmon-camera` | Dmon Camera: camera, video recorder and document scanner (`rust/dmon-camera`, `apps/dmon-camera`) |
 | `dmon-clock` | Dmon Clock: clock, alarms, stopwatch and countdown timer (`rust/dmon-clock`, `apps/dmon-clock`) |
+| `archon` | Archon app store, command and install helper, from a pinned commit of its own repository |
 | `swayfx` | Third-party, pinned 0.6.1 |
 
 Not built because no implementation exists yet, and the spec forbids empty

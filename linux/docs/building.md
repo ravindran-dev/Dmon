@@ -32,6 +32,12 @@ the installed system receives Dmon updates.
 whenever `scenefx` or `wlroots0.20` change ABI (pacman will report a missing
 `libscenefx-*.so`).
 
+## Archon
+
+`linux/packages/archon/PKGBUILD` builds the Archon store from one commit of its
+repository, pinned by SHA-256. To update it, raise `_commit`, the checksum and
+`pkgrel` (or `pkgver`), then run `linux/build/build-packages.sh archon`.
+
 ## ISO
 
 `linux/build/build-iso.sh` copies the installed archiso `releng` profile,
@@ -46,6 +52,9 @@ Build the regular ISO with `make iso-full` and boot it with
 `linux/build/test-vm.sh boot path/to/full.iso` before promotion. The regular image
 omits the unattended test service. Builds made with a release key also produce
 a detached `.sig` for the regular ISO.
+
+Images are named by date. For a second image on the same day, set
+`DMON_ISO_VERSION`, for example `2026.12.25.1`.
 
 Set `DMON_OFFLINE_REPO` to the tested image profile's `airootfs/opt/dmon/repo/offline`
 directory to reuse its signed package snapshot in the regular Full ISO. Promotion
