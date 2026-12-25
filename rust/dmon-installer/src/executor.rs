@@ -575,6 +575,9 @@ impl Executor {
         if self.hw.bluetooth {
             services.push("bluetooth.service");
         }
+        if self.file("usr/lib/systemd/system/graphite-powerd.service").is_file() {
+            services.push("graphite-powerd.service");
+        }
         if !self.sp.disk.rotational {
             services.push("fstrim.timer");
         }

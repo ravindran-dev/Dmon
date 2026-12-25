@@ -1,4 +1,4 @@
-# Known issues and test status (0.2.0)
+# Known issues and test status (0.3.0)
 
 ## Verified
 
@@ -24,7 +24,11 @@
 
 - No Secure Boot.
 - `dmon-studio` and `dmon-welcome` are not built yet (no implementation).
-- `graphite-powerd` and the hotspot integration are not packaged.
+- The AI usage widgets and voice dictation are not packaged.
+- Dmon Jarvis needs LocalMind and Ollama, which are not included.
+- The phone page needs KDE Connect: `sudo pacman -S kdeconnect`.
+- The hotspot shares the Wi-Fi connection only when the Wi-Fi card can do both
+  at once. It has been tried on one computer.
 - Dmon Gate needs `plasma-workspace` (it imports Plasma QML modules); the
   default greeter is Dmon Lofi.
 - No public repository URL yet: `dmon-mirrorlist` is empty until one is set

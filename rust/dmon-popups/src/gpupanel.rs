@@ -29,7 +29,7 @@ struct Gpu {
 }
 
 fn read_gpu() -> Gpu {
-    let helper = Path::new(gpu::HELPER).is_file();
+    let helper = Path::new(&gpu::helper()).is_file();
     let Some(device) = gpu::nvidia_gpu() else {
         return Gpu { helper, state: "missing".into(), policy: "unknown".into(), ..Gpu::default() };
     };

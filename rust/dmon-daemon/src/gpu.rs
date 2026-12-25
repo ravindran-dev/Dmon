@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 const PCI: &str = "/sys/bus/pci/devices";
 const ICON: &str = "\u{F08AE}";
-pub const HELPER: &str = "/usr/local/libexec/dmon-gpu-control";
+pub fn helper() -> String {
+    util::root_helper("dmon-gpu-control", "libexec")
+}
 const IMAGE_SERVICE: &str = "localmind-imagegen.service";
 
 fn is_nvidia_display(device: &Path) -> bool {
@@ -38,11 +40,12 @@ pub fn audio_function(gpu: &Path) -> PathBuf {
 }
 
 pub fn set_policy(gpu: &Path, action: &str) -> Result<(), String> {
-    if !Path::new(HELPER).is_file() {
+    let helper = helper();
+    if !Path::new(&helper).is_file() {
         return Err("Install Dmon GPU control with nvidia/install-gpu-control.sh.".into());
     }
     let mut child = Command::new("pkexec")
-        .args(["--disable-internal-agent", HELPER, &pci_name(gpu), action])
+        .args(["--disable-internal-agent", &helper, &pci_name(gpu), action])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -259,7 +262,7 @@ fn status(gpu: Option<&Path>) -> (String, String, String) {
         }
         _ => message.push("Runtime power policy is unavailable.".into()),
     }
-    message.push(if Path::new(HELPER).is_file() {
+    message.push(if Path::new(&helper()).is_file() {
         "Click to switch between Always awake and Automatic sleep.".into()
     } else {
         "Dmon GPU control needs its administrator-installed helper.".into()

@@ -22,7 +22,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
-const VERSION: &str = "0.2.0";
+const VERSION: &str = "0.3.0";
 const API: &str = "1.0";
 
 const PARSE_ERROR: i32 = -32700;
@@ -644,7 +644,7 @@ fn listen(socket: &Path) -> Result<UnixListener, String> {
 
 /// Dmon Core IPC service, API 1
 #[derive(Parser)]
-#[command(name = "dmon-core", version = "0.2.0 (API 1.0)")]
+#[command(name = "dmon-core", version = "0.3.0 (API 1.0)")]
 struct Options {
     #[arg(long)]
     socket: Option<PathBuf>,

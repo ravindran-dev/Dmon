@@ -1,6 +1,6 @@
 [package]
 name = "dmon-installer"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 description = "The Dmon Linux installer and its recovery tools"

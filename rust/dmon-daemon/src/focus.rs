@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-pub const HELPER: &str = "/usr/local/libexec/dmon-focus-sites";
+const HELPER: &str = "dmon-focus-sites";
 pub const LONGEST: u32 = 240;
 const SOUND: &str = "/usr/share/sounds/freedesktop/stereo/complete.oga";
 const WAIT: Duration = Duration::from_secs(20);
@@ -79,7 +79,7 @@ fn save_session(session: &Session) -> Result<(), String> {
 }
 
 pub fn can_block() -> bool {
-    Path::new(HELPER).is_file()
+    Path::new(&util::root_helper(HELPER, "libexec")).is_file()
 }
 
 /// `https://www.YouTube.com/feed` -> `youtube.com`
@@ -134,7 +134,7 @@ fn script(name: &str) -> String {
 
 fn helper(args: &[&str]) -> Result<(), String> {
     let mut command = Command::new("pkexec");
-    command.args(["--disable-internal-agent", HELPER]).args(args).stdin(std::process::Stdio::null());
+    command.args(["--disable-internal-agent", &util::root_helper(HELPER, "libexec")]).args(args).stdin(std::process::Stdio::null());
     let done = command.output().map_err(|e| e.to_string())?;
     if done.status.success() {
         return Ok(());

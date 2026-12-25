@@ -8,8 +8,10 @@
 //!   * the desktop's per-user configuration is shipped read-only under
 //!     /usr/share/dmon/desktop/config and seeded by `dmon-seed` on first login;
 //!   * pieces that only make sense on the author's machine (AI usage widgets,
-//!     OpenWhispr dictation, the ~/dotfiles hotspot backend, the NVIDIA hybrid
-//!     include) are stripped from those defaults;
+//!     OpenWhispr dictation, the NVIDIA hybrid include) are stripped from those
+//!     defaults;
+//!   * helpers that run as root come from the scripts that put them in /usr/local
+//!     and move to /usr/lib/dmon here;
 //!   * the author's home directory becomes @HOME@, which dmon-seed replaces
 //!     with the real home of whoever logs in.
 use crate::repository::sha256;
@@ -28,12 +30,13 @@ const HOME_TOKEN: &str = "@HOME@";
 const DESKTOP_SCHEMA: u32 = 1;
 const CONFIG: &str = "/usr/share/dmon/desktop/config";
 /// Lines of the sway configuration that need software or files only the author has.
-const SWAY_DROP: &str = r"open-?whispr|ai-usage|openwhispr|/nvidia\.conf|dotfiles/hotspot|popup\.sh hotspot";
-const WAYBAR_DROP_MODULES: [&str; 2] = ["group/ai-usage", "custom/hotspot"];
-const WAYBAR_SCRIPTS_SKIP: &str = "openwhispr|hotspot|ai-usage";
-const POPUPS: [&str; 21] = ["wifi", "bluetooth", "volume", "calendar", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
+const SWAY_DROP: &str = r"open-?whispr|ai-usage|openwhispr|/nvidia\.conf";
+const WAYBAR_DROP_MODULES: [&str; 1] = ["group/ai-usage"];
+const WAYBAR_SCRIPTS_SKIP: &str = "openwhispr|ai-usage";
+const ROOT_PROGRAMS: [&str; 3] = ["dmon-restore", "dmon-gpu-control", "graphite-powerd"];
+const POPUPS: [&str; 22] = ["wifi", "bluetooth", "volume", "calendar", "hotspot", "wallpaper", "notifications", "media", "power", "netspeed", "hub",
                             "launcher", "gpu", "clipboard", "profile", "battery", "shield", "focus", "tools", "themes", "switcher", "recorder"];
-const ALL: [&str; 13] = ["core", "shell", "wallpapers", "grub_theme", "plymouth", "sddm_theme", "branding", "installer", "recovery", "sdk",
+const ALL: [&str; 14] = ["core", "shell", "system", "wallpapers", "grub_theme", "plymouth", "sddm_theme", "branding", "installer", "recovery", "sdk",
                          "docs", "keyring", "mirrorlist"];
 
 #[derive(Args)]
@@ -58,6 +61,9 @@ pub struct Options {
     /// prebuilt Rust popup host
     #[arg(long)]
     popups: Option<PathBuf>,
+    /// folder with the prebuilt programs of rust/dmon-root
+    #[arg(long)]
+    root_helpers: Option<PathBuf>,
     /// prebuilt installer (dmon-install)
     #[arg(long)]
     installer: Option<PathBuf>,
@@ -240,6 +246,42 @@ impl Stager {
         self.link(p, "/usr/bin/dmon", "/usr/lib/dmon/dmon-seed")?;
         self.licence(p)?;
         manifest(&self.out.join(p).join("usr/share/dmon/desktop"))
+    }
+
+    /// What install-root.sh sets up on an existing Arch system.
+    fn system(&self) -> Result {
+        let p = "dmon-system";
+        // one script under two names: polkit grants rights per executable path
+        for (source, path) in [
+            ("shield/dmon-shield", "/usr/lib/dmon/dmon-shield"),
+            ("shield/dmon-focus-sites", "/usr/lib/dmon/dmon-focus-sites"),
+            ("hotspot/graphite-hotspot-helper", "/usr/lib/dmon/graphite-hotspot-helper"),
+            ("hotspot/graphite-hotspot-helper", "/usr/lib/dmon/graphite-hotspot-ap"),
+        ] {
+            self.packaged(p, source, path, 0o755)?;
+        }
+        for (source, path) in [
+            ("shield/dmon-firewall.service", "/usr/lib/systemd/system/dmon-firewall.service"),
+            ("system/graphite-powerd.service", "/usr/lib/systemd/system/graphite-powerd.service"),
+            ("shield/org.dmon.shield.policy", "/usr/share/polkit-1/actions/org.dmon.shield.policy"),
+            ("restore/org.dmon.restore.policy", "/usr/share/polkit-1/actions/org.dmon.restore.policy"),
+            ("nvidia/org.dmon.gpu-control.policy", "/usr/share/polkit-1/actions/org.dmon.gpu-control.policy"),
+            ("hotspot/org.graphite.hotspot.policy", "/usr/share/polkit-1/actions/org.graphite.hotspot.policy"),
+            ("hotspot/90-graphite-hotspot.conf", "/usr/lib/NetworkManager/conf.d/90-graphite-hotspot.conf"),
+            ("restore/05-dmon-restore.hook", "/usr/share/libalpm/hooks/05-dmon-restore.hook"),
+        ] {
+            self.packaged(p, source, path, 0o644)?;
+        }
+        self.licence(p)
+    }
+
+    /// Copy a text file that names helpers in /usr/local, where packages put nothing.
+    fn packaged(&self, package: &str, source: &str, path: &str, mode: u32) -> Result {
+        let text = tools::read(&self.repo.join(source))?
+            .replace("/usr/local/libexec/", "/usr/lib/dmon/")
+            .replace("/usr/local/bin/graphite-", "/usr/lib/dmon/graphite-");
+        self.write(package, path, text.as_bytes())?;
+        fs::set_permissions(self.target(package, path)?, Permissions::from_mode(mode)).about(path)
     }
 
     fn wallpapers(&self) -> Result {
@@ -437,6 +479,7 @@ pub fn run(options: &Options) -> Result {
         match name {
             "core" => st.core(),
             "shell" => st.shell(),
+            "system" => st.system(),
             "wallpapers" => st.wallpapers(),
             "grub_theme" => st.grub_theme(),
             "plymouth" => st.plymouth(),
@@ -460,6 +503,11 @@ pub fn run(options: &Options) -> Result {
     ] {
         if let Some(program) = program.as_ref().filter(|_| wanted(part)) {
             st.put(package, std::path::absolute(program).about(program.display())?, path, Some(0o755))?;
+        }
+    }
+    if let Some(dir) = options.root_helpers.as_ref().filter(|_| wanted("system")) {
+        for program in ROOT_PROGRAMS {
+            st.put("dmon-system", std::path::absolute(dir.join(program)).about(program)?, &format!("/usr/lib/dmon/{program}"), Some(0o755))?;
         }
     }
     restrict(&st.out)?;
@@ -492,8 +540,25 @@ mod tests {
             shown.extend(list.as_array().into_iter().flatten());
         }
         assert!(WAYBAR_DROP_MODULES.iter().all(|m| !shown.contains(&&json!(m))));
-        assert!(shown.contains(&&json!("group/system")));
+        assert!(shown.contains(&&json!("group/system")) && shown.contains(&&json!("custom/hotspot")));
         let sway = tools::read(&dir.path().join("sway/config")).unwrap();
         assert!(!sway.contains(AUTHOR_HOME) && sway.ends_with("include /etc/dmon/sway.d/*\n"));
+    }
+
+    #[test]
+    fn root_helpers_are_packaged_outside_usr_local() {
+        let out = tempfile::tempdir().unwrap();
+        let st = Stager { repo: tools::repo().unwrap(), out: out.path().into() };
+        st.system().unwrap();
+        let root = out.path().join("dmon-system");
+        for file in tools::files(&root).unwrap() {
+            let text = tools::read(&file).unwrap();
+            assert!(!text.contains("/usr/local/libexec") && !text.contains("/usr/local/bin/graphite"), "{}", file.display());
+            // whatever a service, hook or polkit rule starts is in the package, or is one of the built programs
+            for name in Regex::new(r"/usr/lib/dmon/([a-z0-9-]+)").unwrap().captures_iter(&text).map(|c| c[1].to_string()) {
+                let known = root.join("usr/lib/dmon").join(&name).is_file() || ROOT_PROGRAMS.contains(&name.as_str());
+                assert!(known || name == "graphite-hostapd-p2p", "{name} in {}", file.display());
+            }
+        }
     }
 }

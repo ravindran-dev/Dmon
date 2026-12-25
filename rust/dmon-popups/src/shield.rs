@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-pub const HELPER: &str = "/usr/local/libexec/dmon-shield";
+fn helper() -> String {
+    util::root_helper("dmon-shield", "libexec")
+}
 const UNIT: &str = "dmon-firewall.service";
 const PORTS: &str = "/etc/dmon/firewall-ports";
 const TRACKER: &str = "https://security.archlinux.org/issues/all.json";
@@ -54,7 +56,7 @@ pub struct Updates {
 pub fn firewall() -> Firewall {
     let active = |unit: &str| run(&["systemctl", "is-active", "--quiet", unit], QUICK).0;
     Firewall {
-        installed: Path::new(HELPER).is_file(),
+        installed: Path::new(&helper()).is_file(),
         on: active(UNIT),
         other: ["firewalld", "ufw"].into_iter().find(|name| active(&format!("{name}.service"))),
     }
@@ -63,7 +65,7 @@ pub fn firewall() -> Firewall {
 /// Runs the root helper; polkit asks for the password.
 pub fn change(args: &[&str]) -> Result<(), String> {
     let done = std::process::Command::new("pkexec")
-        .arg(HELPER)
+        .arg(helper())
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()

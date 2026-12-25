@@ -17,8 +17,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const PROFILE: &str = "Waybar-Hotspot";
 pub const RUN_DIR: &str = "/run/graphite-hotspot";
-const HELPER: &str = "/usr/local/bin/graphite-hotspot-helper"; // no password
-const AP_HELPER: &str = "/usr/local/bin/graphite-hotspot-ap"; // asks for one
+const HELPER: &str = "graphite-hotspot-helper"; // no password
+const AP_HELPER: &str = "graphite-hotspot-ap"; // asks for one
 const P2P_HOSTAPD: &str = "/usr/local/libexec/graphite-hostapd-p2p";
 const POLICY: &str = "/usr/share/polkit-1/actions/org.graphite.hotspot.policy";
 const VIF: &str = "ap0";
@@ -103,14 +103,15 @@ fn executable(path: &str) -> bool {
 }
 
 pub fn helper_ready() -> bool {
-    executable(HELPER) && executable(AP_HELPER) && Path::new(POLICY).exists()
+    executable(&util::root_helper(HELPER, "bin")) && executable(&util::root_helper(AP_HELPER, "bin")) && Path::new(POLICY).exists()
 }
 
 fn helper(args: &[&str]) -> Result<String, String> {
     if !helper_ready() {
         return Err(NOT_INSTALLED.into());
     }
-    let mut all = vec!["pkexec", HELPER];
+    let program = util::root_helper(HELPER, "bin");
+    let mut all = vec!["pkexec", &program];
     all.extend_from_slice(args);
     checked(&all, None, 30)
 }
@@ -449,7 +450,8 @@ pub fn start(allow_disconnect: bool, via_alternative: bool) -> Result<bool, Star
         }
         let (uplink, channel) = (parent(), channel.to_string());
         let mode = if p2p { "p2p" } else { "ap" };
-        let args = ["pkexec", AP_HELPER, "ap-start", VIF, &uplink, &channel, &hex, mode];
+        let program = util::root_helper(AP_HELPER, "bin");
+        let args = ["pkexec", &program, "ap-start", VIF, &uplink, &channel, &hex, mode];
         // the passphrase goes through stdin; the long limit covers typing a password
         if let Err(message) = checked(&args, Some(&format!("{}\n", password()?)), 120) {
             let lower = message.to_lowercase();

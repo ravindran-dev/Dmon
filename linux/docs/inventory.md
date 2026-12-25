@@ -20,7 +20,7 @@ part is packaged. Date: 2026-12-11.
 | Dmon Genesis (GRUB) | `boot/grub/genesis/` (builder, validator, built `theme/` and `theme-spotlight/`) | Manual `sudo install.sh` |
 | Dmon Awakening (Plymouth) | `boot/plymouth/` (built `dmon/`) | `dmon boot install` (sudo) |
 | Dmon Gate (SDDM) | `session/sddm/dmon-gate`, `session/sddm/dmon-lofi` | Manual `sudo install.sh` |
-| Root pieces | `install-root.sh`, `hotspot/`, `system/graphite-powerd` | Installed into `/usr/local` |
+| Root pieces | `install-root.sh`, `hotspot/`, `system/graphite-powerd` | Installed into `/usr/local`; packaged as `dmon-system` |
 | Tests | `#[cfg(test)]` and `tests/` in each Rust crate | run with `make test` |
 
 ## Findings
@@ -34,8 +34,7 @@ the build if any remain.
 
 **Author-specific integrations** (stripped from packaged defaults, kept in the
 repo): AI usage widgets (`ai-usage/`, needs the author's accounts), OpenWhispr
-dictation (`/opt/openwhispr`, `~/dotfiles/openwhispr`), the hotspot backend
-from `~/dotfiles/hotspot` plus root helpers in `/usr/local/bin`, the NVIDIA
+dictation (`/opt/openwhispr`, `~/dotfiles/openwhispr`), the NVIDIA
 hybrid layer (`nvidia/`, specific to an Intel + RTX 4050 laptop), and the
 Firefox new-tab add-on (`browser/`).
 
@@ -49,9 +48,10 @@ users who install from the repo.
 `~/.config/wofi` and others (after backing them up). *Packaging:* replaced by
 `dmon-seed`, which never overwrites a file the user edited.
 
-**Manually installed services.** `graphite-powerd` (root daemon),
-`dmon-voice-mic.service` (user). Not packaged in 0.2.0: `graphite-powerd`
-needs a root migration of its `graphite-*` ids (see known-issues.md).
+**Services.** `graphite-powerd` (root daemon) is in `dmon-system` and is
+switched on by the installer. `dmon-voice-mic.service` (user) is not packaged.
+The runtime power rules for every PCI and I2C device that `install-root.sh`
+adds stay out of the package: they have only been tried on one computer.
 
 **Dependencies.** Every runtime dependency is in the official Arch
 repositories except **SwayFX** (AUR). Dmon ships SwayFX as its own audited,
@@ -69,6 +69,7 @@ generated gradient instead, and `theme-spotlight` is not packaged.
 | --- | --- |
 | `dmon-core` | `dmon` CLI, `/usr/share/dmon` (themes, templates, profiles, brand assets, libs, schemas), `dmon-core` IPC service + user unit, completions, icons. Provides `dmon-cli dmon-themes dmon-icons dmon-cursors` |
 | `dmon-shell` | Desktop defaults (`/usr/share/dmon/desktop/config`, MANIFEST), `dmon-session`, `dmon-seed`, session entry, fallback session. Provides `dmon-session dmon-panel dmon-hub dmon-control dmon-notify dmon-pulse dmon-lock` |
+| `dmon-system` | Helpers that run as root through polkit, in `/usr/lib/dmon`: firewall, website blocking, restore points (with their pacman hook), hotspot, NVIDIA power, and the power service |
 | `dmon-wallpapers` | Generated wallpapers in 3 sizes |
 | `dmon-grub-theme` | Dmon Genesis + `/boot` sync hook |
 | `dmon-plymouth` | Dmon Awakening |

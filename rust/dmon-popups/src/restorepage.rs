@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 
-const HELPER: &str = "/usr/local/libexec/dmon-restore";
 const POINTS: &str = "/var/lib/dmon/restore";
 /// It outlives the popup and this program: pacman must never lose its output.
 const SCRIPT: &str = r#"
@@ -29,8 +28,12 @@ struct Point {
     plan: Option<Plan>,
 }
 
+fn program() -> String {
+    util::root_helper("dmon-restore", "libexec")
+}
+
 pub fn installed() -> bool {
-    std::path::Path::new(HELPER).is_file()
+    std::path::Path::new(&program()).is_file()
 }
 
 fn log() -> PathBuf {
@@ -62,7 +65,7 @@ fn when(id: &str) -> String {
 
 /// Ask the root helper. The words for the note when it did not work.
 fn helper(args: &[&str]) -> Result<(), String> {
-    let out = Command::new("pkexec").arg(HELPER).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    let out = Command::new("pkexec").arg(program()).args(args).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
     match out.status.code() {
         Some(0) => Ok(()),
         Some(126 | 127) => Err("Nothing was changed: the password was not confirmed.".into()),
@@ -97,7 +100,7 @@ fn fill(handle: Handle, page: &Rc<Page>, save: &gtk::Button) {
             remove.set_sensitive(!busy);
             let id = point.id.clone();
             pagekit::sure(&undo, "Sure?", move || {
-                util::spawn_detached(Command::new("setsid").args(["sh", "-c", SCRIPT, "dmon-restore"]).arg(log()).args([HELPER, &id]));
+                util::spawn_detached(Command::new("setsid").args(["sh", "-c", SCRIPT, "dmon-restore"]).arg(log()).args([&program(), &id]));
                 // the password window would open behind this full-screen layer
                 handle.close();
             });

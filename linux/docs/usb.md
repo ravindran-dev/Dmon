@@ -4,7 +4,7 @@ Two ISOs are published per release:
 
 | ISO | Size | Use |
 | --- | --- | --- |
-| `dmon-linux-YYYY.MM.DD-x86_64-full.iso` | ~3 GiB | Installs with no network (offline repository on the medium) |
+| `dmon-linux-YYYY.MM.DD-x86_64-full.iso` | ~4.5 GiB | Installs with no network (offline repository on the medium) |
 | `dmon-linux-YYYY.MM.DD-x86_64-net.iso` | ~1.6 GiB | Downloads Arch packages during installation |
 
 ## Verify

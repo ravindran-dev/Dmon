@@ -32,6 +32,6 @@ session falls back to software rendering (pixman).
 
 ## Secure Boot
 
-Not supported in 0.2.0 (no signed shim). Disable Secure Boot to boot the ISO.
+Not supported in 0.3.0 (no signed shim). Disable Secure Boot to boot the ISO.
 Windows keeps booting with Secure Boot off; BitLocker may ask for its recovery
 key once, so **have your BitLocker recovery key before you start**.

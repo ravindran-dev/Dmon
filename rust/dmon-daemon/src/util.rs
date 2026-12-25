@@ -119,6 +119,12 @@ pub fn run(args: &[&str], timeout: Duration) -> (bool, String) {
 
 /// The program with the popups and toasts, installed next to this one.
 #[allow(dead_code)] // not used by dmon-popups, which shares this file
+/// A helper that runs as root: the packaged one, else the one `local/install.sh` scripts put in /usr/local.
+pub fn root_helper(name: &str, local: &str) -> String {
+    let packaged = format!("/usr/lib/dmon/{name}");
+    if Path::new(&packaged).is_file() { packaged } else { format!("/usr/local/{local}/{name}") }
+}
+
 pub fn popups_program() -> PathBuf {
     env_path("DMON_POPUPS").unwrap_or_else(|| env::current_exe().unwrap_or_default().with_file_name("dmon-popups"))
 }
