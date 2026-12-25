@@ -24,7 +24,11 @@ sign_key() {
 iso_root_offset() {
   local lba
   lba=$(xorriso -indev "$1" -find /dmon/x86_64/airootfs.sfs -type f -exec report_lba -- 2>/dev/null |
-    awk -F, '/^File data lba:/ {gsub(/ /, "", $2); print $2}') || return
+    awk -F, '/^File data lba:/ {
+      # a file over 4 GiB has several extents: usable only when they follow each other
+      if (next_lba && $2 + 0 != next_lba) exit 1
+      if (!next_lba) print $2 + 0
+      next_lba = $2 + $3 }') || return
   [[ $lba =~ ^[0-9]+$ ]] || return 1
   printf '%s\n' "$((lba * 2048))"
 }
