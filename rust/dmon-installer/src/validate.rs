@@ -38,9 +38,10 @@ pub fn check(target: &Path, plan: &InstallPlan, sp: &StoragePlan, luks: &[Luks])
     need(grub.contains("menuentry"), "grub.cfg has no boot entries");
     need(grub.contains("dmon-genesis"), "grub.cfg does not load the Dmon Genesis theme");
     if sp.uefi_install {
-        let program = if sp.removable { "EFI/BOOT/BOOTX64.EFI" } else { "EFI/Dmon/grubx64.efi" };
-        let path = format!("{}/{program}", sp.esp_mount.trim_start_matches('/'));
-        need(exists_in_any_case(target, &path), &format!("GRUB EFI binary missing at {}", file(&path).display()));
+        // the second name is what 32-bit firmware loads
+        let programs = if sp.removable { ["EFI/BOOT/BOOTX64.EFI", "EFI/BOOT/BOOTIA32.EFI"] } else { ["EFI/Dmon/grubx64.efi", "EFI/Dmon/grubia32.efi"] };
+        let paths = programs.map(|p| format!("{}/{p}", sp.esp_mount.trim_start_matches('/')));
+        need(paths.iter().any(|p| exists_in_any_case(target, p)), &format!("GRUB EFI binary missing at {}", file(&paths[0]).display()));
     }
     for l in luks {
         need(grub.contains(&format!("rd.luks.name={}={}", l.uuid, l.name)), &format!("kernel command line lacks the {} LUKS mapping", l.name));

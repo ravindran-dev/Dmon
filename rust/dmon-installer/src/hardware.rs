@@ -190,6 +190,16 @@ fn disks_from(data: &Value, live: &[String]) -> Vec<Disk> {
             readonly: flag(dev, "ro"), pttype: text(dev, "pttype"), ptuuid: text(dev, "ptuuid"), live_medium: is_live(dev),
             ..Default::default()
         };
+        // a filesystem, LUKS or LVM directly on the disk
+        disk.mountpoints.extend(mountpoints(dev));
+        if let Some(what) = complex_storage(&text(dev, "fstype")) {
+            disk.holders.push(format!("{}: {what}", disk.path));
+        }
+        for holder in list(dev, "children").iter().filter(|c| c["type"] != "part") {
+            disk.holders.push(format!("{}: in use by {} {}", disk.path, text(holder, "type"), text(holder, "name")));
+            disk.mountpoints.extend(mountpoints(holder));
+            mounts_above(holder, &mut disk.mountpoints);
+        }
         for child in list(dev, "children").iter().filter(|c| c["type"] == "part") {
             let mut partition = Partition {
                 path: text(child, "path"), number: int(child, "partn").unwrap_or(0), kind: text(child, "parttype").to_uppercase(),
@@ -346,17 +356,21 @@ mod tests {
     #[test]
     fn mounts_and_the_live_medium_are_found() {
         let lvm = json!({"name": "vg-root", "type": "lvm", "mountpoints": ["/mnt/x"]});
-        let crypt = json!({"name": "luks", "type": "crypt", "mountpoints": [null], "children": [lvm]});
+        let crypt = json!({"name": "luks", "type": "crypt", "mountpoints": [null], "children": [lvm.clone()]});
         let data = json!({"blockdevices": [
             {"name": "sda", "path": "/dev/sda", "type": "disk", "size": 5, "rm": true, "log-sec": 512, "pttype": "gpt", "children": [
                 {"name": "sda1", "path": "/dev/sda1", "type": "part", "partn": 1, "fstype": "crypto_LUKS", "children": [crypt]}]},
             {"name": "sdb", "path": "/dev/sdb", "type": "disk", "children": [
                 {"name": "sdb1", "path": "/dev/sdb1", "type": "part", "uuid": "2026-12-01", "mountpoints": [null]}]},
             {"name": "sdc", "path": "/dev/sdc", "type": "disk", "uuid": null},
+            {"name": "sdd", "path": "/dev/sdd", "type": "disk", "fstype": "LVM2_member", "mountpoints": [null], "children": [lvm]},
+            {"name": "sde", "path": "/dev/sde", "type": "disk", "fstype": "ext4", "mountpoints": ["/mnt/usb"]},
             {"name": "loop0", "path": "/dev/loop0", "type": "disk"}]});
         let disks = disks_from(&data, &["2026-12-01".to_string()]);
-        assert_eq!(disks.iter().map(|d| d.live_medium).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!(disks.iter().map(|d| d.live_medium).collect::<Vec<_>>(), [false, true, false, false, false]);
         assert_eq!(disks[0].mounted(), ["/mnt/x"]);
         assert!(disks[0].external() && disks[0].holders.len() == 2);
+        assert!(disks[3].mounted() == ["/mnt/x"] && disks[3].holders.len() == 2);
+        assert_eq!(disks[4].mounted(), ["/mnt/usb"]);
     }
 }

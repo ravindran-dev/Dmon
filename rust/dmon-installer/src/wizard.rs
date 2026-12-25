@@ -8,7 +8,7 @@
 use crate::executor::{Executor, Runner, select_packages};
 use crate::hardware::{self, Hardware};
 use crate::menu;
-use crate::model::{Disk, GIB, InstallPlan, ManualAssignment, Secrets, human, parse_size, quoted};
+use crate::model::{ALIGN, Disk, GIB, InstallPlan, ManualAssignment, Secrets, human, parse_size, quoted};
 use crate::packages::{Choice, GPU_DRIVERS, KERNELS, OPTIONAL, PROFILES};
 use crate::storage::{StoragePlan, plan_storage};
 use crate::targetconf;
@@ -145,7 +145,7 @@ impl Wizard {
             (hw.memory != 0 && hw.memory < 2 * GIB, "less than 2 GiB of RAM: the desktop will be slow"),
             (hw.secure_boot == Some(true), "Secure Boot is enabled; Dmon is not signed for Secure Boot. Disable it in firmware settings, or \
                                             the installed system will not start"),
-            (!hw.uefi(), "legacy BIOS: only the clean and manual storage modes are available"),
+            (!hw.uefi(), "legacy BIOS: the free storage mode is not available"),
             (hw.gpu_vendors().iter().any(|v| v == "nvidia"), "NVIDIA GPU: Mesa (nouveau) is the default; NVIDIA's driver is best-effort on SwayFX"),
         ] {
             if applies {
@@ -396,7 +396,7 @@ impl Wizard {
                     continue;
                 };
                 a.new_start = region.start + self.plan.manual.iter().filter(|m| m.partition.is_empty()).map(|m| m.new_size).sum::<i64>();
-                a.new_size = size / disk.sector_size;
+                a.new_size = size / ALIGN * ALIGN / disk.sector_size; // whole MiB, so the next one starts aligned
             } else {
                 a.format = yes(&format!("FORMAT {partition} (erases it)"), a.mountpoint == "/")?;
                 a.partition = partition;

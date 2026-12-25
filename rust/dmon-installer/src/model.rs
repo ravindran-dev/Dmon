@@ -157,6 +157,8 @@ pub struct Disk {
     /// inclusive, 0 = unknown
     pub last_lba: i64,
     pub partitions: Vec<Partition>,
+    /// of a filesystem on the whole disk, without partitions
+    pub mountpoints: Vec<String>,
     pub free: Vec<FreeRegion>,
     /// a disk image file (tests, VM fixtures)
     pub is_image: bool,
@@ -170,7 +172,7 @@ impl Default for Disk {
         Disk {
             path: String::new(), size: 0, sector_size: 512, model: String::new(), serial: String::new(), wwn: String::new(),
             transport: String::new(), removable: false, rotational: false, readonly: false, pttype: String::new(),
-            ptuuid: String::new(), first_lba: 2048, last_lba: 0, partitions: Vec::new(), free: Vec::new(), is_image: false,
+            ptuuid: String::new(), first_lba: 2048, last_lba: 0, partitions: Vec::new(), mountpoints: Vec::new(), free: Vec::new(), is_image: false,
             live_medium: false, holders: Vec::new(),
         }
     }
@@ -188,7 +190,7 @@ impl Disk {
     }
 
     pub fn mounted(&self) -> Vec<&str> {
-        self.partitions.iter().flat_map(|p| &p.mountpoints).filter(|m| !m.is_empty()).map(String::as_str).collect()
+        self.mountpoints.iter().chain(self.partitions.iter().flat_map(|p| &p.mountpoints)).filter(|m| !m.is_empty()).map(String::as_str).collect()
     }
 
     pub fn title(&self) -> String {

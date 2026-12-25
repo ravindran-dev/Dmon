@@ -422,7 +422,8 @@ fn free_space(mut sp: StoragePlan, plan: &InstallPlan, uefi: bool) -> StoragePla
         sp.esp_mount = "/boot".into();
     }
     wanted.extend(system(plan));
-    let need = bytes_needed(plan) + wanted.iter().filter_map(|w| w.bytes).sum::<i64>();
+    // bytes_needed already has the home partition in it
+    let need = bytes_needed(plan) + wanted.iter().filter(|w| w.role != "home").filter_map(|w| w.bytes).sum::<i64>();
     if region.size * sector < need {
         sp.error(format!(
             "the selected region is {}; this installation needs at least {} of contiguous free space. Nothing has been changed. Free up \
@@ -516,6 +517,10 @@ fn manual(mut sp: StoragePlan, plan: &mut InstallPlan, uefi: bool) -> StoragePla
             sp.steps.push(step);
             continue;
         }
+        if disk.pttype != "gpt" {
+            sp.error(format!("{at}: new partitions need a disk with a GPT partition table; use the clean mode or existing partitions"));
+            continue;
+        }
         if a.new_size <= 0 {
             sp.error(format!("{at}: new partitions need a size"));
             continue;
@@ -580,4 +585,48 @@ fn manual(mut sp: StoragePlan, plan: &mut InstallPlan, uefi: bool) -> StoragePla
     }
     sp.keep_the_rest();
     sp.finished(plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::ManualAssignment;
+
+    /// A GPT disk whose only free region has this size.
+    fn disk(free_gib: i64) -> Disk {
+        let sectors = free_gib * GIB / 512;
+        let free = vec![FreeRegion { start: 2048, size: sectors }];
+        Disk { path: "/dev/x".into(), size: sectors * 512 + 2 * GIB, pttype: "gpt".into(), free, ..Default::default() }
+    }
+
+    #[test]
+    fn a_separate_home_is_counted_once() {
+        // 1 GiB ESP + 24 GiB root + 100 GiB home
+        let mut plan = InstallPlan {
+            disk: "/dev/x".into(), storage_mode: "free".into(), free_region_start: 2048, separate_home_gib: 100, ..Default::default()
+        };
+        let sp = plan_storage(&mut plan, &disk(125), true);
+        assert!(sp.ok(), "{:?}", sp.errors);
+        assert_eq!(sp.by_role("root").map(|s| s.size * 512), Some(24 * GIB));
+        assert!(!plan_storage(&mut plan, &disk(124), true).ok());
+    }
+
+    #[test]
+    fn new_partitions_need_a_gpt() {
+        let root = ManualAssignment {
+            mountpoint: "/".into(), fstype: "ext4".into(), format: true, new_start: 2048, new_size: 40 * GIB / 512, ..Default::default()
+        };
+        let mut plan = InstallPlan { disk: "/dev/x".into(), storage_mode: "manual".into(), manual: vec![root], ..Default::default() };
+        let old = Disk { pttype: "dos".into(), ..disk(60) };
+        assert!(plan_storage(&mut plan, &old, false).errors.iter().any(|e| e.contains("GPT partition table")));
+        assert!(!plan_storage(&mut plan, &disk(60), false).errors.iter().any(|e| e.contains("GPT partition table")));
+    }
+
+    #[test]
+    fn a_mounted_disk_without_partitions_is_refused() {
+        let mut plan = InstallPlan { disk: "/dev/x".into(), ..Default::default() };
+        assert!(plan_storage(&mut plan, &disk(60), true).ok());
+        let mounted = Disk { mountpoints: vec!["/mnt/backup".into()], ..disk(60) };
+        assert!(plan_storage(&mut plan, &mounted, true).errors.iter().any(|e| e.contains("/mnt/backup")));
+    }
 }
