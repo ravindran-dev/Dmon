@@ -5,7 +5,7 @@
 pkgname=archon
 pkgver=0.3.0
 pkgrel=1
-_commit=ee43c575d8d31af14037b97f0fee12fcfc7d2e87
+_commit=76690f831ac876cfc653f523fe33a9464a34c6b9
 pkgdesc="Archon: app store and package manager for the Arch repositories and the AUR"
 arch=('x86_64')
 url="https://github.com/ravindran-dev/archon"
@@ -17,7 +17,7 @@ makedepends=('rust' 'pkgconf')
 optdepends=('base-devel: build AUR apps'
             'dmon-shell: password window, themes and the Gaming Hub')
 source=("archon-$_commit.tar.gz::$url/archive/$_commit.tar.gz")
-sha256sums=('7cb895c6f5da0cd633afd147c83c9b87e4b6f69c3544e360259fcf1addaac2c5')
+sha256sums=('5ee5d641238368db933ab698be0be669f5fbbbba9eecb5223daa53745ae0c4fc')
 
 prepare() {
   cd "archon-$_commit"
