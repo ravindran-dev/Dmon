@@ -388,7 +388,10 @@ fn picked(
         if !matches!(s(item, "type"), "" | "PHOTO") || !s(media, "baseUrl").starts_with("https://") {
             continue;
         }
-        let name = photo_name(s(media, "filename"), s(item, "id"));
+        let mut name = photo_name(s(media, "filename"), s(item, "id"));
+        if saved.contains(&folder.join(&name)) {
+            name = format!("{}-{name}", saved.len() + 1); // cameras reuse names
+        }
         let target = folder.join(&name);
         let photo = web::download(&format!("{}=w3840-h2160", s(media, "baseUrl")), access, 60, 80 * 1024 * 1024);
         match photo.and_then(|data| std::fs::write(&target, data).map_err(|e| e.to_string())) {

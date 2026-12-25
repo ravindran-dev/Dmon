@@ -1270,10 +1270,12 @@ class FilesWindow(Gtk.ApplicationWindow):
             _, target = pending
             pending = None
             uris = data.get_uris() if data.get_length() > 0 else []
-            sources = [Gio.File.new_for_uri(uri) for uri in uris] if uris else []
+            # letting go over a file's own folder is a slip of the hand, not a request for a copy
+            sources = [file for file in map(Gio.File.new_for_uri, uris or []) if not target.equal(file.get_parent() or file)]
             valid = bool(sources and not any(target.equal(source) or target.has_prefix(source) for source in sources))
             if valid:
-                model.transfer(uris, target, context.get_selected_action() == Gdk.DragAction.MOVE, self.alert)
+                model.transfer([file.get_uri() for file in sources], target,
+                               context.get_selected_action() == Gdk.DragAction.MOVE, self.alert)
             Gtk.drag_finish(context, valid, False, time)
 
         widget.connect("drag-drop", drop)

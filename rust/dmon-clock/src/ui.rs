@@ -288,6 +288,8 @@ impl ClockApp {
         let forecast = label("", "muted");
         weather.add(&forecast);
         let weather_frame = weather.parent().unwrap();
+        weather_frame.show_all(); // the window's own show_all skips it
+        weather_frame.hide();
         weather_frame.set_no_show_all(true);
         let page_scroll =
             gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
@@ -621,7 +623,10 @@ impl ClockApp {
             Ok(alarms) => app.state.borrow_mut().alarms = alarms,
             Err(error) => app.show_error(format!("Could not load alarms: {error}")),
         }
-        add_alarm.set_sensitive(alarms_available);
+        // a new alarm would replace the file that could not be read
+        for add in [&add_alarm, &empty_add, &quick_alarm] {
+            add.set_sensitive(alarms_available);
+        }
         app.render_alarms();
         app.refresh();
         app.render_stopwatch();

@@ -731,6 +731,13 @@ impl Gallery {
         // never take the place of an existing capture
         if target != path && (target.exists() || std::fs::rename(path, &target).is_err()) {
             self.status("Could not rename the capture.", true);
+        } else {
+            let (old, new) = (path.display().to_string(), target.display().to_string());
+            let mut favourites = self.favourites();
+            if let Some(kept) = favourites.iter_mut().find(|f| **f == old) {
+                *kept = new;
+                self.prefs.set_list("favourites", &favourites);
+            }
         }
         self.refresh();
     }

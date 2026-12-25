@@ -306,6 +306,9 @@ impl App {
             numbers[0].1.set_silent((c.current - c.minimum) * 100 / (c.maximum - c.minimum).max(1));
         }
         numbers[1].0.set_visible(ready && exposure.is_some());
+        if let Some(c) = &exposure {
+            numbers[1].1.set_silent(c.current / 100);
+        }
         numbers[2].0.set_visible(ready && white.is_some());
         if let Some(c) = &white {
             let automatic = read(v4l2::AUTO_WHITE_BALANCE).is_some_and(|a| a.current != 0);
