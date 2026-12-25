@@ -265,6 +265,11 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum GamingCmd {
+    /// open the hub on one installed game
+    Show {
+        /// its desktop entry, such as supertuxkart.desktop
+        app: String,
+    },
     /// launch a game with per-game options
     Run {
         /// hold the performance power profile
@@ -360,7 +365,8 @@ fn dispatch(command: Cmd) -> i32 {
         Cmd::Repair { reset_desktop, yes } => desktop::repair(reset_desktop, yes),
         Cmd::Uninstall => desktop::uninstall(),
         Cmd::Hub => desktop::hub(),
-        Cmd::Gaming { action: None } => gaming::hub(),
+        Cmd::Gaming { action: None } => gaming::hub(None),
+        Cmd::Gaming { action: Some(GamingCmd::Show { app }) } => gaming::hub(Some(&app)),
         Cmd::Gaming { action: Some(GamingCmd::Run { performance, boost, hud, discrete, fps, dry_run, command }) } => {
             gaming::launch(&gaming::Options { performance, boost, hud, discrete, fps }, &command, dry_run)
         }

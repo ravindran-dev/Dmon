@@ -988,6 +988,11 @@ impl Hub {
             });
             add(&title, &selector);
         }
+        if glib::find_program_in_path("archon-store").is_some() {
+            put_button(&title, self, "Get Games", "", "folder-download-symbolic", |hub| {
+                hub.run_detached(std::process::Command::new("archon-store").args(["page", "play"]));
+            });
+        }
         if !compact || !all.is_empty() {
             put_button(&title, self, "Add Game", "", "list-add-symbolic", |hub| {
                 hub.edit_game(None)

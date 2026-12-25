@@ -768,6 +768,20 @@ impl Hub {
         drop(data);
         self.navigate("Game");
     }
+    /// Shows the page of an installed app, named by its desktop entry. The Archon store
+    /// opens games this way.
+    fn show_app(self: &Rc<Self>, id: &str) {
+        let id = format!("{}.desktop", id.strip_suffix(".desktop").unwrap_or(id));
+        self.refresh_library(); // it may have been installed a moment ago
+        let data = self.data.borrow();
+        let key = data.aliases.get(&id).unwrap_or(&id);
+        let game = data.games.iter().find(|game| &game.key == key).cloned();
+        drop(data);
+        match game {
+            Some(game) => self.select(&game),
+            None => self.navigate("Library"),
+        }
+    }
     fn install_watchers(self: &Rc<Self>) {
         let hub = Rc::downgrade(self);
         self.search.connect_search_changed(move |entry| {
@@ -1002,8 +1016,21 @@ impl Hub {
 pub fn run() -> i32 {
     // Sway and the panel know the window by this name; without it GTK uses the file name.
     glib::set_prgname(Some(platform::APP_ID));
-    let app = gtk::Application::new(Some(platform::APP_ID), gio::ApplicationFlags::FLAGS_NONE);
+    let app = gtk::Application::new(Some(platform::APP_ID), gio::ApplicationFlags::HANDLES_COMMAND_LINE);
     let open = Rc::new(RefCell::new(None::<Rc<Hub>>));
+    let shown = open.clone();
+    // `show APP`: from this start or a later one, which reaches the open window
+    app.connect_command_line(move |app, line| {
+        app.activate();
+        let hub = shown.borrow().clone();
+        if let (Some(hub), [_, verb, id]) = (hub, &line.arguments()[..])
+            && verb == "show"
+            && let Some(id) = id.to_str()
+        {
+            hub.show_app(id);
+        }
+        0
+    });
     app.connect_activate(move |app| {
         if let Some(hub) = open.borrow().as_ref() {
             hub.restore();
@@ -1018,5 +1045,8 @@ pub fn run() -> i32 {
         *open.borrow_mut() = Some(hub.clone());
         hub.win.present();
     });
-    app.run_with_args(&["dmon-gaming-engine"]).value()
+    let args: Vec<String> = std::iter::once("dmon-gaming-engine".into())
+        .chain(std::env::args_os().skip(1).filter_map(|arg| arg.into_string().ok()))
+        .collect();
+    app.run_with_args(&args).value()
 }

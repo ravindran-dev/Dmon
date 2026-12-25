@@ -222,7 +222,7 @@ impl Hub {
         self.notice("Install Steam to open this in the client.", true);
         false
     }
-    fn run_detached(&self, command: &mut Command) -> bool {
+    pub(super) fn run_detached(&self, command: &mut Command) -> bool {
         match command.spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || {

@@ -1,6 +1,9 @@
 # Dmon Gaming Hub
 
 Search for **Dmon Gaming Hub** in the app launcher or run `dmon gaming`.
+`dmon gaming show supertuxkart.desktop` opens it on one installed game; the Archon
+store uses this for the games it installs. **Get Games** in the library opens the
+store's games when Archon's app is installed.
 The dashboard follows Dmon’s active theme; its launcher icon stays lime. Use **Ctrl+K**
 to focus the library search. On Sway, reopening the hub brings its window
 and any open dialogs to the active workspace.

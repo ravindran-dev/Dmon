@@ -14,8 +14,9 @@ pub fn shell_quoted(word: &str) -> String {
     if !word.is_empty() && word.chars().all(plain) { word.into() } else { format!("'{}'", word.replace('\'', "'\"'\"'")) }
 }
 
-/// The hub is its own program, core/gaming-engine.
-pub fn hub() -> ! {
+/// The hub is its own program, core/gaming-engine. `app` is the desktop entry of a
+/// game whose page it should show.
+pub fn hub(app: Option<&str>) -> ! {
     if util::env_path("WAYLAND_DISPLAY").or_else(|| util::env_path("DISPLAY")).is_none() {
         fail("Dmon Gaming Hub requires a graphical session.", 1);
     }
@@ -24,7 +25,11 @@ pub fn hub() -> ! {
     let Some(engine) = built.into_iter().chain(installed).find(|path| path.is_file()) else {
         fail("The Gaming Hub is not installed. Run ./install-dmon.sh or install dmon-core.", 1);
     };
-    become_program(&mut Command::new(engine))
+    let mut command = Command::new(engine);
+    if let Some(app) = app {
+        command.args(["show", app]);
+    }
+    become_program(&mut command)
 }
 
 struct Gpu {
