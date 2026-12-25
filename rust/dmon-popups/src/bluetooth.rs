@@ -244,7 +244,7 @@ impl View {
     }
 
     fn device_row(&self, d: &Device) -> gtk::ListBoxRow {
-        let name = label(&d.name, &[if d.connected { "ssid connected" } else { "ssid" }], 0.0);
+        let name = label(&d.name, if d.connected { &["ssid", "connected"] } else { &["ssid"] }, 0.0);
         name.set_hexpand(true);
         let icon = label(if d.connected { ICON_CONNECTED } else { ICON_ON }, &["secondary"], 0.0);
         let check = label("✓", &["check"], 0.0);
@@ -264,6 +264,9 @@ impl View {
             self.switch.block_signal(handler);
             self.switch.set_active(enabled);
             self.switch.unblock_signal(handler);
+        }
+        if !enabled {
+            self.scanning.set(false); // switching off ends the search
         }
         let scanning = self.scanning.get();
         self.scan_label.set_text(if scanning { "Scanning…" } else { "Scan for Devices" });

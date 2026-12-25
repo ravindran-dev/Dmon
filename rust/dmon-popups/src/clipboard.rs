@@ -13,6 +13,7 @@ use regex::Regex;
 use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::Duration;
@@ -92,18 +93,23 @@ fn set_thumb(path: &std::path::Path, image: &gtk::Image) {
     }
 }
 
+fn thumbs() -> PathBuf {
+    util::runtime_dir().join("cliphist-thumbs")
+}
+
+fn thumb_file(entry: &Entry) -> Option<PathBuf> {
+    let id = entry.line.split('\t').next()?;
+    let known = entry.kind == Kind::Image && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+    known.then(|| thumbs().join(format!("{id}.{}", entry.ext)))
+}
+
 /// Decode an image entry without blocking the list.
 fn load_thumb(entry: &Entry, image: gtk::Image) {
-    let id = entry.line.split('\t').next().unwrap_or("").to_string();
-    if !id.bytes().all(|b| b.is_ascii_digit()) {
-        return;
-    }
-    let dir = util::runtime_dir().join("cliphist-thumbs");
-    let path = dir.join(format!("{id}.{}", entry.ext));
+    let Some(path) = thumb_file(entry) else { return };
     if path.exists() {
         return set_thumb(&path, &image);
     }
-    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::create_dir_all(thumbs());
     let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE;
     let Ok(process) = gio::Subprocess::newv(&[OsStr::new("cliphist"), OsStr::new("decode")], flags) else { return };
     let input = glib::Bytes::from_owned(entry.line.clone().into_bytes());
@@ -215,6 +221,9 @@ impl View {
         let Some(entry) = self.entry_of(&row) else { return };
         let index = row.index();
         cliphist_stdin(&["delete"], &entry.line);
+        if let Some(thumb) = thumb_file(&entry) {
+            let _ = std::fs::remove_file(thumb);
+        }
         self.entries.borrow_mut().retain(|e| e.line != entry.line);
         self.refill();
         let last = self.shown.borrow().len() as i32 - 1;
@@ -247,6 +256,7 @@ impl View {
             return;
         }
         util::run(&["cliphist", "wipe"], LIMIT);
+        let _ = std::fs::remove_dir_all(thumbs()); // the pictures are history too
         self.entries.borrow_mut().clear();
         self.disarm();
         self.refill();
@@ -401,6 +411,10 @@ mod tests {
         assert_eq!(describe("two\t words ").1, "two words");
         let entry = Entry { line: String::new(), kind, text, ext };
         assert!(matches(&entry, &["screenshot".into(), "png".into()]));
+        assert!(thumb_file(&entry).is_none());
+        let saved = Entry { line: "42\t[[ binary data 12 KiB png 40x30 ]]".into(), ..entry.clone() };
+        assert!(thumb_file(&saved).is_some_and(|p| p.ends_with("cliphist-thumbs/42.png")));
+        assert!(thumb_file(&Entry { line: "../x\t".into(), ..entry.clone() }).is_none());
         assert!(!matches(&entry, &["jpeg".into()]));
     }
 }

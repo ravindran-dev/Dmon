@@ -557,8 +557,12 @@ impl Hub {
         let (chips, holder) = (row_box(6, ""), column(0, ""));
         self.add(&chips);
         self.add(&holder);
+        let in_files = |group: &str| files.iter().filter(|f| in_group(group, s(f, "mime"))).count();
+        if in_files(self.drive_group.get()) == 0 {
+            self.drive_group.set("All"); // the last file of the chosen kind is gone, and its button with it
+        }
         for group in DRIVE_GROUPS {
-            let count = files.iter().filter(|f| in_group(group, s(f, "mime"))).count();
+            let count = in_files(group);
             if count == 0 && group != "All" {
                 continue;
             }

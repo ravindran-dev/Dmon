@@ -160,6 +160,9 @@
     "format-wifi": "{essid}",
     "format-ethernet": "wired",
     "format-disconnected": "offline",
+    // Wi-Fi switched off (rfkill); without a format here waybar hides the button
+    "format-disabled": "offline",
+    "tooltip-format-disabled": "Wi-Fi is off",
     "tooltip-format-wifi": "{essid} · {signalStrength}%\n{ifname} · {ipaddr}\n{frequency} GHz",
     "tooltip-format-ethernet": "{ifname} · {ipaddr}",
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh wifi",

@@ -95,17 +95,16 @@ fn fill(handle: Handle, page: &Rc<Page>, save: &gtk::Button) {
             let (undo, remove) = (button("Go back", &format!("Go back to {title}"), false), button("✕", &format!("Delete {title}"), false));
             undo.set_sensitive(!busy && missing == 0 && *plan != Plan::default());
             remove.set_sensitive(!busy);
-            let (id, view, save_) = (point.id.clone(), page.clone(), save.clone());
+            let id = point.id.clone();
             pagekit::sure(&undo, "Sure?", move || {
                 util::spawn_detached(Command::new("setsid").args(["sh", "-c", SCRIPT, "dmon-restore"]).arg(log()).args([HELPER, &id]));
-                view.note.set_text("Confirm the password. You'll be told when it is done.");
-                let (view, save) = (view.clone(), save_.clone());
-                glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || if handle.is_open() { fill(handle, &view, &save) });
+                // the password window would open behind this full-screen layer
+                handle.close();
             });
-            let (id, view, save_) = (point.id.clone(), page.clone(), save.clone());
+            let id = point.id.clone();
             pagekit::sure(&remove, "Delete?", move || {
-                let (id, view, save) = (id.clone(), view.clone(), save_.clone());
-                work(handle, move || helper(&["remove", &id]), move |done| finish(handle, &view, &save, done));
+                let id = id.clone();
+                pagekit::ask_and_tell(handle, "Restore points", "The restore point is deleted.", move || helper(&["remove", &id]));
             });
             page.list.pack_start(&card("\u{F02DA}", &title, &detail(state), &[undo.upcast_ref(), remove.upcast_ref()]), false, false, 0);
         }
@@ -113,27 +112,13 @@ fn fill(handle: Handle, page: &Rc<Page>, save: &gtk::Button) {
     });
 }
 
-fn finish(handle: Handle, page: &Rc<Page>, save: &gtk::Button, done: Result<(), String>) {
-    match done {
-        Ok(()) => fill(handle, page, save),
-        Err(why) => page.note.set_text(&why),
-    }
-}
-
 pub fn page(handle: Handle, back: Rc<dyn Fn()>) -> (gtk::Box, Rc<dyn Fn()>) {
     let page = Rc::new(pagekit::page("Restore points", back));
     let save = button("Save now", "Save a restore point now", true);
     page.head.pack_end(&save, false, false, 0);
     save.show();
-    let (view, again) = (page.clone(), save.clone());
-    save.connect_clicked(move |save| {
-        save.set_sensitive(false);
-        view.note.set_text("Saving…");
-        let (view, save) = (view.clone(), save.clone());
-        work(handle, || helper(&["create"]), move |done| {
-            save.set_sensitive(true);
-            finish(handle, &view, &save, done);
-        });
+    save.connect_clicked(move |_| {
+        pagekit::ask_and_tell(handle, "Restore points", "A restore point is saved.", || helper(&["create"]));
     });
-    (page.root.clone(), Rc::new(move || fill(handle, &page, &again)))
+    (page.root.clone(), Rc::new(move || fill(handle, &page, &save)))
 }

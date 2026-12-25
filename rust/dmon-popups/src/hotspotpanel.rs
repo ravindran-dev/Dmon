@@ -925,6 +925,14 @@ impl View {
 
     fn start(self: &Rc<Self>, allow_disconnect: bool, via_alternative: bool) {
         self.begin(if via_alternative { "Switching network…" } else { "Starting…" });
+        let beside_wifi = via_alternative || self.state.borrow().as_ref().is_some_and(|s| s.plan.concurrent.is_some());
+        let view = self.clone();
+        start_visibly(self.handle, (allow_disconnect, via_alternative), move || Ok(beside_wifi), move |_| {
+            view.start_here(allow_disconnect, via_alternative)
+        });
+    }
+
+    fn start_here(self: &Rc<Self>, allow_disconnect: bool, via_alternative: bool) {
         let work = move || Ok(ctl::start(allow_disconnect, via_alternative));
         self.work(work, |view, result| {
             view.busy.set(false);
@@ -1204,27 +1212,56 @@ pub fn populate(
     })
 }
 
+fn notify(result: Result<&str, String>) -> i32 {
+    let failed = result.is_err();
+    ui::spawn_and_wait(&["notify-send", "Hotspot", &result.map_or_else(|why| why, String::from)]);
+    failed as i32
+}
+
+/// Start the hotspot from an open popup. `prepare` runs on a worker thread and
+/// tells whether it starts beside Wi-Fi, the only way that can ask for a password.
+/// That window would open behind the full-screen popup, so the popup closes first
+/// and a notification says how it went. Without a password `here` starts it.
+pub fn start_visibly(
+    handle: Handle,
+    (allow_disconnect, via_alternative): (bool, bool),
+    prepare: impl FnOnce() -> Result<bool, String> + Send + 'static,
+    here: impl FnOnce(Result<(), String>) + 'static,
+) {
+    glib::spawn_future_local(async move {
+        let asks = gio::spawn_blocking(move || prepare().map(|beside| beside && ctl::asks_password())).await;
+        match asks.unwrap_or_else(|_| Err("Hotspot action failed".into())) {
+            Ok(false) => here(Ok(())),
+            Err(message) => here(Err(message)),
+            Ok(true) => {
+                handle.close();
+                let _ = gio::spawn_blocking(move || tell_start(ctl::start(allow_disconnect, via_alternative))).await;
+            }
+        }
+    });
+}
+
+/// Say how a start without the panel went. Blocks.
+fn tell_start(result: Result<bool, StartError>) -> i32 {
+    match result {
+        Ok(true) => notify(Ok("Hotspot started - Wi-Fi stays connected.")),
+        Ok(false) => notify(Ok("Hotspot started.")),
+        Err(StartError::Failed(why)) => notify(Err(why)),
+        Err(StartError::WouldDisconnect(_)) => {
+            let script = util::config_home().join("sway/waybar/scripts/popup.sh");
+            ui::spawn_and_wait(&[&script.to_string_lossy(), "hotspot", "--confirm-start"]);
+            0
+        }
+    }
+}
+
 /// The bar's right click: toggle without the panel, unless starting would cut
 /// this laptop's Wi-Fi. Then the panel opens and asks.
 pub fn toggle_from_bar() -> i32 {
-    let notify = |text: &str| ui::spawn_and_wait(&["notify-send", "Hotspot", text]);
-    let result = if ctl::active() {
-        ctl::stop().map(|_| "Hotspot stopped.".to_string())
-    } else {
-        match ctl::start(false, false) {
-            Ok(true) => Ok("Hotspot started - Wi-Fi stays connected.".into()),
-            Ok(false) => Ok("Hotspot started.".into()),
-            Err(StartError::WouldDisconnect(_)) => {
-                let script = util::config_home().join("sway/waybar/scripts/popup.sh");
-                ui::spawn_and_wait(&[&script.to_string_lossy(), "hotspot", "--confirm-start"]);
-                return 0;
-            }
-            Err(StartError::Failed(message)) => Err(message),
-        }
-    };
-    let failed = result.is_err();
-    notify(&result.unwrap_or_else(|e| e));
-    failed as i32
+    if ctl::active() {
+        return notify(ctl::stop().map(|_| "Hotspot stopped."));
+    }
+    tell_start(ctl::start(false, false))
 }
 
 #[cfg(test)]

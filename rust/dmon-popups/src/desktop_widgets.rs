@@ -806,6 +806,28 @@ struct ActivityState {
     daily_minutes: BTreeMap<String, u32>,
     today_date: String,
     today_apps: BTreeMap<String, u64>,
+    /// Not yet a whole minute.
+    spare_seconds: u64,
+}
+
+impl ActivityState {
+    fn add(&mut self, today: &str, app: Option<&str>, seconds: u64) {
+        if self.today_date != today {
+            self.today_date = today.into();
+            self.today_apps.clear();
+            self.spare_seconds = 0;
+        }
+        self.spare_seconds += seconds;
+        let minutes = self.daily_minutes.entry(today.into()).or_insert(0);
+        *minutes = minutes.saturating_add((self.spare_seconds / 60) as u32);
+        self.spare_seconds %= 60;
+        while self.daily_minutes.len() > ACTIVITY_DAYS {
+            self.daily_minutes.pop_first();
+        }
+        if let Some(app) = app {
+            *self.today_apps.entry(app.into()).or_insert(0) += seconds;
+        }
+    }
 }
 
 fn activity_state_path() -> PathBuf {
@@ -836,6 +858,7 @@ fn load_activity_state() -> ActivityState {
         daily_minutes,
         today_date: val["today_date"].as_str().unwrap_or("").to_string(),
         today_apps,
+        spare_seconds: 0,
     }
 }
 
@@ -1662,20 +1685,7 @@ impl ActivityWidget {
         let today = format(&now(), "%Y-%m-%d");
         {
             let mut state = self.state.borrow_mut();
-            if state.today_date != today {
-                state.today_date = today.clone();
-                state.today_apps.clear();
-            }
-            let mins = state.daily_minutes.entry(today.clone()).or_insert(0);
-            *mins = mins.saturating_add((seconds / 60).max(1) as u32);
-            while state.daily_minutes.len() > ACTIVITY_DAYS {
-                if let Some(oldest) = state.daily_minutes.keys().next().cloned() {
-                    state.daily_minutes.remove(&oldest);
-                }
-            }
-            if let Some(app) = app {
-                *state.today_apps.entry(app.to_string()).or_insert(0) += seconds;
-            }
+            state.add(&today, app, seconds);
             save_activity_state(&state);
         }
         self.heatmap.queue_draw();
@@ -2311,6 +2321,9 @@ pub fn start() {
             load_style();
             if let Some(desktop) = weak.upgrade() {
                 for shelf in desktop.shelves.borrow().iter() {
+                    if let Some(media) = &shelf.media {
+                        media.art.recolor(&desktop.colors.borrow());
+                    }
                     shelf.window.queue_draw();
                 }
             }
@@ -2346,6 +2359,18 @@ mod tests {
         assert_eq!(parsed.clock_shape, ClockShape::Organic);
         assert_eq!(parsed.system_shape, ClockShape::Arch);
         assert_eq!(parsed.calendar_shape, ClockShape::Card);
+    }
+
+    #[test]
+    fn half_minute_samples_add_up_to_real_minutes() {
+        let mut state = ActivityState::default();
+        for _ in 0..120 {
+            state.add("2026-12-25", Some("kitty"), 30);
+        }
+        assert_eq!((state.daily_minutes["2026-12-25"], state.today_apps["kitty"]), (60, 3600));
+        state.add("2026-12-26", None, 30);
+        assert_eq!(state.daily_minutes["2026-12-26"], 0);
+        assert!(state.today_apps.is_empty());
     }
 
     #[test]

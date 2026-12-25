@@ -804,7 +804,7 @@ impl Hub {
     fn update_nav(&self) {
         let active = match self.page.get() {
             "search" | "apps" | "pins" => "home",
-            "themes" | "about" | "account" | "wifi-settings" | "hotspot-settings" | "sound-settings" | "notification-settings" | "desktop-widgets-settings" => "preferences",
+            "themes" | "about" | "account" | "exam-settings" | "wifi-settings" | "hotspot-settings" | "sound-settings" | "notification-settings" | "desktop-widgets-settings" => "preferences",
             page => page,
         };
         for entry in self.nav.borrow().iter() {

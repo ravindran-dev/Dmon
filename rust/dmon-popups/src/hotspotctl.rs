@@ -419,6 +419,18 @@ fn switch_network() -> Result<(), String> {
     Ok(())
 }
 
+/// Whether starting next to Wi-Fi asks for the password now: it is remembered for
+/// a few minutes. Does not ask itself.
+pub fn asks_password() -> bool {
+    let me = std::process::id().to_string();
+    !util::run(&["pkcheck", "--action-id", "org.graphite.hotspot.ap", "--process", &me], Duration::from_secs(5)).0
+}
+
+/// Would a start run next to the Wi-Fi connection?
+pub fn starts_beside_wifi() -> bool {
+    plan().concurrent.is_some()
+}
+
 /// Start the hotspot; returns whether Wi-Fi stays connected next to it.
 pub fn start(allow_disconnect: bool, via_alternative: bool) -> Result<bool, StartError> {
     if via_alternative {

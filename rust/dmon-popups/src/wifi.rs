@@ -1,6 +1,7 @@
 //! Wi-Fi networks, connecting, and the hotspot switch.
 use crate::host::{Handle, Popup};
 use crate::hotspotctl::{self as hotspot, StartError};
+use crate::hotspotpanel;
 use crate::nm::{Network, Nm, Snapshot};
 use crate::ui::{self, boxed, inert_row, label, message_row, row, separator};
 use crate::motion;
@@ -75,6 +76,28 @@ fn buttons(cancel: gtk::Button, submit: gtk::Button) -> gtk::Box {
     let line = boxed(gtk::Orientation::Horizontal, 8, &[]);
     line.pack_end(&submit, false, false, 0);
     line.pack_end(&cancel, false, false, 0);
+    line
+}
+
+/// A hidden password entry with a button that shows what was typed.
+fn password_line(entry: &gtk::Entry) -> gtk::Box {
+    entry.set_visibility(false);
+    entry.set_input_purpose(gtk::InputPurpose::Password);
+    entry.style_context().add_class("wifi-password");
+    entry.set_hexpand(true);
+    let reveal = gtk::ToggleButton::with_label("Show");
+    reveal.style_context().add_class("wifi-flat");
+    reveal.set_focus_on_click(false); // keep typing after a click
+    ui::accessible_name(&reveal, "Show password");
+    let shown = entry.clone();
+    reveal.connect_toggled(move |b| {
+        shown.set_visibility(b.is_active());
+        b.set_label(if b.is_active() { "Hide" } else { "Show" });
+        ui::accessible_name(b, if b.is_active() { "Hide password" } else { "Show password" });
+    });
+    let line = boxed(gtk::Orientation::Horizontal, 4, &[]);
+    line.pack_start(entry, true, true, 0);
+    line.pack_start(&reveal, false, false, 0);
     line
 }
 
@@ -260,6 +283,7 @@ impl View {
                 (Ok(()), _) if view.hotspot_settings.is_none() => ui::close_later(view.handle),
                 (Ok(()), _) => {
                     view.asking.take();
+                    view.password_error.take();
                     view.reload();
                 }
                 (Err(message), Some(shown)) => shown.set_text(&message),
@@ -289,9 +313,7 @@ impl View {
         form.set_margin_bottom(8);
         form.pack_start(&label(&format!("Enter password for “{ssid}”"), &[], 0.0), false, false, 0);
         let entry = gtk::Entry::new();
-        entry.set_visibility(false);
-        entry.style_context().add_class("wifi-password");
-        form.pack_start(&entry, false, false, 0);
+        form.pack_start(&password_line(&entry), false, false, 0);
         let error = label("", &["secondary"], 0.0);
         form.pack_start(&error, false, false, 0);
         let (view, typed, name) = (self.clone(), entry.clone(), ssid.clone());
@@ -359,6 +381,22 @@ impl View {
         });
     }
 
+    /// `prepare` runs first, on a worker thread.
+    fn start_hotspot(
+        self: &Rc<Self>,
+        prepare: impl FnOnce() -> Result<(), String> + Send + 'static,
+        done: impl FnOnce(&Rc<Self>, Option<String>) + 'static,
+    ) {
+        let view = self.clone();
+        let prepare = move || prepare().map(|()| hotspot::starts_beside_wifi());
+        hotspotpanel::start_visibly(self.handle, (false, false), prepare, move |ready| {
+            view.hotspot_work(move || {
+                ready?;
+                hotspot::start(false, false).map(drop)
+            }, done);
+        });
+    }
+
     fn switch_hotspot(self: &Rc<Self>, on: bool) -> glib::Propagation {
         let saved = self.state.borrow().profiles.iter().any(|p| p.id == hotspot::PROFILE);
         if on && !saved {
@@ -367,12 +405,14 @@ impl View {
             glib::idle_add_local_once(move || view.show_hotspot_form());
             return glib::Propagation::Stop;
         }
-        let work = move || {
-            if on { hotspot::start(false, false).map(drop) } else { hotspot::stop().map(drop).map_err(StartError::from) }
-        };
-        self.hotspot_work(work, |view, error| {
+        let show = |view: &Rc<Self>, error: Option<String>| {
             view.error.replace(error.unwrap_or_default());
-        });
+        };
+        if on {
+            self.start_hotspot(|| Ok(()), show);
+        } else {
+            self.hotspot_work(|| hotspot::stop().map(drop).map_err(StartError::from), show);
+        }
         glib::Propagation::Proceed
     }
 
@@ -402,21 +442,8 @@ impl View {
         add(name.upcast_ref());
         add(label("Password (min 8 characters)", &[], 0.0).upcast_ref());
         let password = gtk::Entry::new();
-        password.set_visibility(false);
         password.set_text(&hotspot::new_password());
-        password.style_context().add_class("wifi-password");
-        password.set_hexpand(true);
-        let line = boxed(gtk::Orientation::Horizontal, 4, &[]);
-        line.pack_start(&password, true, true, 0);
-        let reveal = gtk::ToggleButton::with_label("Show");
-        reveal.style_context().add_class("wifi-flat");
-        let shown = password.clone();
-        reveal.connect_toggled(move |b| {
-            shown.set_visibility(b.is_active());
-            b.set_label(if b.is_active() { "Hide" } else { "Show" });
-        });
-        line.pack_start(&reveal, false, false, 0);
-        add(line.upcast_ref());
+        add(password_line(&password).upcast_ref());
         let error = label("", &["secondary"], 0.0);
         error.set_line_wrap(true);
         error.set_max_width_chars(40);
@@ -429,10 +456,9 @@ impl View {
                 return error.set_text(SHORT_PASSWORD);
             }
             let shown = error.clone();
-            view.hotspot_work(move || {
+            view.start_hotspot(move || {
                 hotspot::ensure()?;
-                hotspot::save_settings(Some(&ssid), Some(&psk))?;
-                hotspot::start(false, false).map(drop)
+                hotspot::save_settings(Some(&ssid), Some(&psk)).map(drop)
             }, move |view, failed| match failed {
                 Some(message) => shown.set_text(&message),
                 None => view.close_hotspot_form(),

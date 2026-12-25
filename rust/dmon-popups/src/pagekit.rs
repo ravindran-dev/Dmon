@@ -84,6 +84,17 @@ pub fn work<T: Send + 'static>(handle: Handle, job: impl FnOnce() -> T + Send + 
     });
 }
 
+/// Do something that asks for the password. Its window would open behind this
+/// full-screen layer: step aside, and tell how it went in a notification.
+pub fn ask_and_tell(handle: Handle, title: &'static str, good: &'static str, job: impl FnOnce() -> Result<(), String> + Send + 'static) {
+    handle.close();
+    glib::spawn_future_local(async move {
+        let done = gio::spawn_blocking(job).await.unwrap_or_else(|_| Err("It did not work.".into()));
+        let detail = done.as_ref().map_or_else(String::as_str, |()| good);
+        ui::spawn(&["notify-send", "-a", "Dmon", "-i", "security-high-symbolic", title, detail]);
+    });
+}
+
 /// A switch that goes back when the change fails, with the reason in `note`.
 pub fn switch(handle: Handle, name: &str, on: bool, note: &gtk::Label, change: impl Fn(bool) -> Result<(), String> + Send + Sync + 'static) -> gtk::Switch {
     let toggle = gtk::Switch::new();

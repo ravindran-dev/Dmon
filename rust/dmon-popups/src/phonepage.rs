@@ -13,7 +13,8 @@ use std::time::Duration;
 struct View {
     handle: Handle,
     page: Page,
-    shown: RefCell<Option<Vec<Phone>>>,
+    /// The phones in the list, and whether the firewall card stands above them.
+    shown: RefCell<Option<(Vec<Phone>, bool)>>,
     /// A message of ours stays for a few rounds.
     said: Cell<u32>,
 }
@@ -81,21 +82,24 @@ impl View {
             });
         }
         // rebuilding under the pointer would lose a click
-        if self.shown.borrow().as_ref() == Some(&all) && !shut {
+        let now = (all, shut);
+        if self.shown.borrow().as_ref() == Some(&now) {
             return;
         }
         ui::empty(&self.page.list);
         if shut {
             let open = button("Let phones in", "Open the firewall for phones", true);
-            let view = self.clone();
-            open.connect_clicked(move |_| view.act("Phones on your network can reach this computer now.", phone::let_in));
+            let handle = self.handle;
+            open.connect_clicked(move |_| {
+                pagekit::ask_and_tell(handle, "Phone", "Phones on your network can reach this computer now.", phone::let_in);
+            });
             self.page.list.pack_start(&card("\u{F0498}", "Dmon Shield is on", "Opens ports 1714 to 1764", &[open.upcast_ref()]), false, false, 0);
         }
-        for phone in &all {
+        for phone in &now.0 {
             self.add(phone);
         }
         self.page.list.show_all();
-        self.shown.replace(Some(all));
+        self.shown.replace(Some(now));
     }
 
     fn add(self: &Rc<Self>, phone: &Phone) {

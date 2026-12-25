@@ -218,7 +218,7 @@ pub(crate) struct Art {
     cover_request: RefCell<(String, i32)>,
     playing: Cell<bool>,
     phase: Cell<f64>,
-    accent: (f64, f64, f64),
+    accent: Cell<(f64, f64, f64)>,
 }
 
 impl Art {
@@ -230,7 +230,7 @@ impl Art {
             cover_request: RefCell::default(),
             playing: Cell::new(false),
             phase: Cell::new(0.0),
-            accent: rgb(&tokens(), "accent"),
+            accent: Cell::new(rgb(&tokens(), "accent")),
         });
         art.area.set_size_request(size, size);
         let weak = Rc::downgrade(&art);
@@ -279,6 +279,12 @@ impl Art {
         }
     }
 
+    /// The theme changed while the picture stays on screen.
+    pub(crate) fn recolor(&self, colors: &BTreeMap<String, String>) {
+        self.accent.set(rgb(colors, "accent"));
+        self.area.queue_draw();
+    }
+
     pub(crate) fn step(&self) {
         if self.playing.get() && self.pixbuf.borrow().is_none() {
             self.phase.set(self.phase.get() + 0.15);
@@ -303,7 +309,7 @@ impl Art {
             cr.set_source_pixbuf(pixbuf, (w / scale - pw) / 2.0, (w / scale - ph) / 2.0);
             return cr.paint();
         }
-        let (red, green, blue) = self.accent;
+        let (red, green, blue) = self.accent.get();
         let playing = self.playing.get();
         cr.set_source_rgba(red, green, blue, 0.11);
         cr.paint()?;
@@ -970,6 +976,73 @@ impl Island {
     }
 }
 
+/// The round buttons, above the user's own GTK theme. One sheet for every card:
+/// it is filled again when a card opens, so it follows the theme.
+fn style_buttons(colors: &BTreeMap<String, String>) {
+    thread_local!(static SHEET: gtk::CssProvider = {
+        let sheet = gtk::CssProvider::new();
+        if let Some(screen) = gtk::gdk::Screen::default() {
+            gtk::StyleContext::add_provider_for_screen(&screen, &sheet, gtk::STYLE_PROVIDER_PRIORITY_USER);
+        }
+        sheet
+    });
+    if let Err(e) = SHEET.with(|sheet| sheet.load_from_data(button_css(colors).as_bytes())) {
+        eprintln!("media button styles failed to load: {e}");
+    }
+}
+
+fn button_css(colors: &BTreeMap<String, String>) -> String {
+    let accent = hex_color(colors, "accent", "#B8F53D");
+    let accent_hover = hex_color(colors, "accent_hover", &accent);
+    let (overlay, shadow) = (hex_color(colors, "overlay", "#FFFFFF"), hex_color(colors, "shadow", "#000000"));
+    format!(
+        ".wifi-popup .media-expanded button.media-ctrl-btn,
+         .media-expanded button.media-ctrl-btn {{
+            min-width: 36px;
+            min-height: 36px;
+            padding: 0;
+            margin: 0;
+            border-radius: 9999px;
+            border: none;
+            outline: none;
+            background-image: none;
+            background-color: transparent;
+            box-shadow: none;
+            transition: background-color 140ms ease;
+          }}
+          .wifi-popup .media-expanded button.media-ctrl-btn:hover,
+          .media-expanded button.media-ctrl-btn:hover {{
+            background-color: alpha({overlay}, 0.14);
+            border: none;
+            border-radius: 9999px;
+          }}
+          .wifi-popup .media-expanded button.media-ctrl-btn:active,
+          .media-expanded button.media-ctrl-btn:active {{
+            background-color: alpha({overlay}, 0.22);
+            border-radius: 9999px;
+          }}
+          .wifi-popup .media-expanded button.media-play-btn,
+          .media-expanded button.media-play-btn {{
+            min-width: 48px;
+            min-height: 48px;
+            border-radius: 9999px;
+            background-color: {accent};
+            box-shadow: 0 4px 14px alpha({shadow}, 0.30);
+          }}
+          .wifi-popup .media-expanded button.media-play-btn:hover,
+          .media-expanded button.media-play-btn:hover {{
+            background-color: {accent_hover};
+            border-radius: 9999px;
+            box-shadow: 0 0 0 4px alpha({overlay}, 0.10), 0 6px 16px alpha({shadow}, 0.35);
+          }}
+          .wifi-popup .media-expanded button.media-play-btn:active,
+          .media-expanded button.media-play-btn:active {{
+            background-color: {accent};
+            border-radius: 9999px;
+          }}"
+    )
+}
+
 fn line(text: &str, class: &str, width: i32) -> gtk::Label {
     let l = label(text, &[class], 0.0);
     l.set_ellipsize(pango::EllipsizeMode::End);
@@ -1041,60 +1114,7 @@ impl Island {
               scale.media-scale slider { min-width: 12px; min-height: 12px; margin: -4px 0; }",
         );
         scale.style_context().add_provider(&transparent_scale, gtk::STYLE_PROVIDER_PRIORITY_USER);
-        let colors = tokens();
-        let accent_hex = hex_color(&colors, "accent", "#B8F53D");
-        let accent_hover_hex = hex_color(&colors, "accent_hover", &accent_hex);
-        let btn_css = gtk::CssProvider::new();
-        let css_text = format!(
-            ".wifi-popup .media-expanded button.media-ctrl-btn,
-             .media-expanded button.media-ctrl-btn {{
-                min-width: 36px;
-                min-height: 36px;
-                padding: 0;
-                margin: 0;
-                border-radius: 9999px;
-                border: none;
-                outline: none;
-                background-image: none;
-                background-color: transparent;
-                box-shadow: none;
-                transition: background-color 140ms ease;
-              }}
-              .wifi-popup .media-expanded button.media-ctrl-btn:hover,
-              .media-expanded button.media-ctrl-btn:hover {{
-                background-color: rgba(255, 255, 255, 0.14);
-                border: none;
-                border-radius: 9999px;
-              }}
-              .wifi-popup .media-expanded button.media-ctrl-btn:active,
-              .media-expanded button.media-ctrl-btn:active {{
-                background-color: rgba(255, 255, 255, 0.22);
-                border-radius: 9999px;
-              }}
-              .wifi-popup .media-expanded button.media-play-btn,
-              .media-expanded button.media-play-btn {{
-                min-width: 48px;
-                min-height: 48px;
-                border-radius: 9999px;
-                background-color: {accent_hex};
-                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.30);
-              }}
-              .wifi-popup .media-expanded button.media-play-btn:hover,
-              .media-expanded button.media-play-btn:hover {{
-                background-color: {accent_hover_hex};
-                border-radius: 9999px;
-                box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.10), 0 6px 16px rgba(0, 0, 0, 0.35);
-              }}
-              .wifi-popup .media-expanded button.media-play-btn:active,
-              .media-expanded button.media-play-btn:active {{
-                background-color: {accent_hex};
-                border-radius: 9999px;
-              }}"
-        );
-        let _ = btn_css.load_from_data(css_text.as_bytes());
-        if let Some(screen) = gtk::gdk::Screen::default() {
-            gtk::StyleContext::add_provider_for_screen(&screen, &btn_css, gtk::STYLE_PROVIDER_PRIORITY_USER);
-        }
+        style_buttons(&colors);
         let track_overlay = gtk::Overlay::new();
         track_overlay.add(&wave.area);
         track_overlay.add_overlay(&scale);
@@ -1294,6 +1314,14 @@ pub fn build(handle: Handle) -> Popup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buttons_take_every_colour_from_the_theme() {
+        let colors = ["accent", "accent_hover", "overlay", "shadow"].map(|name| (name.to_string(), format!("<{name}>"))).into();
+        let css = button_css(&colors);
+        assert!(!css.contains('#') && !css.contains("rgb"), "{css}");
+        assert!(css.contains("alpha(<overlay>, 0.14)") && css.contains("background-color: <accent_hover>;"));
+    }
 
     #[test]
     fn times_names_and_cover_rules() {
