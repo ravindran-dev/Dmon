@@ -32,7 +32,7 @@ const PIN_NAMES: [(&str, &str); 9] = [
     ("nvim.desktop", "Neovim"), ("@settings", "Settings"), ("@themes", "Themes"), ("@monitor", "Monitor"),
     ("@wallpaper", "Wallpapers"), ("onlyoffice-desktopeditors.desktop", "ONLYOFFICE"),
 ];
-/// Themed icon names, or files in the user's icon folder.
+/// Themed icon names. A name ending in .svg may be replaced by a file in the user's icon folder.
 const PIN_ICONS: [(&str, &str); 4] = [
     ("kitty.desktop", "dmon-kitty.svg"),
     ("@settings", "dmon-settings.svg"),
@@ -889,10 +889,11 @@ impl Hub {
         for (index, item) in pinned.into_iter().enumerate() {
             let picture = match PIN_ICONS.iter().find(|p| p.0 == item.id) {
                 Some((_, icon_name)) => {
-                    let gicon: gio::Icon = if icon_name.ends_with(".svg") {
-                        gio::FileIcon::new(&gio::File::for_path(util::data_home().join("icons").join(icon_name))).upcast()
+                    let own = util::data_home().join("icons").join(icon_name);
+                    let gicon: gio::Icon = if icon_name.ends_with(".svg") && own.is_file() {
+                        gio::FileIcon::new(&gio::File::for_path(own)).upcast()
                     } else {
-                        gio::ThemedIcon::new(icon_name).upcast()
+                        gio::ThemedIcon::new(icon_name.trim_end_matches(".svg")).upcast()
                     };
                     self.icon(Some(&gicon), "", 36, "")
                 }

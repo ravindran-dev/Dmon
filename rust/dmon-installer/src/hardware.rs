@@ -334,9 +334,15 @@ pub fn detect() -> Hardware {
     hw
 }
 
+/// Whether the Arch servers answer. Asked in a thread: with a name server that is
+/// down, looking up the address alone can take minutes.
 pub fn internet_ok() -> bool {
-    let addresses = "archlinux.org:443".to_socket_addrs().into_iter().flatten();
-    addresses.into_iter().any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).is_ok())
+    let (tell, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let addresses = "archlinux.org:443".to_socket_addrs().into_iter().flatten();
+        let _ = tell.send(addresses.into_iter().any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok()));
+    });
+    answer.recv_timeout(Duration::from_secs(5)).unwrap_or(false)
 }
 
 #[cfg(test)]

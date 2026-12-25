@@ -232,6 +232,11 @@ impl Stager {
             ("applications/org.dmon.FormatWheel.desktop", "/usr/share/applications/org.dmon.FormatWheel.desktop"),
             ("applications/org.dmon.Jarvis.desktop", "/usr/share/applications/org.dmon.Jarvis.desktop"),
             ("assets/gaming/dmon-gaming.png", "/usr/share/icons/hicolor/256x256/apps/dmon-gaming.png"),
+            ("assets/icons/kitty.svg", "/usr/share/icons/hicolor/scalable/apps/dmon-kitty.svg"),
+            ("assets/icons/settings.svg", "/usr/share/icons/hicolor/scalable/apps/dmon-settings.svg"),
+            ("linux/session/org.dmon.TextEditor.desktop", "/usr/share/applications/org.dmon.TextEditor.desktop"),
+            // the distribution's defaults: a user's own mimeapps.list wins
+            ("linux/session/mimeapps.list", "/usr/share/applications/mimeapps.list"),
         ], None)?;
         sanitize(&self.out.join(p).join(CONFIG.trim_start_matches('/')))?;
         self.put_all(p, &[

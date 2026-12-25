@@ -224,7 +224,8 @@ package_dmon-desktop() {
            'quickshell' 'cava' 'btop' 'thunar' 'tumbler' 'gvfs' 'bluez' 'bluez-utils' 'pavucontrol'
            'imagemagick' 'power-profiles-daemon' 'upower' 'pipewire' 'pipewire-pulse' 'wireplumber'
            'noto-fonts' 'noto-fonts-emoji' 'inter-font' 'fastfetch'
-           'dmon-camera' 'dmon-clock' 'nautilus' 'tesseract' 'tesseract-data-eng' 'pacman-contrib' 'xdg-utils' 'pciutils')
+           'dmon-camera' 'dmon-clock' 'nautilus' 'tesseract' 'tesseract-data-eng' 'pacman-contrib' 'xdg-utils' 'pciutils'
+           'xdg-terminal-exec' 'nano' 'imv' 'evince' 'mpv')
   optdepends=('dmon-grub-theme: Dmon Genesis boot menu'
               'dmon-plymouth: Dmon Awakening boot splash'
               'dmon-sdk: development tools'

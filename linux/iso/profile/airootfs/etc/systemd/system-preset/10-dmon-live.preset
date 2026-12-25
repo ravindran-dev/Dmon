@@ -1,0 +1,3 @@
+# NetworkManager runs the network of the live system.
+disable systemd-networkd*
+disable systemd-resolved*
