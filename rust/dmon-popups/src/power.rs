@@ -27,12 +27,15 @@ const ACTIONS: [Action; 5] = [
     Action { icon: "\u{F0425}", label: "Shutdown", key: "P" },
 ];
 
+/// awww-daemon crashes when sway goes away under it, so it stops first.
+pub const LOG_OUT: [&str; 3] = ["sh", "-c", "timeout 2 awww kill; exec swaymsg exit"];
+
 fn command(index: usize) -> Vec<String> {
     let lock = util::config_home().join("sway/lock.sh").to_string_lossy().into_owned();
     let words: &[&str] = match index {
         0 => return vec![lock],
         SLEEP_ACTION => return vec![lock, "--sleep".into()],
-        2 => &["swaymsg", "exit"],
+        2 => &LOG_OUT,
         3 => &["systemctl", "reboot"],
         _ => &["systemctl", "poweroff"],
     };
@@ -248,7 +251,8 @@ mod tests {
     fn each_tile_runs_its_session_action() {
         assert!(command(0)[0].ends_with("/sway/lock.sh"));
         assert_eq!(command(1), [command(0)[0].as_str(), "--sleep"]);
-        assert_eq!(command(2), ["swaymsg", "exit"]);
+        assert_eq!(command(2), LOG_OUT);
+        assert!(LOG_OUT[2].ends_with("exec swaymsg exit"));
         assert_eq!(command(3), ["systemctl", "reboot"]);
         assert_eq!(command(4), ["systemctl", "poweroff"]);
         assert_eq!(ACTIONS.map(|a| a.key), ["L", "S", "E", "R", "P"]);

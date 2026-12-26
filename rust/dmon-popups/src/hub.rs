@@ -747,7 +747,7 @@ impl Hub {
         let command: &[&str] = match id {
             "@lock" => &[&dmon, "lock"],
             SLEEP_TOOL => &[lock.as_ref(), "--sleep"],
-            "@logout" => &["swaymsg", "exit"],
+            "@logout" => &crate::power::LOG_OUT,
             "@restart" => &["systemctl", "reboot"],
             "@shutdown" => &["systemctl", "poweroff"],
             _ => return,
