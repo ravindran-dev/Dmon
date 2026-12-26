@@ -259,6 +259,19 @@ fn proxy(name: &str, path: &str) -> Option<gio::DBusProxy> {
         .ok()
 }
 
+/// Asks again until the service answers. None: the session ended first.
+fn patient_proxy(name: &str, path: &str) -> Option<gio::DBusProxy> {
+    loop {
+        if let Some(found) = proxy(name, path) {
+            return Some(found);
+        }
+        std::thread::sleep(Duration::from_secs(5));
+        if sway::session_gone() {
+            return None;
+        }
+    }
+}
+
 /// The bar button's line for a profile; `class` is the profile itself.
 fn bar_line(profile: &str) -> String {
     let glyph = match profile {
@@ -309,9 +322,10 @@ pub fn main(args: &[String]) -> i32 {
     let _ = lock.set_len(0);
     let _ = std::os::unix::fs::FileExt::write_all_at(&lock, std::process::id().to_string().as_bytes(), 0);
 
-    let profiles = proxy("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles");
-    let power = proxy("org.freedesktop.UPower", "/org/freedesktop/UPower");
-    let (Some(profiles), Some(power)) = (profiles, power) else { return 1 };
+    // at a slow start these answer late: without them unplugging would do
+    // nothing until the next sign-in
+    let Some(profiles) = patient_proxy("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles") else { return 0 };
+    let Some(power) = patient_proxy("org.freedesktop.UPower", "/org/freedesktop/UPower") else { return 0 };
     let daemon = Rc::new(Daemon::default());
     daemon.on_battery.set(power.cached_property("OnBattery").and_then(|v| v.get()).unwrap_or(false));
     if daemon.on_battery.get() && current_profile() != "power-saver" {
