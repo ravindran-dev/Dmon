@@ -64,6 +64,43 @@ fn exam_mode_can_be_switched_off_again() {
 }
 
 #[test]
+fn exam_mode_survives_a_reload_and_a_crash_gives_auto_lock_back() {
+    let mut home = Home::new();
+    let (config, state, runtime) = (home.path("config"), home.path("state"), home.path("runtime"));
+    fs::create_dir_all(&runtime).unwrap();
+    home.set("XDG_CONFIG_HOME", &config);
+    home.set("XDG_STATE_HOME", &state);
+    home.set("XDG_RUNTIME_DIR", &runtime);
+    home.stub("dmon", "echo \"$*\" >>\"$HOME/dmon-calls\"; case \"$2\" in status) echo on ;; esac");
+    home.stub("swaymsg", "echo \"$*\" >>\"$HOME/sway-calls\"");
+    home.stub("makoctl", "exit 0");
+    home.write("config/sway/dmon-run.sh", "#!/bin/sh\nexit 0\n");
+    let exam = |action: &str| {
+        let mut script = home.command("bash");
+        script.arg(repo().join("sway/exam-mode.sh")).arg(action);
+        assert_eq!(Home::finish(script).code, 0, "{action}");
+    };
+    let calls = |name: &str| fs::read_to_string(home.path(name)).unwrap_or_default();
+
+    exam("reapply");
+    assert_eq!((calls("sway-calls"), calls("dmon-calls")), (String::new(), String::new()));
+    exam("on");
+    exam("reapply");
+    assert_eq!(calls("sway-calls").matches("focus_on_window_activation none").count(), 2);
+    assert!(!calls("dmon-calls").contains("config set"));
+    // a restart empties the runtime folder
+    fs::remove_file(runtime.join("dmon-exam")).unwrap();
+    exam("reapply");
+    exam("reapply");
+    assert_eq!(calls("dmon-calls").matches("config set lock.autolock true").count(), 1);
+    // an ordinary end leaves nothing to put back
+    exam("on");
+    exam("off");
+    exam("reapply");
+    assert_eq!(calls("dmon-calls").matches("config set lock.autolock true").count(), 1);
+}
+
+#[test]
 fn screenshots_play_the_shutter_only_when_enabled() {
     let Some(daemon) = daemon() else { return };
     let mut home = Home::new();

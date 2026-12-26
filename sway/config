@@ -73,7 +73,8 @@ exec wl-paste --type image --watch cliphist store
 # Google add-ons: meeting reminders, Do Not Disturb in meetings, new-mail notices,
 # background sync (single instance; idles when no account is connected)
 exec_always sh -c 'd="$(command -v dmon || echo "$HOME/.local/bin/dmon")"; exec "$d" account watch'
-exec_always sh -c 'pkill -u "$(id -u)" -f "^swayidle -w .*before-sleep" || true; exec "$HOME/.config/sway/idle.sh"'
+# Exam and focus mode survive a reload; idle.sh then reads the auto-lock setting.
+exec_always sh -c '"$HOME/.config/sway/exam-mode.sh" reapply; pkill -u "$(id -u)" -f "^swayidle -w .*before-sleep" || true; exec "$HOME/.config/sway/idle.sh"'
 exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" power-mode --watch
 # A reload re-applies swayfx.conf (blur/shadows on): put power-saver back.
 exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/dmon-run.sh" power-mode --reapply
