@@ -230,6 +230,7 @@ fi
 put "$REPO/wofi/config"          "$CFG/wofi/config"
 put "$REPO/wofi/style.css"       "$CFG/wofi/style.css"
 put "$REPO/portal/wlr-sway.conf" "$CFG/xdg-desktop-portal-wlr/sway"
+put "$REPO/linux/packages/swayfx/sway-portals.conf" "$CFG/xdg-desktop-portal/sway-portals.conf"
 rm -f "$CFG/xdg-desktop-portal-wlr/dmon-share-picker.py"   # now in dmon-popups
 say "done"
 
