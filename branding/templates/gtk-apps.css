@@ -68,10 +68,96 @@ spinbutton {
   border-color: {{border}};
 }
 
+button.suggested-action,
+headerbar button.suggested-action,
 window button.suggested-action,
+dialog button.suggested-action,
+filechooser button.suggested-action,
+window.dialog headerbar button.suggested-action,
+button.suggested-action:backdrop,
+headerbar button.suggested-action:backdrop,
+window button.suggested-action:backdrop,
+dialog button.suggested-action:backdrop,
+filechooser button.suggested-action:backdrop,
+window.dialog headerbar button.suggested-action:backdrop {
+  border-radius: 10px;
+  background-color: {{accent}};
+  background-image: none;
+  color: {{on_accent}};
+  border-color: {{accent}};
+  box-shadow: none;
+  text-shadow: none;
+}
+
+button.suggested-action label,
+headerbar button.suggested-action label,
+window button.suggested-action label,
+dialog button.suggested-action label,
+filechooser button.suggested-action label,
+window.dialog headerbar button.suggested-action label {
+  color: {{on_accent}};
+}
+
+button.suggested-action:hover,
+headerbar button.suggested-action:hover,
+window button.suggested-action:hover,
+dialog button.suggested-action:hover,
+filechooser button.suggested-action:hover,
+window.dialog headerbar button.suggested-action:hover {
+  background-color: {{accent_hover}};
+  background-image: none;
+  border-color: {{accent_hover}};
+  color: {{on_accent}};
+}
+
+button.suggested-action:active,
+headerbar button.suggested-action:active,
+window button.suggested-action:active,
+dialog button.suggested-action:active,
+filechooser button.suggested-action:active,
+window.dialog headerbar button.suggested-action:active {
+  background-color: {{accent}};
+  background-image: none;
+  border-color: {{accent}};
+  color: {{on_accent}};
+  box-shadow: inset 0 2px 4px alpha({{shadow}}, 0.35);
+}
+
+button.suggested-action:disabled,
+headerbar button.suggested-action:disabled,
+window button.suggested-action:disabled,
+dialog button.suggested-action:disabled,
+filechooser button.suggested-action:disabled,
+window.dialog headerbar button.suggested-action:disabled,
+button.suggested-action:disabled:backdrop,
+headerbar button.suggested-action:disabled:backdrop,
+window button.suggested-action:disabled:backdrop,
+dialog button.suggested-action:disabled:backdrop,
+filechooser button.suggested-action:disabled:backdrop,
+window.dialog headerbar button.suggested-action:disabled:backdrop {
+  background-color: alpha({{surface}}, 0.8);
+  background-image: none;
+  border-color: {{border}};
+  color: {{fg3}};
+}
+
+button.suggested-action:disabled label,
+headerbar button.suggested-action:disabled label,
+window button.suggested-action:disabled label,
+dialog button.suggested-action:disabled label,
+filechooser button.suggested-action:disabled label,
+window.dialog headerbar button.suggested-action:disabled label {
+  color: {{fg3}};
+}
+
 check:checked,
+check:checked:hover,
+check:checked:active,
 radio:checked,
+radio:checked:hover,
+radio:checked:active,
 switch:checked,
+switch:checked:hover,
 scale highlight,
 progressbar progress {
   background-color: {{accent}};
@@ -80,11 +166,11 @@ progressbar progress {
   border-color: {{accent}};
 }
 
-window button.suggested-action:hover {
-  background-color: {{accent_hover}};
+check:not(:checked):hover,
+radio:not(:checked):hover {
+  border-color: {{accent}};
 }
 
-window button.suggested-action:disabled,
 check:checked:disabled,
 radio:checked:disabled,
 switch:checked:disabled {
@@ -93,21 +179,53 @@ switch:checked:disabled {
   border-color: {{border}};
 }
 
-window button.suggested-action:backdrop,
 check:checked:backdrop,
 radio:checked:backdrop,
 switch:checked:backdrop {
-  border-color: {{faint}};
+  background-color: {{accent}};
+  background-image: none;
+  color: {{on_accent}};
+  border-color: {{accent}};
 }
 
+entry:focus,
+spinbutton:focus:not(.vertical) {
+  border-color: {{accent}};
+  box-shadow: inset 0 0 0 1px alpha({{accent}}, 0.65);
+}
+
+label selection,
 entry selection,
 textview text selection,
-treeview.view:selected {
+treeview.view:selected,
+treeview.view:selected:focus,
+treeview.view:selected:backdrop,
+row:selected,
+row:selected:backdrop,
+row.activatable:selected,
+row.activatable:selected:hover,
+row.activatable:selected.has-open-popup,
+row.activatable:selected:backdrop,
+row.activatable:backdrop:selected,
+iconview:selected,
+iconview:selected:focus,
+flowbox flowboxchild:selected,
+calendar:selected {
   background-color: {{accent}};
+  background-image: none;
   color: {{on_accent}};
 }
 
-/* Menus: right-click menus here, and in Firefox, which reads its colours from them. */
+row.activatable:hover,
+row.activatable.has-open-popup {
+  background-color: alpha({{overlay}}, 0.05);
+}
+
+row.activatable:selected:active {
+  box-shadow: none;
+}
+
+/* Menus and popovers: right-click menus, dropdowns, and Firefox menus. */
 menu,
 .menu,
 .context-menu {
@@ -116,14 +234,18 @@ menu,
 }
 
 menu menuitem,
-popover modelbutton {
+popover modelbutton,
+modelbutton.flat {
   color: {{fg}};
   border-radius: 6px;
 }
 
 menu menuitem:hover,
 menu menuitem:selected,
-popover modelbutton:hover {
+popover modelbutton:hover,
+popover modelbutton:selected,
+modelbutton.flat:hover,
+modelbutton.flat:selected {
   background-color: {{elevated}};
   background-image: none;
   color: {{fg}};
@@ -140,12 +262,89 @@ popover separator { background-color: {{border}}; }
 tooltip,
 tooltip label { color: {{fg}}; }
 
-/* The Open and Save window of browsers and other apps (desktop portal). */
+button:not(.suggested-action):not(.destructive-action):not(.titlebutton):hover,
+headerbar button:not(.suggested-action):not(.destructive-action):not(.titlebutton):hover,
+popover button:not(.suggested-action):not(.destructive-action):hover,
+combobox button.combo:hover {
+  background-image: none;
+  background-color: {{elevated}};
+  border-color: alpha({{accent}}, 0.45);
+  color: {{fg}};
+}
+
+button:not(.suggested-action):not(.destructive-action):not(.titlebutton):active,
+button:not(.suggested-action):not(.destructive-action):not(.titlebutton):checked,
+headerbar button:not(.suggested-action):not(.destructive-action):not(.titlebutton):active,
+headerbar button:not(.suggested-action):not(.destructive-action):not(.titlebutton):checked {
+  background-image: none;
+  background-color: alpha({{accent}}, 0.14);
+  border-color: alpha({{accent}}, 0.75);
+  color: {{fg}};
+}
+
+button:focus,
+headerbar button:focus,
+entry:focus,
+combobox button.combo:focus {
+  outline-color: alpha({{accent}}, 0.7);
+}
+
+/* The Open and Save window of browsers and other apps (desktop portal).
+ * Styled to match Dmon popups (clipboard history / launcher). */
 filechooser,
+dialog filechooser,
 filechooser .view,
 filechooser list {
   background-color: {{bg1}};
   color: {{fg}};
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+}
+
+window.dialog > headerbar,
+filechooser headerbar,
+window.background.dialog headerbar.titlebar {
+  background-color: {{bg1}};
+  background-image: none;
+  color: {{fg}};
+  border-bottom: 1px solid alpha({{overlay}}, 0.08);
+  box-shadow: none;
+  font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+}
+
+window.dialog > headerbar .title {
+  color: {{fg}};
+  font-size: 14px;
+  font-weight: bold;
+}
+
+window.dialog > headerbar .subtitle {
+  color: {{fg2}};
+  font-size: 11px;
+}
+
+filechooser entry,
+filechooser searchbar entry {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 24px;
+  border: 1px solid alpha({{accent}}, 0.65);
+  background-color: alpha({{surface}}, 0.72);
+  background-image: none;
+  box-shadow: 0 0 14px alpha({{accent}}, 0.16);
+  color: {{fg}};
+  caret-color: {{accent}};
+  font-size: 13px;
+}
+
+filechooser entry:focus,
+filechooser searchbar entry:focus {
+  border-color: {{accent}};
+  box-shadow: 0 0 16px alpha({{accent}}, 0.24);
+}
+
+filechooser entry image,
+filechooser searchbar entry image {
+  color: {{fg2}};
 }
 
 filechooser placessidebar,
@@ -153,63 +352,169 @@ filechooser placessidebar.sidebar,
 filechooser placessidebar viewport,
 filechooser placessidebar viewport.frame,
 filechooser placessidebar list {
-  background-color: {{surface}};
+  background-color: alpha({{surface}}, 0.85);
   color: {{fg2}};
   border-color: {{border}};
 }
 
 filechooser placessidebar row {
-  margin: 1px 6px;
-  border-radius: 8px;
+  margin: 2px 8px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  background-image: none;
+  color: {{fg2}};
+  outline: none;
+}
+
+filechooser placessidebar row label {
   color: {{fg2}};
 }
 
-filechooser placessidebar row:hover { background-color: {{elevated}}; }
-
-filechooser placessidebar row:selected,
-filechooser placessidebar row:selected label,
-filechooser placessidebar row:selected image {
-  background-color: {{elevated}};
+filechooser placessidebar row:hover {
+  background-color: alpha({{overlay}}, 0.05);
   color: {{fg}};
 }
 
-filechooser treeview.view:hover { background-color: {{surface}}; }
+filechooser placessidebar row:hover label {
+  color: {{fg}};
+}
+
+filechooser placessidebar row.activatable:selected,
+filechooser placessidebar row.activatable:selected:focus,
+filechooser placessidebar row.activatable:selected:hover,
+filechooser placessidebar row.activatable:selected.has-open-popup,
+filechooser placessidebar row.activatable:selected:active,
+filechooser placessidebar row.activatable:selected:backdrop,
+filechooser placessidebar row.activatable:backdrop:selected,
+filechooser placessidebar row:selected,
+filechooser placessidebar row:selected:focus,
+filechooser placessidebar row:selected:hover,
+filechooser placessidebar row:selected:active,
+filechooser placessidebar row:selected:backdrop,
+filechooser placessidebar row:backdrop:selected {
+  border: 1px solid alpha({{accent}}, 0.75);
+  background-color: alpha({{accent}}, 0.10);
+  background-image: none;
+  color: {{fg}};
+  box-shadow: none;
+}
+
+filechooser placessidebar row.activatable:selected:hover,
+filechooser placessidebar row:selected:hover {
+  background-color: alpha({{accent}}, 0.16);
+}
+
+filechooser placessidebar row:selected label,
+filechooser placessidebar row:selected:focus label,
+filechooser placessidebar row:selected:hover label,
+filechooser placessidebar row:selected:backdrop label,
+filechooser placessidebar row:backdrop:selected label {
+  color: {{fg}};
+  background-color: transparent;
+}
+
+filechooser placessidebar row:selected image,
+filechooser placessidebar row:selected:focus image,
+filechooser placessidebar row:selected:hover image,
+filechooser placessidebar row:selected:backdrop image,
+filechooser placessidebar row:backdrop:selected image {
+  color: {{accent}};
+  background-color: transparent;
+}
+
+filechooser treeview.view {
+  background-color: transparent;
+  color: {{fg}};
+  padding: 4px 6px;
+}
+
+filechooser treeview.view:hover {
+  background-color: alpha({{overlay}}, 0.05);
+}
 
 filechooser treeview.view:selected,
-filechooser treeview.view:selected:focus {
-  background-color: {{accent}};
-  color: {{on_accent}};
+filechooser treeview.view:selected:focus,
+filechooser treeview.view:selected:hover,
+filechooser treeview.view:selected:backdrop,
+filechooser treeview.view:backdrop:selected {
+  background-color: alpha({{accent}}, 0.12);
+  background-image: none;
+  color: {{fg}};
+  box-shadow: inset 0 0 0 1px alpha({{accent}}, 0.75);
+  outline: none;
 }
 
 filechooser button:not(.suggested-action):not(.titlebutton),
 dialog button:not(.suggested-action):not(.destructive-action):not(.flat):not(.titlebutton),
 window.dialog headerbar button:not(.suggested-action):not(.titlebutton) {
-  background-color: {{elevated}};
+  padding: 5px 12px;
+  border-radius: 10px;
+  background-color: alpha({{surface}}, 0.8);
   background-image: none;
-  color: {{fg}};
-  border-color: {{border}};
+  color: {{fg2}};
+  border: 1px solid {{border}};
   box-shadow: none;
   text-shadow: none;
 }
 
+filechooser button:not(.suggested-action):not(.titlebutton) label,
+window.dialog headerbar button:not(.suggested-action):not(.titlebutton) label {
+  color: {{fg2}};
+}
+
 filechooser button:not(.suggested-action):not(.titlebutton):hover,
+window.dialog headerbar button:not(.suggested-action):not(.titlebutton):hover {
+  background-color: {{elevated}};
+  color: {{fg}};
+  border-color: alpha({{accent}}, 0.45);
+}
+
+filechooser button:not(.suggested-action):not(.titlebutton):hover label,
+window.dialog headerbar button:not(.suggested-action):not(.titlebutton):hover label {
+  color: {{fg}};
+}
+
+filechooser button:not(.suggested-action):not(.titlebutton):checked,
+filechooser button:not(.suggested-action):not(.titlebutton):active,
 filechooser pathbar button:checked,
-window.dialog headerbar button:not(.suggested-action):not(.titlebutton):hover { border-color: {{accent}}; }
+filechooser pathbar button:active,
+window.dialog headerbar button:not(.suggested-action):not(.titlebutton):checked,
+window.dialog headerbar button:not(.suggested-action):not(.titlebutton):active {
+  background-color: alpha({{accent}}, 0.14);
+  background-image: none;
+  border-color: alpha({{accent}}, 0.75);
+  color: {{fg}};
+  box-shadow: none;
+}
 
 filechooser treeview header button:not(.suggested-action):not(.titlebutton) {
   background-color: {{surface}};
   background-image: none;
   color: {{fg2}};
+  font-size: 12px;
   border-color: {{border}};
   border-radius: 0;
   border-width: 0 1px 1px 0;
+  padding: 5px 10px;
   box-shadow: none;
 }
 
-window button.suggested-action label { color: {{on_accent}}; }
-window button.suggested-action:disabled label { color: {{fg3}}; }
+filechooser treeview header button:not(.suggested-action):not(.titlebutton):hover {
+  background-color: {{elevated}};
+  color: {{fg}};
+}
 
-filechooser actionbar > revealer > box { border-top: 1px solid {{border}}; }
+filechooser actionbar > revealer > box {
+  background-color: {{bg1}};
+  border-top: 1px solid alpha({{overlay}}, 0.08);
+  padding: 8px 12px;
+}
+
+filechooser paned > separator {
+  background-color: alpha({{overlay}}, 0.08);
+}
 
 check:not(:checked),
 radio:not(:checked) {
@@ -220,3 +525,5 @@ radio:not(:checked) {
 
 scrollbar { background-color: transparent; border-color: transparent; }
 scrollbar slider { background-color: {{faint}}; }
+scrollbar slider:hover { background-color: {{fg3}}; }
+scrollbar slider:active { background-color: {{accent}}; }

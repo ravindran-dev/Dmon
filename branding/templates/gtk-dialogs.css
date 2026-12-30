@@ -172,17 +172,22 @@ window.thunar .standard-view {
 }
 
 window.thunar .shortcuts-pane treeview.view:selected,
-window.thunar .tree-pane treeview.view:selected {
+window.thunar .shortcuts-pane treeview.view:selected:backdrop,
+window.thunar .tree-pane treeview.view:selected,
+window.thunar .tree-pane treeview.view:selected:backdrop {
   background-color: {{elevated}};
   color: {{fg}};
 }
 
 window.thunar .view:selected,
 window.thunar .view:selected:focus,
+window.thunar .view:selected:backdrop,
 window.thunar iconview.view.cell:selected,
 window.thunar iconview.view.cell:selected:focus,
+window.thunar iconview.view.cell:selected:backdrop,
 window.thunar treeview.view:selected,
-window.thunar treeview.view:selected:focus {
+window.thunar treeview.view:selected:focus,
+window.thunar treeview.view:selected:backdrop {
   background: {{accent}};
   color: {{on_accent}};
   text-shadow: none;

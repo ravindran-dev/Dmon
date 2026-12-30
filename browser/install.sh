@@ -26,6 +26,7 @@ echo "To enable the page in Firefox (once, needs root because the add-on is unsi
 echo "  sudo install -Dm644 $data/dmon-newtab.xpi /usr/lib/firefox/browser/extensions/dmon-newtab@dmon.local.xpi"
 echo "then restart Firefox and enable 'Dmon New Tab' in about:addons."
 
-if [[ -d ${CHROME_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}/google-chrome || -d $data/chrome-newtab ]]; then
+cfg_home="${CHROME_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}"
+if [[ -d $cfg_home/google-chrome || -d $cfg_home/BraveSoftware/Brave-Browser || -d $cfg_home/chromium || -d $data/chrome-newtab ]]; then
   DMON="$dmon" bash "$here/install-chrome.sh"
 fi

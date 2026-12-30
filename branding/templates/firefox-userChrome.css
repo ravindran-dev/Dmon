@@ -112,9 +112,15 @@
   --panel-border-color: var(--dmon-border) !important;
 }
 
+:root,
+#main-window,
 #navigator-toolbox {
-  background: var(--dmon-bg0) !important;
-  border-bottom: 1px solid var(--dmon-border) !important;
+  background-color: transparent !important;
+}
+
+#navigator-toolbox {
+  background: color-mix(in srgb, var(--dmon-bg0) 58%, transparent) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--dmon-border) 65%, transparent) !important;
 }
 
 #navigator-toolbox:not([fullscreenShouldAnimate]) {
@@ -122,12 +128,12 @@
 }
 
 #TabsToolbar, #TabsToolbar-customization-target {
-  background: var(--dmon-bg0) !important;
+  background: transparent !important;
   color: var(--dmon-fg2) !important;
 }
 
 #nav-bar, #PersonalToolbar {
-  background: var(--dmon-bg1) !important;
+  background: color-mix(in srgb, var(--dmon-bg1) 64%, transparent) !important;
   color: var(--dmon-fg) !important;
 }
 
@@ -143,12 +149,12 @@
 }
 
 .tabbrowser-tab:not([selected]):hover .tab-background {
-  background: color-mix(in srgb, var(--dmon-fg2) 12%, var(--dmon-bg0)) !important;
+  background: color-mix(in srgb, var(--dmon-fg2) 16%, transparent) !important;
 }
 
 .tabbrowser-tab[selected] .tab-background {
-  background: var(--dmon-tab) !important;
-  outline: 1px solid var(--dmon-border) !important;
+  background: color-mix(in srgb, var(--dmon-tab) 72%, transparent) !important;
+  outline: 1px solid color-mix(in srgb, var(--dmon-border) 75%, transparent) !important;
   outline-offset: -1px !important;
   border-bottom: 2px solid var(--dmon-accent) !important;
 }

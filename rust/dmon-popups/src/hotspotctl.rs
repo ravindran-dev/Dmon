@@ -889,6 +889,21 @@ fn facts(concurrent: bool, channel: Option<u32>, clients: &[Device]) -> Facts {
     }
 }
 
+/// Current connected clients with saved aliases applied, without writing usage.
+/// Returns `None` when no hotspot is active.
+pub fn connected_clients() -> Option<Vec<Device>> {
+    hotspot_interface()?;
+    let mut devices = connected(None);
+    if let Ok(db) = history() {
+        for device in &mut devices {
+            if let Some(name) = known_name(&db, &device.mac).filter(|n| n != NO_NAME) {
+                device.name = name;
+            }
+        }
+    }
+    Some(devices)
+}
+
 /// Count data and look for trouble while the panel is closed.
 pub fn check() -> Option<Vec<Advice>> {
     let interface = hotspot_interface()?;

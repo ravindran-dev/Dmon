@@ -26,7 +26,6 @@ kitty/foot/btop/fastfetch, wallpapers, rebranded installer and docs, tests.
 - `netspeed` gauge and AI-usage provider colours are intentionally not themed
   (data-viz / third-party brand colours).
 - Frost (light) themes the shell, but GTK/Qt apps follow their own GTK theme.
-- `hotspot.rasi` (rofi) is not templated yet.
 
 ## Measurements (2026-12-05, i5-13420H, 1920x1080, Void)
 | | before (GRAPHITE, long-running) | after (fresh start) |

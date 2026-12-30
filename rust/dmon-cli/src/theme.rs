@@ -225,6 +225,7 @@ fn targets(t: &Theme) -> Vec<(&'static str, PathBuf, &'static str)> {
         ("btop.theme", cfg.join("btop/themes/dmon.theme"), "btop"),
         ("hyprlock-colors.conf", sway.join("graphite/dmon-colors.conf"), "hyprlock"),
         ("swaylock.conf", cfg.join("swaylock/config"), "swaylock"),
+        ("rofi-hotspot.rasi", sway.join("waybar/hotspot.rasi"), "rofi"),
         ("fastfetch.jsonc", cfg.join("fastfetch/dmon.jsonc"), "fastfetch"),
     ]
 }
@@ -339,7 +340,7 @@ fn render_files(t: &Theme, dry: bool, coloured: impl FnOnce()) -> Result<Vec<Pat
         written.extend(marks);
         return Ok(written);
     }
-    panel_marks(&marks)?;
+    panel_marks(&marks, t)?;
     codex_icon(t)?;
     gaming_icon();
     firefox_styles(t, &extra)?;
@@ -416,13 +417,15 @@ fn codex_icon(t: &Theme) -> Result<(), String> {
     put(&theme_out().join("codex.svg"), &svg)
 }
 
-/// The Dmon lion for the panel button. It keeps its own colours on every
-/// theme; the open hub is shown by the button's background, not the lion.
-fn panel_marks([mark, active]: &[PathBuf; 2]) -> Result<(), String> {
+/// The Dmon lion for the panel button: keep its silver/black artwork and tint
+/// the lime border lines to match the active theme's accent colour.
+fn panel_marks([mark, active]: &[PathBuf; 2], t: &Theme) -> Result<(), String> {
     let path = data().join("assets/brand/svg/dmon-mark-small.svg");
     let master = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    put(mark, &master)?;
-    put(active, &master)
+    let accent = t.color("accent");
+    let tinted = Regex::new(r"(?i)#B7F907").expect("static regex").replace_all(&master, accent);
+    put(mark, &tinted)?;
+    put(active, &tinted)
 }
 
 /// The lime of the Gaming Hub artwork: like every app icon, it stays the same on every theme.
@@ -722,9 +725,11 @@ pub fn match_apps(t: &Theme, quiet: bool) {
 
 const FIREFOX_MARK: &str = "// set by dmon";
 const FIREFOX_FORCED: &str = "user_pref(\"ui.systemUsesDarkTheme\",";
-const FIREFOX_PREFS: [(&str, &str); 6] = [
+const FIREFOX_PREFS: [(&str, &str); 8] = [
     ("layout.css.prefers-color-scheme.content-override", "2"),
     ("toolkit.legacyUserProfileCustomizations.stylesheets", "true"),
+    ("widget.transparent-windows", "true"),
+    ("browser.tabs.allow_transparent_browser", "true"),
     ("browser.newtabpage.activity-stream.feeds.section.topstories", "false"),
     ("browser.newtabpage.activity-stream.feeds.system.topstories", "false"),
     ("browser.newtabpage.activity-stream.showSponsored", "false"),

@@ -219,6 +219,62 @@ impl Preferences {
     }
 }
 
+fn hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
+    let h = hex.strip_prefix('#')?;
+    if h.len() != 6 {
+        return None;
+    }
+    Some((
+        u8::from_str_radix(&h[0..2], 16).ok()?,
+        u8::from_str_radix(&h[2..4], 16).ok()?,
+        u8::from_str_radix(&h[4..6], 16).ok()?,
+    ))
+}
+
+/// Render the lion mark and recolour only its lime border/highlight pixels to `accent`,
+/// preserving pixel luminance and alpha so the silver/black artwork stays crisp.
+fn tinted_mark_surface(svg: &str, size: i32, scale: i32, (ar, ag, ab): (u8, u8, u8)) -> Option<cairo::Surface> {
+    use gtk::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
+    let loader = PixbufLoader::with_type("svg").ok()?;
+    loader.set_size(size * scale, size * scale);
+    let written = loader.write(svg.as_bytes());
+    loader.close().ok()?;
+    written.ok()?;
+    let pb = loader.pixbuf()?.add_alpha(false, 0, 0, 0).ok()?;
+    let (w, h, stride) = (pb.width() as usize, pb.height() as usize, pb.rowstride() as usize);
+    let src = pb.read_pixel_bytes();
+    let max_a = ar.max(ag).max(ab).max(1) as f64;
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let si = y * stride + x * 4;
+            let di = (y * w + x) * 4;
+            let [r, g, b, a] = [src[si], src[si + 1], src[si + 2], src[si + 3]];
+            out[di + 3] = a;
+            let (rf, gf, bf) = (r as f64, g as f64, b as f64);
+            // Match the lion's yellow-green border/eye/mouth glow (high R & G over B).
+            let chroma = rf.min(gf) - bf;
+            if a > 8 && chroma > 12.0 && gf >= rf - 25.0 {
+                let strength = ((chroma - 12.0) / 55.0).clamp(0.0, 1.0);
+                let lum = (0.299 * rf + 0.587 * gf + 0.114 * bf).clamp(0.0, 255.0);
+                let gain = lum / max_a;
+                let tr = (ar as f64 * gain).clamp(0.0, 255.0);
+                let tg = (ag as f64 * gain).clamp(0.0, 255.0);
+                let tb = (ab as f64 * gain).clamp(0.0, 255.0);
+                out[di] = (rf + (tr - rf) * strength).round() as u8;
+                out[di + 1] = (gf + (tg - gf) * strength).round() as u8;
+                out[di + 2] = (bf + (tb - bf) * strength).round() as u8;
+            } else {
+                out[di] = r;
+                out[di + 1] = g;
+                out[di + 2] = b;
+            }
+        }
+    }
+    let tinted = Pixbuf::from_bytes(&glib::Bytes::from_owned(out), Colorspace::Rgb, true, 8, w as i32, h as i32, (w * 4) as i32);
+    tinted.create_surface(scale, None::<&gdk::Window>)
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Palette {
     id: String,
@@ -1985,10 +2041,17 @@ impl Hub {
 
     // ---- appearance ----
 
-    /// The Dmon lion in its own colours; at this size the full drawing reads.
+    /// The Dmon lion with its lime border lines tinted to the active theme accent.
     fn load_mark(&self) {
         let svg = std::fs::read_to_string(data_dir().join("assets/brand/svg/dmon-mark.svg")).unwrap_or_default();
-        match symbols::svg_surface(&svg, 58, self.scale) {
+        let accent = self
+            .palette
+            .borrow()
+            .colors
+            .get("accent")
+            .and_then(|h| hex_rgb(h))
+            .unwrap_or((0xB8, 0xF5, 0x3D));
+        match tinted_mark_surface(&svg, 58, self.scale, accent) {
             Some(mark) => self.logo.set_from_surface(Some(&mark)),
             None => self.logo.set_from_icon_name(Some("view-grid-symbolic"), gtk::IconSize::Dialog),
         }
