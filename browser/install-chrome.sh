@@ -20,7 +20,8 @@ write_file() {
 }
 
 install -m644 "$here/newtab/"{newtab.js,newtab.css} "$extension/"
-install -m644 "$here/../assets/brand/png/app-icon/"{dmon-48.png,dmon-128.png} "$extension/"
+install -m644 "$here/../assets/brand/png/mark/dmon-mark-48.png" "$extension/dmon-48.png"
+install -m644 "$here/../assets/brand/png/mark/dmon-mark-128.png" "$extension/dmon-128.png"
 install -m755 "$here/chrome/theme-host.sh" "$data/chrome-theme-host"
 ln -sf "$dmon" "$data/dmon-browser-host"
 

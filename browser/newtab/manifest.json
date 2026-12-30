@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Dmon New Tab",
-  "version": "2.3.0",
+  "version": "2.3.6",
   "description": "The Dmon Desktop new-tab page and live browser theme. Adapts automatically to the active Dmon theme.",
   "browser_specific_settings": { "gecko": { "id": "dmon-newtab@dmon.local" } },
   "background": { "scripts": ["bg.js", "download-progress.js"] },

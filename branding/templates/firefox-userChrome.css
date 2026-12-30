@@ -142,35 +142,215 @@
   border-top: 0 !important;
 }
 
+/* Sculpted floating pill tabs */
+#TabsToolbar {
+  padding-inline: 6px !important;
+}
+
+.tabbrowser-tab {
+  padding-inline: 3px !important;
+}
+
+.tabbrowser-tab::before,
+.tabbrowser-tab::after {
+  display: none !important;
+}
+
+.tab-content {
+  padding-inline: 12px !important;
+}
+
 .tab-background {
-  border-radius: 9px !important;
-  margin-block: 4px !important;
-  border: 0 !important;
+  border-radius: 999px !important;
+  margin-block: 5px !important;
+  margin-inline: 1px !important;
+  border: 1px solid color-mix(in srgb, var(--dmon-border) 38%, transparent) !important;
+  background: color-mix(in srgb, var(--dmon-surface) 32%, transparent) !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 160ms ease !important;
 }
 
 .tabbrowser-tab:not([selected]):hover .tab-background {
-  background: color-mix(in srgb, var(--dmon-fg2) 16%, transparent) !important;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dmon-fg2) 16%, var(--dmon-surface)) 0%,
+    color-mix(in srgb, var(--dmon-surface) 62%, transparent) 100%
+  ) !important;
+  border-color: color-mix(in srgb, var(--dmon-fg3) 45%, var(--dmon-border)) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dmon-fg) 7%, transparent) !important;
 }
 
 .tabbrowser-tab[selected] .tab-background {
-  background: color-mix(in srgb, var(--dmon-tab) 72%, transparent) !important;
-  outline: 1px solid color-mix(in srgb, var(--dmon-border) 75%, transparent) !important;
-  outline-offset: -1px !important;
-  border-bottom: 2px solid var(--dmon-accent) !important;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--dmon-accent) 26%, var(--dmon-tab)) 0%,
+    color-mix(in srgb, var(--dmon-tab) 94%, var(--dmon-bg1)) 55%,
+    color-mix(in srgb, var(--dmon-accent) 12%, var(--dmon-tab)) 100%
+  ) !important;
+  border: 1px solid color-mix(in srgb, var(--dmon-accent) 78%, var(--dmon-fg)) !important;
+  outline: 0 !important;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dmon-fg) 18%, transparent),
+    inset 0 -1px 0 color-mix(in srgb, var(--dmon-accent) 16%, transparent),
+    0 3px 14px -4px color-mix(in srgb, var(--dmon-accent) 55%, transparent) !important;
 }
 
-.tab-label { color: var(--dmon-fg2) !important; }
+.tabbrowser-tab[selected]:hover .tab-background {
+  border-color: var(--dmon-accent) !important;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dmon-fg) 22%, transparent),
+    0 4px 16px -4px color-mix(in srgb, var(--dmon-accent) 68%, transparent) !important;
+}
+
+.tab-context-line {
+  margin-inline: 16px !important;
+  height: 2px !important;
+  border-radius: 999px !important;
+}
+
+.tab-icon-stack {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 22px !important;
+  height: 22px !important;
+  margin-inline-end: 8px !important;
+  border-radius: 50% !important;
+  background: color-mix(in srgb, var(--dmon-surface) 75%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--dmon-border) 48%, transparent) !important;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease !important;
+}
+
+.tabbrowser-tab[pinned] .tab-icon-stack {
+  margin-inline-end: 0 !important;
+}
+
+.tabbrowser-tab:not([selected]):hover .tab-icon-stack {
+  background: color-mix(in srgb, var(--dmon-elevated) 90%, transparent) !important;
+  border-color: color-mix(in srgb, var(--dmon-fg3) 45%, var(--dmon-border)) !important;
+}
+
+.tabbrowser-tab[selected] .tab-icon-stack {
+  background: color-mix(in srgb, var(--dmon-accent) 16%, var(--dmon-elevated)) !important;
+  border-color: color-mix(in srgb, var(--dmon-accent) 52%, var(--dmon-border)) !important;
+  box-shadow: 0 0 8px -3px color-mix(in srgb, var(--dmon-accent) 55%, transparent) !important;
+}
+
+.tab-icon-image,
+.tab-throbber {
+  width: 14px !important;
+  height: 14px !important;
+  margin: 0 !important;
+  border-radius: 3px !important;
+}
+
+.tab-icon-overlay {
+  border-radius: 50% !important;
+}
+
+.tab-close-button {
+  border-radius: 999px !important;
+  padding: 4px !important;
+  width: 20px !important;
+  height: 20px !important;
+  margin-inline-end: -2px !important;
+  opacity: 0.55 !important;
+  transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease !important;
+}
+
+.tabbrowser-tab[selected] .tab-close-button,
+.tabbrowser-tab:hover .tab-close-button {
+  opacity: 0.85 !important;
+}
+
+.tab-close-button:hover {
+  opacity: 1 !important;
+  background-color: color-mix(in srgb, var(--dmon-accent) 26%, var(--dmon-elevated)) !important;
+  color: var(--dmon-fg) !important;
+}
+
+#tabs-newtab-button, #new-tab-button {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 4px !important;
+  margin-inline-start: 2px !important;
+  align-self: center !important;
+}
+
+#tabs-newtab-button > .toolbarbutton-icon,
+#new-tab-button > .toolbarbutton-icon {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 6px !important;
+  border-radius: 50% !important;
+  border: 1px solid color-mix(in srgb, var(--dmon-border) 55%, transparent) !important;
+  background: color-mix(in srgb, var(--dmon-surface) 48%, transparent) !important;
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease !important;
+}
+
+#tabs-newtab-button:hover > .toolbarbutton-icon,
+#new-tab-button:hover > .toolbarbutton-icon {
+  border-color: color-mix(in srgb, var(--dmon-accent) 70%, var(--dmon-border)) !important;
+  background: color-mix(in srgb, var(--dmon-accent) 20%, var(--dmon-elevated)) !important;
+  box-shadow: 0 2px 10px -3px color-mix(in srgb, var(--dmon-accent) 55%, transparent) !important;
+}
+
+.tab-label {
+  color: color-mix(in srgb, var(--dmon-fg2) 86%, transparent) !important;
+  letter-spacing: 0.01em !important;
+  transition: color 150ms ease !important;
+}
+.tabbrowser-tab:not([selected]):hover .tab-label {
+  color: var(--dmon-fg) !important;
+}
 .tabbrowser-tab[selected] .tab-label {
   color: var(--dmon-tab-text) !important;
   font-weight: 600;
 }
 
+/* Polished pill URL bar & results panel */
+#nav-bar {
+  padding-inline: 6px !important;
+  padding-block: 3px !important;
+}
+
+#nav-bar toolbarbutton > .toolbarbutton-icon,
+#nav-bar toolbarbutton > .toolbarbutton-badge-stack {
+  border-radius: 999px !important;
+  transition: background-color 150ms ease, box-shadow 150ms ease !important;
+}
+
+#nav-bar toolbarbutton:hover:not([disabled="true"]) > .toolbarbutton-icon,
+#nav-bar toolbarbutton:hover:not([disabled="true"]) > .toolbarbutton-badge-stack {
+  background-color: color-mix(in srgb, var(--dmon-accent) 14%, var(--dmon-elevated)) !important;
+}
+
 /* Nova uses the class selector. Keep the former ID for older Firefox builds. */
 #urlbar .urlbar-background, #urlbar-background {
-  background-color: var(--dmon-field) !important;
+  background-color: color-mix(in srgb, var(--dmon-field) 86%, transparent) !important;
+  border-radius: 999px !important;
+  border: 1px solid color-mix(in srgb, var(--dmon-border) 72%, transparent) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--dmon-fg) 8%, transparent) !important;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease !important;
+}
+#urlbar:not([open]):hover :is(.urlbar-background, #urlbar-background) {
+  border-color: color-mix(in srgb, var(--dmon-accent) 45%, var(--dmon-border)) !important;
 }
 #urlbar:is([focused], [open], [popover-open]) :is(.urlbar-background, #urlbar-background) {
   background-color: var(--dmon-field-focus) !important;
+  border-color: color-mix(in srgb, var(--dmon-accent) 78%, var(--dmon-border)) !important;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--dmon-accent) 18%, transparent),
+    0 10px 26px -12px color-mix(in srgb, var(--dmon-accent) 45%, transparent) !important;
+}
+#urlbar[open] :is(.urlbar-background, #urlbar-background) {
+  border-radius: 20px !important;
 }
 
 #urlbar { --dmon-url-text: var(--dmon-field-text); --dmon-url-bg: var(--dmon-field); }
@@ -186,12 +366,70 @@
 }
 
 .urlbarView {
-  background: var(--dmon-elevated) !important;
+  background: transparent !important;
   color: var(--dmon-panel-text) !important;
+  padding: 2px 6px 6px !important;
+}
+.urlbarView-row {
+  border-radius: 12px !important;
+  overflow: hidden !important;
+}
+.urlbarView-row[selected] > .urlbarView-row-inner,
+.urlbarView-row:hover > .urlbarView-row-inner {
+  background: color-mix(in srgb, var(--dmon-accent) 18%, var(--dmon-elevated)) !important;
+  border-radius: 12px !important;
+}
+
+/* Pill-chip bookmarks bar */
+#PersonalToolbar {
+  padding: 3px 10px 6px !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--dmon-border) 48%, transparent) !important;
+}
+#PlacesToolbarItems {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+#PersonalToolbar toolbarbutton.bookmark-item,
+#PersonalToolbar #OtherBookmarks {
+  border-radius: 999px !important;
+  padding: 3px 10px !important;
+  margin-inline: 0 !important;
+  background: color-mix(in srgb, var(--dmon-surface) 44%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--dmon-border) 38%, transparent) !important;
+  color: color-mix(in srgb, var(--dmon-fg2) 92%, transparent) !important;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease !important;
+}
+#PersonalToolbar toolbarbutton.bookmark-item .toolbarbutton-icon,
+#PersonalToolbar #OtherBookmarks .toolbarbutton-icon {
+  width: 14px !important;
+  height: 14px !important;
+  margin-inline-end: 6px !important;
+  border-radius: 4px !important;
+}
+#PersonalToolbar toolbarbutton.bookmark-item:hover,
+#PersonalToolbar #OtherBookmarks:hover {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--dmon-accent) 18%, var(--dmon-elevated)) 0%,
+    color-mix(in srgb, var(--dmon-surface) 92%, transparent) 100%
+  ) !important;
+  border-color: color-mix(in srgb, var(--dmon-accent) 55%, var(--dmon-border)) !important;
+  color: var(--dmon-fg) !important;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--dmon-fg) 10%, transparent),
+    0 2px 10px -4px color-mix(in srgb, var(--dmon-accent) 45%, transparent) !important;
+}
+
+/* Sidebar rail & panel styling */
+sidebar-main {
+  background: color-mix(in srgb, var(--dmon-bg1) 72%, transparent) !important;
+  border-inline-end: 1px solid color-mix(in srgb, var(--dmon-border) 50%, transparent) !important;
 }
 
 menupopup, panel, .menupopup-arrowscrollbox {
   --panel-background: var(--dmon-elevated);
+  --panel-border-radius: 16px !important;
 }
 /* Menus paint an inner box in the system's Menu colours over their own background.
  * Drop-down lists of web pages keep the colours the page gives them. */
@@ -210,6 +448,7 @@ menupopup:not(#ContentSelectDropdown *) menuseparator::before { border-color: va
 tooltip {
   background: var(--dmon-elevated) !important;
   color: var(--dmon-panel-text) !important;
+  border-radius: 10px !important;
 }
 /* Firefox draws the menu in an inner box: a second one here showed as a frame. */
 menupopup:not(#ContentSelectDropdown *) {
@@ -217,7 +456,11 @@ menupopup:not(#ContentSelectDropdown *) {
   color: var(--dmon-panel-text) !important;
   border: 0 !important;
   --panel-border-color: transparent !important;
-  --panel-border-radius: 10px !important;
+  --panel-border-radius: 16px !important;
+}
+menuitem, menu, .subviewbutton {
+  border-radius: 10px !important;
+  margin-inline: 4px !important;
 }
 menuitem:hover, menu:hover, .subviewbutton:hover {
   background: color-mix(in srgb, var(--dmon-accent) 18%, var(--dmon-elevated)) !important;
