@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Dmon Files
+Comment=Browse files, drives and shares
+Exec=dmon-files %U
+TryExec=dmon-files
+Icon=dmon-files
+Terminal=false
+Categories=System;FileManager;
+MimeType=inode/directory;
+StartupNotify=true

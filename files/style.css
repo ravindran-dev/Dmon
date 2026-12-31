@@ -1,13 +1,14 @@
-@define-color df_bg0 #090b0e;
-@define-color df_surface #181d24;
-@define-color df_elevated #222831;
-@define-color df_border #2a323c;
-@define-color df_fg #f4f6f8;
-@define-color df_fg2 #a4adb8;
-@define-color df_accent #b8f53d;
-@define-color df_on_accent #0b1003;
-@define-color df_canvas #101419;
-@define-color df_sidebar #181d24;
+@define-color df_bg0 #09090d;
+@define-color df_surface #12121a;
+@define-color df_elevated #1a1b24;
+@define-color df_border #282a34;
+@define-color df_fg #f2f4f1;
+@define-color df_fg2 #a2a99f;
+@define-color df_accent #86ef4d;
+@define-color df_on_accent #0b1108;
+@define-color df_canvas #0b0b10;
+@define-color df_sidebar #101117;
+@define-color df_cyan #00f0ff;
 
 window.dmon-files,
 headerbar.files-titlebar {
@@ -17,30 +18,52 @@ headerbar.files-titlebar {
     font-size: 14px;
     text-shadow: none;
 }
+window.dmon-files {
+    border: 1px solid alpha(@df_accent, 0.55);
+    border-radius: 12px;
+    box-shadow: 0 0 18px alpha(@df_accent, 0.10), inset 0 0 0 1px alpha(@df_fg, 0.025);
+}
 headerbar.files-titlebar {
     border: 0;
-    padding: 0 7px 0 0;
-    min-height: 46px;
-    box-shadow: none;
+    border-bottom: 1px solid alpha(@df_border, 0.95);
+    border-radius: 11px 11px 0 0;
+    padding: 0 10px 0 0;
+    min-height: 52px;
+    background-image: linear-gradient(to bottom, alpha(#1b1c24, 0.98), alpha(@df_surface, 0.96));
+    box-shadow: inset 0 1px alpha(@df_fg, 0.045);
 }
 .files-titlebar .sidebar-header {
-    padding: 4px 7px;
-    background: @df_sidebar;
-    border-right: 1px solid alpha(@df_border, 0.52);
+    padding: 5px 11px;
+    background: alpha(@df_sidebar, 0.96);
+    border-right: 1px solid alpha(@df_border, 0.75);
 }
-.files-titlebar .brand { font-weight: 700; }
-.files-titlebar .toolbar { padding: 4px 6px; }
+.files-titlebar .brand {
+    color: @df_accent;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+}
+.files-titlebar .toolbar { padding: 5px 8px; }
 .files-titlebar button.titlebutton {
-    background: mix(@df_canvas, @df_fg, 0.08);
+    background: alpha(@df_fg, 0.055);
     color: @df_fg;
-    border: none;
+    border: 1px solid alpha(@df_border, 0.72);
     border-radius: 999px;
     padding: 0;
-    min-width: 24px;
-    min-height: 24px;
+    min-width: 27px;
+    min-height: 27px;
     box-shadow: none;
 }
-.files-titlebar button.titlebutton:hover { background: @df_elevated; }
+.files-titlebar button.titlebutton:hover {
+    color: @df_accent;
+    background: alpha(@df_accent, 0.10);
+    border-color: alpha(@df_accent, 0.35);
+}
+.files-titlebar button.titlebutton.close:hover {
+    color: #fff;
+    background: #d94755;
+    border-color: #d94755;
+}
 
 .dmon-files scrolledwindow,
 .dmon-files viewport,
@@ -58,19 +81,19 @@ headerbar.files-titlebar {
 .dmon-files separator {
     min-height: 1px;
     min-width: 1px;
-    background: alpha(@df_border, 0.8);
+    background: alpha(@df_border, 0.68);
 }
 .dmon-files .sidebar-scroll {
-    background: @df_sidebar;
-    border-right: 1px solid alpha(@df_border, 0.52);
+    background: alpha(@df_sidebar, 0.96);
+    border-right: 1px solid alpha(@df_border, 0.78);
 }
-.dmon-files .files-sidebar { padding: 5px 6px; }
-.dmon-files .browser { padding: 12px 13px; }
+.dmon-files .files-sidebar { padding: 12px 9px; }
+.dmon-files .browser { padding: 16px 18px; }
 .dmon-files .details-scroll {
-    border-left: 1px solid alpha(@df_border, 0.8);
-    background: @df_surface;
+    border-left: 1px solid alpha(@df_border, 0.82);
+    background: alpha(@df_surface, 0.84);
 }
-.dmon-files .details { padding: 13px; }
+.dmon-files .details { padding: 17px; }
 
 .dmon-files button,
 .files-titlebar button.toolbar-icon,
@@ -78,27 +101,31 @@ headerbar.files-titlebar {
     background: transparent;
     color: @df_fg;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 9px;
     box-shadow: none;
     text-shadow: none;
     outline: 0;
     padding: 3px 7px;
 }
-.dmon-files button.tool { min-width: 16px; min-height: 24px; }
+.dmon-files button.tool { min-width: 18px; min-height: 28px; }
 .files-titlebar button.toolbar-icon {
-    margin: 0;
+    margin: 0 2px;
     padding: 0;
-    min-width: 30px;
-    min-height: 30px;
-    border-radius: 999px;
+    min-width: 34px;
+    min-height: 34px;
+    border-radius: 11px;
 }
 .dmon-files button image,
 .files-titlebar button image { color: @df_fg; }
 .dmon-files button:hover,
 .files-titlebar button.crumb:hover {
-    background: alpha(@df_fg, 0.08);
+    background: alpha(@df_fg, 0.075);
+    border-color: alpha(@df_border, 0.75);
 }
-.files-titlebar button.toolbar-icon:hover { background: alpha(@df_fg, 0.13); }
+.files-titlebar button.toolbar-icon:hover {
+    background: alpha(@df_accent, 0.095);
+    border-color: alpha(@df_accent, 0.27);
+}
 .dmon-files button:focus,
 .files-titlebar button.toolbar-icon:focus,
 .files-titlebar button.crumb:focus {
@@ -107,68 +134,80 @@ headerbar.files-titlebar {
 }
 .dmon-files button:disabled, .files-titlebar button:disabled { opacity: 0.4; }
 .dmon-files button.place {
-    border-radius: 7px;
-    padding: 5px 10px;
-    min-height: 23px;
+    border-radius: 9px;
+    padding: 7px 11px;
+    min-height: 26px;
 }
 .dmon-files button.place.current,
 .dmon-files flowboxchild:selected,
 .files-titlebar button.toolbar-icon:checked {
-    background: mix(@df_sidebar, @df_accent, 0.11);
+    color: @df_accent;
+    background: alpha(@df_accent, 0.12);
+    border-color: alpha(@df_accent, 0.42);
+    box-shadow: inset 0 0 0 1px alpha(@df_accent, 0.04), 0 0 13px alpha(@df_accent, 0.07);
 }
-.files-titlebar button.toolbar-icon:checked:hover { background: mix(@df_sidebar, @df_accent, 0.20); }
+.files-titlebar button.toolbar-icon:checked:hover { background: alpha(@df_accent, 0.17); }
 
 .files-titlebar .breadcrumbs,
 .files-titlebar entry {
     color: @df_fg;
-    background: mix(@df_canvas, @df_fg, 0.095);
-    border: 1px solid transparent;
-    border-radius: 8px;
-    min-height: 28px;
+    background: alpha(@df_fg, 0.045);
+    border: 1px solid alpha(@df_border, 0.8);
+    border-radius: 10px;
+    min-height: 32px;
     box-shadow: none;
 }
-.files-titlebar .breadcrumbs { padding: 0 2px; }
-.files-titlebar .breadcrumbs .current { font-weight: 700; }
+.files-titlebar .breadcrumbs { padding: 0 5px; }
+.files-titlebar .breadcrumbs .current { color: @df_accent; font-weight: 700; }
 .files-titlebar .view-switcher { padding: 0 2px; }
 .files-titlebar .view-switcher separator { margin: 5px 2px; }
-.files-titlebar entry { padding: 1px 8px; caret-color: @df_fg; }
-.files-titlebar entry:focus { border-color: alpha(@df_accent, 0.6); }
+.files-titlebar entry { padding: 2px 10px; caret-color: @df_accent; }
+.files-titlebar entry:focus {
+    background: alpha(@df_surface, 0.98);
+    border-color: alpha(@df_accent, 0.72);
+    box-shadow: 0 0 0 2px alpha(@df_accent, 0.10);
+}
 .files-titlebar entry image,
 .files-titlebar entry placeholder { color: @df_fg2; }
 .files-titlebar entry placeholder { opacity: 1; }
 .files-titlebar entry selection { color: @df_on_accent; background: @df_accent; }
 
-.dmon-files .empty { padding: 46px 14px; color: @df_fg2; }
+.dmon-files .empty { padding: 54px 16px; color: @df_fg2; }
 .dmon-files flowboxchild {
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 13px;
     color: @df_fg;
     padding: 0;
     outline: 0;
 }
-.dmon-files .file-tile { border-radius: 6px; }
+.dmon-files .file-tile { border-radius: 11px; }
 .dmon-files .file-tile:hover {
-    background: alpha(@df_fg, 0.11);
-    border-color: mix(@df_border, @df_fg, 0.28);
+    background: alpha(@df_fg, 0.045);
+    border-color: alpha(@df_fg, 0.095);
 }
 .dmon-files .file-tile:selected:hover {
-    background: mix(@df_sidebar, @df_accent, 0.19);
-    border-color: alpha(@df_accent, 0.55);
+    background: alpha(@df_accent, 0.15);
+    border-color: alpha(@df_accent, 0.58);
 }
-.dmon-files flowboxchild:focus { border-color: alpha(@df_accent, 0.75); }
-.dmon-files .drag-highlight { outline: 2px solid @df_accent; }
+.dmon-files flowboxchild:focus { border-color: alpha(@df_accent, 0.78); }
+.dmon-files .drag-highlight {
+    outline: 2px solid @df_accent;
+    background: alpha(@df_accent, 0.09);
+}
 .dmon-files flowbox rubberband {
     background: alpha(@df_accent, 0.13);
     border: 1px solid @df_accent;
 }
-.dmon-files .tiles .file-item { padding: 3px 3px 1px; }
-.dmon-files .rows .file-item { padding: 0 7px; }
-.dmon-files .file-name { font-size: 14px; }
-.dmon-files .file-item .muted { font-size: 12px; }
+.dmon-files .tiles .file-item { padding: 8px 5px 5px; }
+.dmon-files .rows .file-item { padding: 4px 9px; }
+.dmon-files .file-name { font-size: 14px; font-weight: 500; }
+.dmon-files .file-item .muted { color: #879084; font-size: 12px; }
 .dmon-files .details-title { font-size: 18px; font-weight: 700; }
 .dmon-files .preview-hero { padding: 0 2px 4px; }
 .dmon-files button.tag {
-    background: mix(@df_surface, @df_accent, 0.13);
+    color: @df_accent;
+    background: alpha(@df_accent, 0.11);
+    border: 1px solid alpha(@df_accent, 0.22);
     border-radius: 999px;
     padding: 3px 8px;
 }
@@ -182,20 +221,23 @@ headerbar.files-titlebar {
 .dmon-files switch slider { background: @df_fg2; border: 0; box-shadow: none; }
 .dmon-files switch:checked slider { background: @df_on_accent; }
 .dmon-files scrollbar slider {
-    background: mix(@df_border, @df_fg2, 0.4);
-    border: 2px solid transparent;
+    background: alpha(@df_fg2, 0.38);
+    border: 2px solid @df_canvas;
     border-radius: 8px;
-    min-width: 6px;
-    min-height: 30px;
+    min-width: 7px;
+    min-height: 34px;
 }
+.dmon-files scrollbar slider:hover { background: alpha(@df_accent, 0.62); }
 
 menu.dmon-files-menu,
 dialog.dmon-files-dialog,
 .dmon-files-dialog headerbar {
-    background: @df_surface;
+    background: alpha(@df_surface, 0.98);
     color: @df_fg;
     text-shadow: none;
     border-color: @df_border;
+    border-radius: 12px;
+    box-shadow: 0 12px 36px alpha(#000000, 0.48), 0 0 0 1px alpha(@df_accent, 0.08);
 }
 .dmon-files-menu menuitem,
 .dmon-files-menu menuitem label,
@@ -203,15 +245,21 @@ dialog.dmon-files-dialog,
 .dmon-files-dialog button label { color: @df_fg; }
 .dmon-files-menu menuitem:hover,
 .dmon-files-dialog button {
-    background: @df_elevated;
+    background: alpha(@df_elevated, 0.92);
     color: @df_fg;
     box-shadow: none;
     text-shadow: none;
     border-color: @df_border;
+    border-radius: 8px;
 }
+.dmon-files-menu menuitem:hover { background: alpha(@df_accent, 0.12); }
 .dmon-files-dialog entry {
     color: @df_fg;
     background: @df_canvas;
     caret-color: @df_fg;
     border-color: @df_border;
+    border-radius: 8px;
 }
+.dmon-files-dialog entry:focus { border-color: @df_accent; }
+.dmon-files .toolbar-icon image,
+.files-titlebar image { -gtk-icon-shadow: 0 0 8px alpha(@df_accent, 0.12); }

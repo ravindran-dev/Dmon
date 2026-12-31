@@ -261,6 +261,8 @@ cp -r "$REPO/files/icons/." "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFile
 gtk-update-icon-cache -q -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/DmonFiles" 2>/dev/null || true
 put "$REPO/files/icons/scalable/apps/dmon-files.svg" "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/dmon-files.svg"
 sh "$REPO/files/install-nautilus-icons.sh"
+put "$REPO/applications/org.dmon.Files.desktop" "$DATA/applications/org.dmon.Files.desktop"
+xdg-mime default org.dmon.Files.desktop inode/directory
 put "$REPO/applications/thunar.desktop" "$HOME/.local/share/applications/thunar.desktop"
 put "$REPO/applications/org.dmon.Gaming.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.Gaming.desktop"
 put "$REPO/applications/org.dmon.FormatWheel.desktop" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.dmon.FormatWheel.desktop"
