@@ -13,6 +13,45 @@ pub fn alarm_path() -> PathBuf {
     gtk::glib::user_data_dir().join("dmon-clock/alarms.json")
 }
 
+pub fn status_path() -> PathBuf {
+    gtk::glib::user_runtime_dir().join("dmon-clock.json")
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimerStatus {
+    pub total: u64,
+    pub until: u64,
+    pub running: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AlarmStatus {
+    pub id: u64,
+    pub at: u64,
+    pub label: String,
+    pub time_text: String,
+    pub snoozed: bool,
+    pub count: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockStatus {
+    pub timer: Option<TimerStatus>,
+    pub alarm: Option<AlarmStatus>,
+}
+
+pub fn write_status(path: &Path, json: &str) -> io::Result<()> {
+    let dir = path.parent().expect("status has a runtime directory");
+    fs::create_dir_all(dir)?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(json.as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Alarm {
     pub id: u64,
@@ -179,6 +218,10 @@ impl Timer {
         self.deadline.is_some()
     }
 
+    pub fn duration(&self) -> Duration {
+        self.duration
+    }
+
     pub fn remaining(&self, now: Duration) -> Duration {
         self.deadline
             .map_or(self.remaining, |deadline| deadline.saturating_sub(now))
@@ -195,6 +238,16 @@ impl Timer {
 
     pub fn reset(&mut self) {
         *self = Self::new(self.duration);
+    }
+
+    pub fn add_seconds(&mut self, seconds: u64) {
+        let extra = Duration::from_secs(seconds);
+        self.duration = self.duration.saturating_add(extra);
+        if let Some(deadline) = self.deadline.as_mut() {
+            *deadline = deadline.saturating_add(extra);
+        } else {
+            self.remaining = self.remaining.saturating_add(extra);
+        }
     }
 
     pub fn take_due(&mut self, now: Duration) -> bool {

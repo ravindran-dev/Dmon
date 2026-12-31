@@ -1,5 +1,5 @@
-//! Focus mode: pick a length, choose websites to block, watch the countdown.
-use crate::focus::{self, Session, Settings};
+//! Focus mode and active Clock timer/alarm in one popup.
+use crate::focus::{self, AlarmStatus, Session, Settings, TimerStatus};
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, set_class, text};
 use crate::{motion, util};
@@ -21,6 +21,16 @@ struct View {
     handle: Handle,
     settings: RefCell<Settings>,
     busy: Cell<bool>,
+    clock_section: gtk::Box,
+    clock_header: gtk::Box,
+    timer_row: gtk::Box,
+    timer_value: gtk::Label,
+    timer_progress: gtk::ProgressBar,
+    alarm_row: gtk::Box,
+    alarm_id: Cell<Option<u64>>,
+    alarm_title: gtk::Label,
+    alarm_detail: gtk::Label,
+    divider: gtk::Separator,
     clock: gtk::Label,
     status: gtk::Label,
     progress: gtk::ProgressBar,
@@ -32,6 +42,24 @@ struct View {
     entry: gtk::Entry,
     error: gtk::Label,
     actions: Vec<gtk::Button>,
+}
+
+fn format_until(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    if hours > 0 {
+        format!("in {hours}h {minutes}m")
+    } else if minutes > 0 {
+        format!("in {minutes}m")
+    } else {
+        "in <1m".into()
+    }
+}
+
+fn symbolic_icon(glyph: &str) -> gtk::Label {
+    let label = text(glyph, &["focus-item-icon"], 0.5, None);
+    label.set_valign(gtk::Align::Center);
+    label
 }
 
 impl View {
@@ -48,6 +76,59 @@ impl View {
 
     fn tick(&self) {
         let now = focus::now();
+        let clock_state = focus::clock_status();
+        let timer = clock_state
+            .as_ref()
+            .and_then(|c| c.timer.as_ref())
+            .filter(|t| t.left(now) > 0);
+        let alarm = clock_state
+            .as_ref()
+            .and_then(|c| c.alarm.as_ref())
+            .filter(|a| a.active(now));
+        let has_clock = timer.is_some() || alarm.is_some();
+
+        self.clock_section.set_visible(has_clock);
+        if has_clock {
+            self.clock_header.show_all();
+            self.divider.show();
+        } else {
+            self.divider.hide();
+        }
+
+        if let Some(TimerStatus { total, .. }) = timer {
+            let left = timer.unwrap().left(now);
+            self.timer_value.set_text(&focus::clock(left));
+            self.timer_progress
+                .set_fraction(1.0 - left as f64 / (*total).max(1) as f64);
+            self.timer_row.set_no_show_all(false);
+            self.timer_row.show_all();
+        } else {
+            self.timer_row.hide();
+        }
+
+        self.alarm_id.set(alarm.map(|a| a.id));
+        if let Some(AlarmStatus { at, label, time_text, snoozed, count, .. }) = alarm {
+            let name = if label.is_empty() { "Alarm" } else { label.as_str() };
+            let display = if time_text.is_empty() {
+                focus::clock(at.saturating_sub(now))
+            } else {
+                time_text.clone()
+            };
+            self.alarm_title.set_text(&format!("{name} · {display}"));
+            let mut detail = format_until(at.saturating_sub(now));
+            if *snoozed {
+                detail.push_str(" · snoozed");
+            }
+            if *count > 1 {
+                detail.push_str(&format!(" · +{} more", count - 1));
+            }
+            self.alarm_detail.set_text(&detail);
+            self.alarm_row.set_no_show_all(false);
+            self.alarm_row.show_all();
+        } else {
+            self.alarm_row.hide();
+        }
+
         let session = focus::session().filter(|s| s.left(now) > 0);
         self.idle.set_visible(session.is_none());
         self.running.set_visible(session.is_some());
@@ -145,6 +226,15 @@ impl View {
     }
 }
 
+fn clock_command(args: &[String]) {
+    let _ = std::process::Command::new("dmon-clock")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
 fn button(title: &str, classes: &[&str]) -> gtk::Button {
     let button = gtk::Button::with_label(title);
     button.style_context().add_class("focus-button");
@@ -162,7 +252,65 @@ pub fn build(handle: Handle) -> Popup {
     root.set_margin_end(GAP);
     window.add(&root);
 
-    root.pack_start(&text("Focus mode", &["title"], 0.0, None), false, false, 0);
+    let clock_section = boxed(Vertical, 8, &["focus-clock-section"]);
+    clock_section.set_no_show_all(true);
+    let clock_header = boxed(Horizontal, 8, &[]);
+    clock_header.pack_start(&text("Clock", &["title"], 0.0, None), true, true, 0);
+    let open_clock = button("Open Clock", &["focus-open-clock"]);
+    clock_header.pack_end(&open_clock, false, false, 0);
+    clock_section.pack_start(&clock_header, false, false, 0);
+
+    let timer_row = boxed(Vertical, 6, &["focus-item-card"]);
+    timer_row.set_no_show_all(true);
+    let timer_top = boxed(Horizontal, 8, &[]);
+    timer_top.pack_start(&symbolic_icon("\u{F252}"), false, false, 0);
+    timer_top.pack_start(&text("Timer", &["focus-label"], 0.0, None), true, true, 0);
+    let timer_value = text("", &["focus-item-time"], 1.0, None);
+    timer_top.pack_end(&timer_value, false, false, 0);
+    let timer_progress = gtk::ProgressBar::new();
+    let timer_actions = boxed(Horizontal, 6, &[]);
+    timer_actions.set_homogeneous(true);
+    let timer_add = button("+1m", &["focus-mini-btn"]);
+    let timer_pause = button("Pause", &["focus-mini-btn"]);
+    let timer_reset = button("Reset", &["focus-mini-btn"]);
+    timer_actions.pack_start(&timer_add, true, true, 0);
+    timer_actions.pack_start(&timer_pause, true, true, 0);
+    timer_actions.pack_start(&timer_reset, true, true, 0);
+    timer_row.pack_start(&timer_top, false, false, 0);
+    timer_row.pack_start(&timer_progress, false, false, 0);
+    timer_row.pack_start(&timer_actions, false, false, 0);
+    clock_section.pack_start(&timer_row, false, false, 0);
+
+    let alarm_row = boxed(Vertical, 6, &["focus-item-card"]);
+    alarm_row.set_no_show_all(true);
+    let alarm_top = boxed(Horizontal, 8, &[]);
+    alarm_top.pack_start(&symbolic_icon("\u{F0020}"), false, false, 0);
+    let alarm_text = boxed(Vertical, 2, &[]);
+    let alarm_title = text("", &["focus-label"], 0.0, None);
+    let alarm_detail = text("", &["focus-note"], 0.0, None);
+    alarm_text.pack_start(&alarm_title, false, false, 0);
+    alarm_text.pack_start(&alarm_detail, false, false, 0);
+    alarm_top.pack_start(&alarm_text, true, true, 0);
+    let alarm_actions = boxed(Horizontal, 6, &[]);
+    alarm_actions.set_homogeneous(true);
+    let alarm_snooze = button("Snooze 5m", &["focus-mini-btn"]);
+    let alarm_off = button("Turn off", &["focus-mini-btn"]);
+    alarm_actions.pack_start(&alarm_snooze, true, true, 0);
+    alarm_actions.pack_start(&alarm_off, true, true, 0);
+    alarm_row.pack_start(&alarm_top, false, false, 0);
+    alarm_row.pack_start(&alarm_actions, false, false, 0);
+    clock_section.pack_start(&alarm_row, false, false, 0);
+    root.pack_start(&clock_section, false, false, 0);
+
+    let divider = gtk::Separator::new(Horizontal);
+    divider.style_context().add_class("focus-divider");
+    divider.set_no_show_all(true);
+    root.pack_start(&divider, false, false, 0);
+
+    let focus_header = boxed(Horizontal, 8, &[]);
+    focus_header.pack_start(&symbolic_icon("\u{F04FE}"), false, false, 0);
+    focus_header.pack_start(&text("Focus mode", &["title"], 0.0, None), false, false, 0);
+    root.pack_start(&focus_header, false, false, 0);
     let clock = text("", &["focus-clock"], 0.5, None);
     root.pack_start(&clock, false, false, 0);
     let progress = gtk::ProgressBar::new();
@@ -211,9 +359,49 @@ pub fn build(handle: Handle) -> Popup {
     root.pack_start(&error, false, false, 0);
 
     let view = Rc::new(View {
-        handle, settings: RefCell::new(focus::settings()), busy: Cell::new(false), clock, status, progress, idle, running,
-        lengths, block: block.clone(), sites, entry: entry.clone(), error,
+        handle,
+        settings: RefCell::new(focus::settings()),
+        busy: Cell::new(false),
+        clock_section,
+        clock_header,
+        timer_row,
+        timer_value,
+        timer_progress,
+        alarm_row,
+        alarm_id: Cell::new(None),
+        alarm_title,
+        alarm_detail,
+        divider,
+        clock,
+        status,
+        progress,
+        idle,
+        running,
+        lengths,
+        block: block.clone(),
+        sites,
+        entry: entry.clone(),
+        error,
         actions: vec![start.clone(), more.clone(), stop.clone()],
+    });
+    open_clock.connect_clicked(move |_| {
+        clock_command(&[]);
+        ui::close_later(handle);
+    });
+    timer_add.connect_clicked(|_| clock_command(&["--timer-add=60".into()]));
+    timer_pause.connect_clicked(|_| clock_command(&["--timer-toggle".into()]));
+    timer_reset.connect_clicked(|_| clock_command(&["--timer-reset".into()]));
+    let v = view.clone();
+    alarm_snooze.connect_clicked(move |_| {
+        if let Some(id) = v.alarm_id.get() {
+            clock_command(&[format!("--alarm-snooze={id}")]);
+        }
+    });
+    let v = view.clone();
+    alarm_off.connect_clicked(move |_| {
+        if let Some(id) = v.alarm_id.get() {
+            clock_command(&[format!("--alarm-off={id}")]);
+        }
     });
     for (minutes, button) in LENGTHS.iter().zip(&view.lengths) {
         let v = view.clone();

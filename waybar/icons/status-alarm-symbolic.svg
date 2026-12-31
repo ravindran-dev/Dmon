@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <g fill="none" stroke="#000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <circle class="stroke success" cx="10" cy="11" r="5.5"/>
+    <path class="stroke success" d="M10 8.4V11l1.8 1.2"/>
+    <path class="stroke success" d="M4.2 5.4L6.4 3.4M15.8 5.4l-2.2-2"/>
+    <path class="stroke success" d="M6.2 15.8l-1 1.4M13.8 15.8l1 1.4"/>
+  </g>
+</svg>

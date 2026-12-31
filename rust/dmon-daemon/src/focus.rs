@@ -43,6 +43,44 @@ impl Session {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimerStatus {
+    pub total: u64,
+    pub until: u64,
+    pub running: bool,
+}
+
+impl TimerStatus {
+    pub fn left(&self, now: u64) -> u64 {
+        if self.running { self.until.saturating_sub(now) } else { 0 }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AlarmStatus {
+    pub id: u64,
+    pub at: u64,
+    pub label: String,
+    pub time_text: String,
+    pub snoozed: bool,
+    pub count: usize,
+}
+
+impl AlarmStatus {
+    pub fn active(&self, now: u64) -> bool {
+        self.at > now
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClockStatus {
+    pub timer: Option<TimerStatus>,
+    pub alarm: Option<AlarmStatus>,
+}
+
 pub fn now() -> u64 {
     util::now() as u64
 }
@@ -53,6 +91,10 @@ fn settings_file() -> PathBuf {
 
 pub fn session_file() -> PathBuf {
     util::runtime_dir().join("dmon-focus.json")
+}
+
+pub fn clock_status_file() -> PathBuf {
+    util::runtime_dir().join("dmon-clock.json")
 }
 
 fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
@@ -71,6 +113,10 @@ pub fn save_settings(settings: &Settings) -> Result<(), String> {
 
 pub fn session() -> Option<Session> {
     read(&session_file())
+}
+
+pub fn clock_status() -> Option<ClockStatus> {
+    read(&clock_status_file())
 }
 
 fn save_session(session: &Session) -> Result<(), String> {
@@ -110,22 +156,94 @@ pub fn clock(seconds: u64) -> String {
 
 /// What the bar shows: the time left, and as `pN` how many tenths are over.
 pub fn bar(session: Option<&Session>, now: u64) -> serde_json::Value {
-    match session.map(|s| (s, s.left(now))) {
-        Some((session, left)) if left > 0 => {
-            let sites = match session.blocked {
-                0 => String::new(),
-                1 => "\n1 site blocked".into(),
-                n => format!("\n{n} sites blocked"),
-            };
-            let whole = session.until.saturating_sub(session.started).max(1);
-            let tenths = (whole.saturating_sub(left) * 10 / whole).min(10);
-            serde_json::json!({
-                "text": clock(left), "class": ["active", format!("p{tenths}")],
-                "tooltip": format!("Focus mode · notifications muted{sites}\nLeft click: open\nRight click: stop"),
-            })
-        }
-        _ => serde_json::json!({"text": "", "class": "idle", "tooltip": ""}),
+    bar_combined(session, None, now)
+}
+
+/// What the bar shows for focus, clock timer, and next alarm.
+pub fn bar_combined(session: Option<&Session>, clock_state: Option<&ClockStatus>, now: u64) -> serde_json::Value {
+    let focus_active = session.and_then(|s| {
+        let left = s.left(now);
+        (left > 0).then_some((s, left))
+    });
+    let timer_active = clock_state.and_then(|c| c.timer.as_ref()).and_then(|t| {
+        let left = t.left(now);
+        (left > 0).then_some((t, left))
+    });
+    let alarm_active = clock_state.and_then(|c| c.alarm.as_ref()).filter(|a| a.active(now));
+
+    let count = usize::from(focus_active.is_some())
+        + usize::from(timer_active.is_some())
+        + usize::from(alarm_active.is_some());
+    if count == 0 {
+        return serde_json::json!({"text": "", "class": "idle", "tooltip": ""});
     }
+
+    let mut classes = vec!["active".to_string()];
+    let mut parts = Vec::new();
+    let mut tip = Vec::new();
+    let mut progress: Option<u64> = None;
+
+    if let Some((session, left)) = focus_active {
+        let whole = session.until.saturating_sub(session.started).max(1);
+        let tenths = (whole.saturating_sub(left) * 10 / whole).min(10);
+        progress = Some(tenths);
+        let sites = match session.blocked {
+            0 => String::new(),
+            1 => "\n1 site blocked".into(),
+            n => format!("\n{n} sites blocked"),
+        };
+        parts.push(if count > 1 { format!("\u{F04FE} {}", clock(left)) } else { clock(left) });
+        tip.push(format!("Focus mode · notifications muted{sites}"));
+        if count == 1 {
+            classes.push("focus".into());
+        }
+    }
+
+    if let Some((timer, left)) = timer_active {
+        let whole = timer.total.max(1);
+        let tenths = (whole.saturating_sub(left) * 10 / whole).min(10);
+        if progress.is_none() {
+            progress = Some(tenths);
+        }
+        parts.push(if count > 1 { format!("\u{F252} {}", clock(left)) } else { clock(left) });
+        tip.push(format!("Timer · {} left", clock(left)));
+        if count == 1 {
+            classes.push("timer".into());
+        }
+    }
+
+    if let Some(alarm) = alarm_active {
+        let display = if alarm.time_text.is_empty() {
+            clock(alarm.at.saturating_sub(now))
+        } else {
+            alarm.time_text.clone()
+        };
+        parts.push(if count > 1 { format!("\u{F0020} {display}") } else { display.clone() });
+        let name = if alarm.label.is_empty() { "Alarm" } else { &alarm.label };
+        let status = if alarm.snoozed { " (snoozed)" } else { "" };
+        let more = if alarm.count > 1 { format!(" · {} total", alarm.count) } else { String::new() };
+        tip.push(format!("{name} · {display}{status}{more}"));
+        if count == 1 {
+            classes.push("alarm".into());
+        }
+    }
+
+    if count > 1 {
+        classes.push("multi".into());
+    }
+    if let Some(tenths) = progress {
+        classes.push(format!("p{tenths}"));
+    }
+    tip.push("Left click: open".into());
+    if focus_active.is_some() {
+        tip.push("Right click: stop focus".into());
+    }
+
+    serde_json::json!({
+        "text": parts.join("   "),
+        "class": classes,
+        "tooltip": tip.join("\n"),
+    })
 }
 
 fn script(name: &str) -> String {
@@ -283,8 +401,34 @@ mod tests {
         assert_eq!(bar(Some(&session), 1499)["text"], "00:01");
         assert_eq!(bar(Some(&session), 1500)["text"], "");
         assert_eq!(bar(None, 0)["text"], "");
-        assert_eq!((&bar(Some(&session), 0)["class"][1], &bar(Some(&session), 1499)["class"][1]), (&"p0".into(), &"p9".into()));
+        assert_eq!((&bar(Some(&session), 0)["class"][1], &bar(Some(&session), 1499)["class"][1]), (&"focus".into(), &"focus".into()));
+        assert_eq!((&bar(Some(&session), 0)["class"][2], &bar(Some(&session), 1499)["class"][2]), (&"p0".into(), &"p9".into()));
         assert!(bar(Some(&session), 0)["tooltip"].as_str().unwrap().contains("2 sites blocked"));
+    }
+
+    #[test]
+    fn bar_shows_clock_timer_alarm_and_collisions() {
+        let timer = TimerStatus { total: 300, until: 300, running: true };
+        let alarm = AlarmStatus { id: 1, at: 3600, label: "Standup".into(), time_text: "10:30 AM".into(), snoozed: false, count: 2 };
+        let clock_timer = ClockStatus { timer: Some(timer.clone()), alarm: None };
+        let only_timer = bar_combined(None, Some(&clock_timer), 0);
+        assert_eq!(only_timer["text"], "05:00");
+        assert_eq!(only_timer["class"], serde_json::json!(["active", "timer", "p0"]));
+
+        let clock_alarm = ClockStatus { timer: None, alarm: Some(alarm.clone()) };
+        let only_alarm = bar_combined(None, Some(&clock_alarm), 0);
+        assert_eq!(only_alarm["text"], "10:30 AM");
+        assert_eq!(only_alarm["class"], serde_json::json!(["active", "alarm"]));
+        assert!(only_alarm["tooltip"].as_str().unwrap().contains("Standup"));
+
+        let session = Session { started: 0, until: 1500, blocked: 0 };
+        let both = ClockStatus { timer: Some(timer), alarm: Some(alarm) };
+        let collided = bar_combined(Some(&session), Some(&both), 0);
+        assert_eq!(collided["class"], serde_json::json!(["active", "multi", "p0"]));
+        let text = collided["text"].as_str().unwrap();
+        assert!(text.contains("\u{F04FE} 25:00"));
+        assert!(text.contains("\u{F252} 05:00"));
+        assert!(text.contains("\u{F0020} 10:30 AM"));
     }
 
     #[test]

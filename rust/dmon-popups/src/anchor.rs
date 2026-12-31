@@ -75,12 +75,40 @@ fn left_position(key: &str, extent: Option<Extent>) -> Option<f64> {
         "ai-codex" => Some(x + 42.0),
         "ai-antigravity" => Some(x + 70.0),
         "ai-all" => Some(x + 42.0),
-        "recorder" => {
-            // after AI usage and, during a session, the focus timer
+        "focus" => {
             x += 84.0 + 3.0 + 1.0 + 4.0;
-            let left = crate::focus::session().map_or(0, |s| s.left(crate::focus::now()));
-            if left > 0 {
-                x += text_width(&crate::focus::clock(left)) + 42.0 + 4.0;
+            let bar = crate::focus::bar_combined(
+                crate::focus::session().as_ref(),
+                crate::focus::clock_status().as_ref(),
+                crate::focus::now(),
+            );
+            let shown = bar["text"].as_str().unwrap_or("");
+            if shown.is_empty() {
+                return None;
+            }
+            let extra = if bar["class"].as_array().is_some_and(|c| c.iter().any(|v| v == "multi")) {
+                24.0
+            } else {
+                42.0
+            };
+            Some(x + (text_width(shown) + extra) / 2.0)
+        }
+        "recorder" => {
+            // after AI usage and, when active, the focus / clock chip
+            x += 84.0 + 3.0 + 1.0 + 4.0;
+            let bar = crate::focus::bar_combined(
+                crate::focus::session().as_ref(),
+                crate::focus::clock_status().as_ref(),
+                crate::focus::now(),
+            );
+            let shown = bar["text"].as_str().unwrap_or("");
+            if !shown.is_empty() {
+                let extra = if bar["class"].as_array().is_some_and(|c| c.iter().any(|v| v == "multi")) {
+                    24.0
+                } else {
+                    42.0
+                };
+                x += text_width(shown) + extra + 4.0;
             }
             let time = crate::record::running().map_or(0, |r| r.elapsed());
             Some(x + 6.0 + (text_width(&format!("● {}", crate::record::clock(time))) + 22.0) / 2.0)

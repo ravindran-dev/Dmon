@@ -38,7 +38,7 @@ window, .launch-root { background-color: transparent; }
 .launch-sub { color: @fg2; font-family: "JetBrainsMono Nerd Font", monospace; font-size: 11px; }
 "#;
 const USAGE: &str = "usage: dmon-popups launch-toast NAME [--icon ICON] [--match id1,id2] [--pid PID] [--sub TEXT] \
-[--done TEXT] [--delay S] [--hold S] [--timeout S] [--instant] [--progress-stdin] [--tone ok|warn] \
+[--done TEXT] [--delay S] [--hold S] [--timeout S] [--instant] [--progress-stdin] [--tone ok|warn|error] \
 [--before-ids 1,2] [--before-focus ID] [--single-instance-id ID]";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +55,7 @@ struct Args {
     instant: bool,
     progress_stdin: bool,
     warn: bool,
+    error: bool,
     before_ids: Option<HashSet<i64>>,
     before_focus: Option<i64>,
     single_instance: String,
@@ -75,6 +76,7 @@ impl Args {
             instant: false,
             progress_stdin: false,
             warn: false,
+            error: false,
             before_ids: None,
             before_focus: None,
             single_instance: String::new(),
@@ -107,7 +109,10 @@ impl Args {
                         "--delay" => a.delay = seconds(value)?,
                         "--hold" => a.hold = seconds(value)?,
                         "--timeout" => a.timeout = seconds(value)?,
-                        "--tone" => a.warn = value == "warn",
+                        "--tone" => {
+                            a.warn = value == "warn";
+                            a.error = value == "error";
+                        }
                         "--before-ids" => a.before_ids = Some(value.split(',').filter_map(|v| v.trim().parse().ok()).collect()),
                         "--before-focus" => a.before_focus = Some(value.parse().ok()?),
                         "--single-instance-id" => a.single_instance = value.into(),
@@ -239,6 +244,7 @@ struct Toast {
     shown: Cell<bool>,
     timed_out: Cell<bool>,
     warn: Cell<bool>,
+    error: Cell<bool>,
     fallback: Cell<bool>,
     fraction: Cell<Option<f64>>,
     progress: RefCell<String>,
@@ -303,6 +309,7 @@ pub fn colour(widget: &gtk::DrawingArea, name: &str, fallback: Rgb) -> Rgb {
 }
 
 const LIME: Rgb = (0.72, 0.96, 0.24);
+const RED: Rgb = (0.95, 0.34, 0.34);
 const GREY: Rgb = (0.3, 0.3, 0.3);
 
 fn set(cr: &Context, (r, g, b): Rgb, alpha: f64) {
@@ -384,6 +391,7 @@ impl Toast {
             shown: Cell::new(false),
             timed_out: Cell::new(false),
             warn: Cell::new(args.warn),
+            error: Cell::new(args.error),
             fallback: Cell::new(false),
             fraction: Cell::new(None),
             progress: RefCell::new(args.sub.clone()),
@@ -401,6 +409,12 @@ impl Toast {
 
     fn start(self: &Rc<Self>) {
         let args = &self.args;
+        if args.error {
+            self.reveal();
+            let message = args.sub.clone();
+            self.fail(&message);
+            return;
+        }
         if args.progress_stdin {
             self.watch_stdin();
         } else {
@@ -456,8 +470,25 @@ impl Toast {
             if view.loading() && alive(view.args.pid) {
                 return glib::ControlFlow::Continue;
             }
+            if !view.loading() {
+                return glib::ControlFlow::Break;
+            }
             if finish {
                 view.finish(None);
+            } else {
+                // Allow a short grace period for wrapper/DBus apps that spawn a window right before exiting.
+                let view = view.clone();
+                glib::timeout_add_local_once(Duration::from_millis(1200), move || {
+                    if !view.loading() {
+                        return;
+                    }
+                    let (found, _) = view.target.scan(&windows());
+                    if found {
+                        view.finish(None);
+                    } else {
+                        view.fail("Failed to open");
+                    }
+                });
             }
             glib::ControlFlow::Break
         });
@@ -550,7 +581,11 @@ impl Toast {
             _ => None,
         };
         if let Some(ended) = ended {
-            self.warn.set(ended != "Complete");
+            if ended == "Failed" {
+                self.error.set(true);
+            } else {
+                self.warn.set(ended != "Complete");
+            }
             self.finish(Some(&message.filter(|m| !m.is_empty()).unwrap_or_else(|| ended.into())));
             return true;
         }
@@ -573,18 +608,28 @@ impl Toast {
         self.title_sub.set_text(message.unwrap_or(&self.args.done));
     }
 
-    /// Leave quietly, without a tick.
-    fn time_out(self: &Rc<Self>) {
+    /// Show an error symbol and message instead of leaving silently.
+    fn fail(self: &Rc<Self>, message: &str) {
         if !self.loading() {
             return;
         }
+        self.error.set(true);
         self.state.set(State::Ready);
+        self.ready_at.set(Instant::now());
         if !self.shown.get() {
-            return self.quit();
+            self.reveal();
         }
-        let now = Instant::now();
-        self.ready_at.set(now.checked_sub(Duration::from_millis(400)).unwrap_or(now));
-        self.timed_out.set(true);
+        self.title_sub.set_text(message);
+    }
+
+    /// Turn into an error state when the app never appeared or the stream closed early.
+    fn time_out(self: &Rc<Self>) {
+        let message = if self.args.progress_stdin {
+            "Failed"
+        } else {
+            "Could not open"
+        };
+        self.fail(message);
     }
 
     fn quit(&self) {
@@ -623,7 +668,8 @@ impl Toast {
             };
             self.title_sub.set_text(&format!("{}{suffix}", self.progress.borrow()));
         }
-        if self.state.get() == State::Ready && self.ready_at.get().elapsed().as_secs_f64() > self.args.hold && t > 1.1 {
+        let hold = if self.error.get() { self.args.hold.max(2.2) } else { self.args.hold };
+        if self.state.get() == State::Ready && self.ready_at.get().elapsed().as_secs_f64() > hold && t > 1.1 {
             self.leave_at.set(Some(Instant::now()));
             self.state.set(State::Leaving);
         }
@@ -647,8 +693,12 @@ impl Toast {
 
     /// The strip on the left edge, inside the card's rounded border.
     fn draw_bar(&self, area: &gtk::DrawingArea, cr: &Context) {
-        let accent = colour(area, "accent", LIME);
-        let bright = colour(area, "accent_hover", accent);
+        let accent = if self.error.get() {
+            colour(area, "error", RED)
+        } else {
+            colour(area, "accent", LIME)
+        };
+        let bright = if self.error.get() { accent } else { colour(area, "accent_hover", accent) };
         let h = area.allocated_height() as f64;
         let t = self.started.get().elapsed().as_secs_f64();
         let _ = cr.save();
@@ -694,15 +744,25 @@ impl Toast {
             return;
         }
         let k = self.since_ready();
+        let error = self.error.get();
         let warn = self.warn.get();
-        let ring = colour(area, if warn { "warning" } else { "success" }, accent);
+        let ring = if error {
+            colour(area, "error", RED)
+        } else {
+            colour(area, if warn { "warning" } else { "success" }, accent)
+        };
         set(cr, ring, 1.0);
         cr.arc(centre, centre, radius, 0.0, 2.0 * PI * ease_out(k));
         let _ = cr.stroke();
-        if self.timed_out.get() {
+        if self.timed_out.get() && !error {
             return;
         }
-        if warn {
+        if error {
+            cr.move_to(10.0, 10.0);
+            cr.line_to(18.0, 18.0);
+            cr.move_to(18.0, 10.0);
+            cr.line_to(10.0, 18.0);
+        } else if warn {
             cr.move_to(9.5, 14.0);
             cr.line_to(18.5, 14.0);
         } else {
@@ -715,7 +775,11 @@ impl Toast {
     }
 
     fn draw_line(&self, area: &gtk::DrawingArea, cr: &Context) {
-        let accent = colour(area, "accent", LIME);
+        let accent = if self.error.get() {
+            colour(area, "error", RED)
+        } else {
+            colour(area, "accent", LIME)
+        };
         let cyan = colour(area, "cyan", accent);
         let (width, h) = (area.allocated_width() as f64, area.allocated_height() as f64);
         cr.new_path();
@@ -785,7 +849,9 @@ mod tests {
     #[test]
     fn arguments() {
         let a = parse(&["Brave", "--icon", "brave", "--match", "ab, Brave", "--before-ids", "10,x,20", "--tone=warn"]).unwrap();
-        assert_eq!((a.name.as_str(), a.icon.as_str(), a.warn, a.hold), ("Brave", "brave", true, 0.8));
+        assert_eq!((a.name.as_str(), a.icon.as_str(), a.warn, a.error, a.hold), ("Brave", "brave", true, false, 0.8));
+        let err = parse(&["Clock", "--tone=error"]).unwrap();
+        assert!(err.error && !err.warn);
         assert_eq!(a.before_ids, Some(HashSet::from([10, 20])));
         assert_eq!(a.tokens(), ["brave"]);
         assert_eq!(parse(&["--upper-right", "Hub action"]), parse(&["Hub action"]));

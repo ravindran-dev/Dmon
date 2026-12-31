@@ -528,7 +528,7 @@ menu > menuitem:disabled {
 }
 #custom-recorder:hover { background-color: alpha(@error, 0.14); }
 
-/* Focus timer beside AI usage; the line along its foot is the time gone by. */
+/* Focus / Clock timer / Alarm beside AI usage; the line along its foot is the time gone by. */
 #custom-focus {
   color: @fg;
   background-color: @chip_bg;
@@ -542,6 +542,18 @@ menu > menuitem:disabled {
   padding: 0 10px 0 30px;
   font-weight: 700;
 }
+#custom-focus.timer {
+  background-image: -gtk-recolor(url("icons/status-timer-symbolic.svg")), linear-gradient(@accent, @accent);
+}
+#custom-focus.alarm {
+  background-image: -gtk-recolor(url("icons/status-alarm-symbolic.svg")), linear-gradient(@accent, @accent);
+}
+#custom-focus.multi {
+  background-image: linear-gradient(@accent, @accent);
+  background-position: left bottom;
+  background-size: 0% 2px;
+  padding: 0 10px;
+}
 #custom-focus.p1 { background-size: 16px 16px, 10% 2px; }
 #custom-focus.p2 { background-size: 16px 16px, 20% 2px; }
 #custom-focus.p3 { background-size: 16px 16px, 30% 2px; }
@@ -552,6 +564,16 @@ menu > menuitem:disabled {
 #custom-focus.p8 { background-size: 16px 16px, 80% 2px; }
 #custom-focus.p9 { background-size: 16px 16px, 90% 2px; }
 #custom-focus.p10 { background-size: 16px 16px, 100% 2px; }
+#custom-focus.multi.p1 { background-size: 10% 2px; }
+#custom-focus.multi.p2 { background-size: 20% 2px; }
+#custom-focus.multi.p3 { background-size: 30% 2px; }
+#custom-focus.multi.p4 { background-size: 40% 2px; }
+#custom-focus.multi.p5 { background-size: 50% 2px; }
+#custom-focus.multi.p6 { background-size: 60% 2px; }
+#custom-focus.multi.p7 { background-size: 70% 2px; }
+#custom-focus.multi.p8 { background-size: 80% 2px; }
+#custom-focus.multi.p9 { background-size: 90% 2px; }
+#custom-focus.multi.p10 { background-size: 100% 2px; }
 
 /* ---- AI usage (Claude / Codex / Antigravity logos; ~/dmon/ai-usage) -
  * Neutral graphite capsule with three individual logo buttons. */

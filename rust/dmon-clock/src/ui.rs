@@ -62,6 +62,7 @@ pub struct ClockApp {
     hours: gtk::SpinButton,
     minutes: gtk::SpinButton,
     seconds: gtk::SpinButton,
+    last_status: RefCell<String>,
 }
 
 impl ClockApp {
@@ -618,6 +619,7 @@ impl ClockApp {
             hours,
             minutes,
             seconds,
+            last_status: RefCell::new(String::new()),
         });
         match loaded {
             Ok(alarms) => app.state.borrow_mut().alarms = alarms,
@@ -708,6 +710,7 @@ impl ClockApp {
                     application.withdraw_notification("timer-running");
                 }
             }
+            app.sync_waybar();
             app.refresh();
         });
         app.on_click(&timer_reset, |app| {
@@ -715,6 +718,7 @@ impl ClockApp {
                 application.withdraw_notification("timer-running");
             }
             app.state.borrow_mut().timer.reset();
+            app.sync_waybar();
             app.refresh();
         });
         for input in [&app.hours, &app.minutes, &app.seconds] {
@@ -785,6 +789,142 @@ impl ClockApp {
         self.refresh();
     }
 
+    pub fn start_timer(&self, total_seconds: u64) {
+        let secs = total_seconds.clamp(1, 24 * 3600 - 1);
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        self.hours.set_value(h as f64);
+        self.minutes.set_value(m as f64);
+        self.seconds.set_value(s as f64);
+        let mut timer = Timer::new(Duration::from_secs(secs));
+        timer.toggle(clock::countdown_now());
+        self.state.borrow_mut().timer = timer;
+        self.stack.set_visible_child_name("timer");
+        self.present();
+        self.sync_waybar();
+        if let Some(application) = self.window.application() {
+            let n = gio::Notification::new("Countdown started");
+            n.set_body(Some(&self.timer_time.text()));
+            n.set_default_action("app.open");
+            application.send_notification(Some("timer-running"), &n);
+        }
+    }
+
+    pub fn toggle_timer(&self) {
+        self.state.borrow_mut().timer.toggle(clock::countdown_now());
+        if let Some(application) = self.window.application() {
+            if self.state.borrow().timer.running() {
+                let n = gio::Notification::new("Countdown started");
+                n.set_body(Some(&self.timer_time.text()));
+                n.set_default_action("app.open");
+                application.send_notification(Some("timer-running"), &n);
+            } else {
+                application.withdraw_notification("timer-running");
+            }
+        }
+        self.sync_waybar();
+        self.refresh();
+    }
+
+    pub fn reset_timer(&self) {
+        if let Some(application) = self.window.application() {
+            application.withdraw_notification("timer-running");
+        }
+        self.state.borrow_mut().timer.reset();
+        self.sync_waybar();
+        self.refresh();
+    }
+
+    pub fn add_timer_seconds(&self, seconds: u64) {
+        self.state.borrow_mut().timer.add_seconds(seconds);
+        self.sync_waybar();
+        self.refresh();
+    }
+
+    pub fn disable_alarm(self: &Rc<Self>, id: u64) {
+        self.change_alarms(|alarms| {
+            if let Some(alarm) = alarms.iter_mut().find(|a| a.id == id) {
+                alarm.set_enabled(false, Utc::now());
+            }
+        });
+    }
+
+    pub fn snooze_alarm(self: &Rc<Self>, id: u64) {
+        let now = Utc::now();
+        self.change_alarms(|alarms| {
+            if let Some(alarm) = alarms.iter_mut().find(|a| a.id == id) {
+                alarm.snooze(now);
+            }
+        });
+    }
+
+    pub fn clear_timer_status(&self) {
+        self.write_waybar_status(false);
+    }
+
+    fn sync_waybar(&self) {
+        self.write_waybar_status(true);
+    }
+
+    fn write_waybar_status(&self, include_timer: bool) {
+        let now_utc = Utc::now();
+        let now_unix = now_utc.timestamp().max(0) as u64;
+        let state = self.state.borrow();
+        let timer = if include_timer && state.timer.running() {
+            let remaining = state.timer.remaining(clock::countdown_now());
+            let left = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+            (left > 0).then(|| clock::TimerStatus {
+                total: state.timer.duration().as_secs().max(1),
+                until: now_unix.saturating_add(left),
+                running: true,
+            })
+        } else {
+            None
+        };
+        let twelve = self.prefs.borrow().twelve;
+        let mut count = 0usize;
+        let mut soonest: Option<(chrono::DateTime<Utc>, bool, &Alarm)> = None;
+        for a in &state.alarms {
+            let candidates = [
+                a.snoozed_until.map(|t| (t, true)),
+                a.next.map(|t| (t, false)),
+            ];
+            let best_for_alarm = candidates
+                .into_iter()
+                .flatten()
+                .filter(|(t, _)| *t > now_utc)
+                .min_by_key(|(t, _)| *t);
+            if let Some((t, snoozed)) = best_for_alarm {
+                count += 1;
+                if soonest.as_ref().is_none_or(|(best, _, _)| t < *best) {
+                    soonest = Some((t, snoozed, a));
+                }
+            }
+        }
+        let alarm = soonest.map(|(t, snoozed, a)| clock::AlarmStatus {
+            id: a.id,
+            at: t.timestamp().max(0) as u64,
+            label: a.label.clone(),
+            time_text: t
+                .with_timezone(&Local)
+                .format(time_of_day(twelve))
+                .to_string(),
+            snoozed,
+            count,
+        });
+        let status = clock::ClockStatus { timer, alarm };
+        let Ok(json) = serde_json::to_string(&status) else {
+            return;
+        };
+        if include_timer && *self.last_status.borrow() == json {
+            return;
+        }
+        if clock::write_status(&clock::status_path(), &json).is_ok() {
+            *self.last_status.borrow_mut() = json;
+        }
+    }
+
     fn show_error(&self, error: String) {
         self.error.set_text(&error);
         self.error.show();
@@ -850,6 +990,7 @@ impl ClockApp {
             self.quick_alarm.set_label("Add alarm");
             self.alarm_summary.set_text("No upcoming alarms");
         }
+        self.sync_waybar();
     }
     fn render_alarms(self: &Rc<Self>) {
         self.update_summary();
@@ -1108,6 +1249,7 @@ impl ClockApp {
             + self.minutes.value_as_int() * 60
             + self.seconds.value_as_int();
         self.state.borrow_mut().timer = Timer::new(Duration::from_secs(seconds as u64));
+        self.sync_waybar();
         self.refresh();
     }
 
@@ -1309,7 +1451,7 @@ impl ClockApp {
     fn tick(self: &Rc<Self>) {
         let now = Utc::now();
         let twelve = self.prefs.borrow().twelve;
-        let (alarms_changed, new_alert) = {
+        let (alarms_changed, timer_finished, new_alert) = {
             let mut state = self.state.borrow_mut();
             let mut due = VecDeque::new();
             for alarm in &mut state.alarms {
@@ -1326,7 +1468,9 @@ impl ClockApp {
                 }
             }
             let alarms_changed = !due.is_empty();
+            let mut timer_finished = false;
             if state.timer.take_due(clock::countdown_now()) {
+                timer_finished = true;
                 if let Some(application) = self.window.application() {
                     application.withdraw_notification("timer-running");
                 }
@@ -1337,7 +1481,7 @@ impl ClockApp {
             }
             let new_alert = !due.is_empty() && state.alerts.is_empty();
             state.alerts.append(&mut due);
-            (alarms_changed, new_alert)
+            (alarms_changed, timer_finished, new_alert)
         };
         if alarms_changed || twelve != self.alarms_twelve.get() {
             if alarms_changed
@@ -1347,6 +1491,8 @@ impl ClockApp {
                 self.show_error(format!("Could not save alarms: {error}"));
             }
             self.render_alarms();
+        } else if timer_finished {
+            self.sync_waybar();
         }
         if new_alert {
             self.state.borrow_mut().last_ring = None;
