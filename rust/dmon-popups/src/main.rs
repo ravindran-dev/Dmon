@@ -53,6 +53,7 @@ mod media;
 mod motion;
 mod netspeed;
 mod nm;
+mod notespage;
 mod notification_mute;
 mod notifications;
 mod osd;

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Dmon Notes
+Comment=Sticky notes organized by date and heading with live phone sync
+Exec=/home/ravi/.local/bin/dmon-notes
+TryExec=/home/ravi/.local/bin/dmon-notes
+Icon=/home/ravi/.local/share/icons/hicolor/256x256/apps/org.dmon.Notes.png
+Terminal=false
+Categories=Utility;Office;
+Keywords=sticky;notes;memo;todo;checklist;dmon;
+StartupNotify=true
+StartupWMClass=org.dmon.Notes

@@ -1,7 +1,7 @@
 //! Dmon Tools: one bar button for everything that has no button of its own.
 use crate::host::{Handle, Popup};
 use crate::ui::{self, boxed, text};
-use crate::{accesspage, doctorpage, exam, focus, grabs, host, motion, phonepage, privacypage, recordpage, restorepage, screenspage, shield, util};
+use crate::{accesspage, doctorpage, exam, focus, grabs, host, motion, notespage, phonepage, privacypage, recordpage, restorepage, screenspage, shield, util};
 use gtk::gdk::keys::constants as key;
 use gtk::gio;
 use gtk::glib;
@@ -21,15 +21,17 @@ type Back = Rc<dyn Fn()>;
 /// Builds a page; the second part fills it each time it is opened.
 type Page = fn(Handle, Back) -> (gtk::Box, Back);
 /// Tools from this one on: name for `popup.sh tools NAME`, and the page.
-const PAGES: [(&str, Page); 6] = [
+const PAGES: [(&str, Page); 7] = [
     ("record", recordpage::page),
     ("phone", phonepage::page),
     ("screens", screenspage::page),
     ("restore", restorepage::page),
     ("privacy", privacypage::page),
     ("access", accesspage::page),
+    ("notes", notespage::page),
 ];
 const FIRST_PAGE: usize = 4;
+const NOTES: usize = FIRST_PAGE + 6;
 
 /// glyph, title, what it does, shortcut
 const TOOLS: [(&str, &str, &str, &str); 10] = [
@@ -62,6 +64,26 @@ fn icon(glyph: &str) -> gtk::Label {
     icon.set_ellipsize(gtk::pango::EllipsizeMode::None);
     icon.set_valign(gtk::Align::Center);
     icon
+}
+
+fn notes_row(turn: Rc<dyn Fn(Option<usize>)>) -> (gtk::Button, gtk::Label) {
+    let button = gtk::Button::new();
+    button.style_context().add_class("tools-row");
+    button.set_tooltip_text(Some("Sticky notes by date & heading, synced with phone"));
+    ui::accessible_name(&button, "Sticky Notes");
+    let line = boxed(gtk::Orientation::Horizontal, 12, &[]);
+    line.pack_start(&icon("\u{F046E}"), false, false, 0);
+    let words = boxed(gtk::Orientation::Vertical, 1, &[]);
+    words.pack_start(&text("Sticky Notes", &["tools-title"], 0.0, None), false, false, 0);
+    let detail = text("Dates, headings & phone sync", &["tools-detail"], 0.0, Some(38));
+    words.pack_start(&detail, false, false, 0);
+    line.pack_start(&words, true, true, 0);
+    let arrow = text("›", &["tools-detail"], 0.5, None);
+    arrow.set_valign(gtk::Align::Center);
+    line.pack_end(&arrow, false, false, 0);
+    button.add(&line);
+    button.connect_clicked(move |_| turn(Some(NOTES)));
+    (button, detail)
 }
 
 fn exam_row(handle: Handle) -> gtk::Box {
@@ -192,6 +214,8 @@ pub fn build(handle: Handle) -> Popup {
         grid.attach(&button, (at % 2) as i32, (at / 2) as i32, 1, 1);
         details.push(detail);
     }
+    let (notes_btn, notes_detail) = notes_row(turn.clone());
+    menu.pack_start(&notes_btn, false, false, 0);
     menu.pack_start(&exam_row(handle), false, false, 0);
     let named = PAGES.iter().enumerate().map(|(at, (name, _))| (*name, at + FIRST_PAGE));
     let direct = [("grabs", GRAB), ("doctor", DOCTOR)].into_iter().chain(named).find(|(name, _)| host::has_arg(name)).map(|d| d.1);
@@ -215,11 +239,14 @@ pub fn build(handle: Handle) -> Popup {
     });
 
     let details = Rc::new(details);
+    let notes_detail = Rc::new(notes_detail);
     let (shown, panel) = (window.clone(), root.clone());
     Popup {
         window,
         show: Box::new(move || {
             motion::show_at_button(&shown, &panel, "tools", BAR_HEIGHT, GAP);
+            let (_, summary_text) = notespage::summary();
+            notes_detail.set_text(&summary_text);
             glib::spawn_future_local(async move {
                 let Ok(firewall) = gio::spawn_blocking(shield::firewall).await else { return };
                 if handle.is_open() {
