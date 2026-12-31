@@ -63,6 +63,7 @@ exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/waybar-run.sh"
 # mako owns notifications in sway; swaync (Hyprland's daemon) is D-Bus
 # activated and would otherwise grab org.freedesktop.Notifications first.
 exec sh -c 'pkill -x swaync; sleep 0.3; if [ -x "$HOME/.local/libexec/dmon/mako" ]; then exec "$HOME/.local/libexec/dmon/mako"; fi; exec mako'
+exec_always "${XDG_CONFIG_HOME:-$HOME/.config}/sway/notify-state.sh" restore
 bindsym $mod+n exec $HOME/.config/sway/waybar/scripts/popup.sh notifications
 bindsym $mod+Shift+n exec makoctl dismiss --all
 # nm-applet removed: waybar's network module + Dmon Wi-Fi popup + right-click

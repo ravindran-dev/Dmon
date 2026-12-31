@@ -1,14 +1,33 @@
 //! The same manual mute control: a bell in Notification Center, a row in Hub Settings.
-use crate::ui;
+use crate::{ui, util};
 use gtk::gio::{self, prelude::*};
 use gtk::glib;
 use gtk::prelude::*;
 use std::cell::{Cell, OnceCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 const MUTED: &str = "dmon-notifications-muted";
 const DND: &str = "do-not-disturb";
 const TIMEOUT: i32 = 2000;
+
+fn muted_flag() -> PathBuf {
+    util::env_path("XDG_STATE_HOME")
+        .unwrap_or_else(|| util::home().join(".local/state"))
+        .join("dmon/notifications-muted")
+}
+
+fn save_muted(muted: bool) {
+    let flag = muted_flag();
+    if muted {
+        if let Some(dir) = flag.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(flag, "");
+    } else {
+        let _ = std::fs::remove_file(flag);
+    }
+}
 
 /// What the notification service says at the moment.
 struct State {
@@ -72,6 +91,9 @@ impl Control {
                 TIMEOUT,
             )
             .await;
+        if result.is_ok() {
+            save_muted(muted);
+        }
         let modes = self.read().await;
         self.busy.set(false);
         self.render(modes.as_deref(), result.is_err());

@@ -94,7 +94,7 @@
     "icon-spacing": 4,
     "tooltip": true,
     "on-click": "$HOME/.config/sway/waybar/scripts/popup.sh notifications",
-    "on-click-right": "makoctl mode -t do-not-disturb",
+    "on-click-right": "$HOME/.config/sway/notify-state.sh toggle-dnd",
     "on-click-middle": "makoctl dismiss --all"
   },
 
