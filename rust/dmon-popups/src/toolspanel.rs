@@ -47,6 +47,32 @@ const TOOLS: [(&str, &str, &str, &str); 10] = [
     ("\u{F05A4}", "Accessibility", "Text size, magnifier, reader", ""),
 ];
 
+const TOOL_IDS: [&str; 10] = [
+    "dmon:shield",
+    "dmon:focus",
+    "dmon:grab",
+    "dmon:doctor",
+    "dmon:recorder",
+    "dmon:plus",
+    "dmon:screens",
+    "dmon:restore",
+    "dmon:permissions",
+    "dmon:access",
+];
+
+fn disabled_dmon_ids() -> std::collections::HashSet<String> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+    let path = base.join("dmon/disabled-apps.json");
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
 /// Text grab must not catch this panel.
 fn grab(handle: Handle) {
     glib::idle_add_local_once(move || {
@@ -195,6 +221,7 @@ pub fn build(handle: Handle) -> Popup {
     menu.pack_start(&grid, false, false, 0);
     let left = focus::session().map_or(0, |s| s.left(focus::now())).div_ceil(60);
     let mut details = Vec::new();
+    let mut tool_buttons = Vec::new();
     for (at, (glyph, title, detail, keys)) in TOOLS.iter().enumerate() {
         let button = gtk::Button::new();
         button.style_context().add_class("tools-row");
@@ -213,6 +240,7 @@ pub fn build(handle: Handle) -> Popup {
         button.connect_clicked(move |_| if at >= GRAB { turn(Some(at)) } else { open(handle, at) });
         grid.attach(&button, (at % 2) as i32, (at / 2) as i32, 1, 1);
         details.push(detail);
+        tool_buttons.push(button);
     }
     let (notes_btn, notes_detail) = notes_row(turn.clone());
     menu.pack_start(&notes_btn, false, false, 0);
@@ -239,11 +267,22 @@ pub fn build(handle: Handle) -> Popup {
     });
 
     let details = Rc::new(details);
+    let tool_buttons = Rc::new(tool_buttons);
+    let notes_btn_ref = notes_btn.clone();
     let notes_detail = Rc::new(notes_detail);
     let (shown, panel) = (window.clone(), root.clone());
     Popup {
         window,
         show: Box::new(move || {
+            let disabled = disabled_dmon_ids();
+            for (idx, b) in tool_buttons.iter().enumerate() {
+                let off = disabled.contains(TOOL_IDS[idx]);
+                b.set_no_show_all(off);
+                b.set_visible(!off);
+            }
+            let notes_off = disabled.contains("dmon:notes");
+            notes_btn_ref.set_no_show_all(notes_off);
+            notes_btn_ref.set_visible(!notes_off);
             motion::show_at_button(&shown, &panel, "tools", BAR_HEIGHT, GAP);
             let (_, summary_text) = notespage::summary();
             notes_detail.set_text(&summary_text);
