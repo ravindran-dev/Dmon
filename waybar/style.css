@@ -403,7 +403,7 @@ box:active > #custom-media.idle {
 }
 /* not-charging: on the charger, but full enough or held at a limit */
 #battery.charging, #battery.plugged, #battery.not-charging, #battery.full {
-  background-image: -gtk-recolor(url("icons/battery-bolt-symbolic.svg")), linear-gradient(alpha(@success, 0.55), alpha(@success, 0.55));
+  background-image: -gtk-recolor(url("icons/battery-bolt-symbolic.svg")), linear-gradient(alpha(@accent, 0.55), alpha(@accent, 0.55));
 }
 #battery.p5 { background-size: 10px 16px, 4.6px 0.7px; background-position: 7px 50%, 9.7px calc(50% + 5.61px); }
 #battery.p10 { background-size: 10px 16px, 4.6px 0.8px; background-position: 7px 50%, 9.7px calc(50% + 5.56px); }
