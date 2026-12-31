@@ -31,6 +31,41 @@ if [ -z "$player" ]; then
     exit 0
 fi
 
+case "$player" in
+    dmon_phone|kdeconnect*)
+        identity="$(playerctl -p "$player" metadata --format '{{xesam:artist}}' 2>/dev/null || true)"
+        id_name="$(busctl --user get-property "org.mpris.MediaPlayer2.$player" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity 2>/dev/null || true)"
+        if printf '%s %s' "$identity" "$id_name" | grep -iq 'hertix\|ythub'; then
+            sync_file="${XDG_STATE_HOME:-$HOME/.local/state}/dmon-plus/hertix-sync.json"
+            track_path=""
+            song_title=""
+            if [ -f "$sync_file" ]; then
+                track_path="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("path") or "")' "$sync_file" 2>/dev/null || true)"
+                song_title="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("title") or "")' "$sync_file" 2>/dev/null || true)"
+            fi
+            if [ -z "$song_title" ]; then
+                song_title="$(playerctl -p "$player" metadata --format '{{xesam:title}}' 2>/dev/null || true)"
+            fi
+            if [ -n "$track_path" ] && [ -f "$track_path" ]; then
+                playerctl -p "$player" pause 2>/dev/null || true
+                if swaymsg '[title="(?i)hertix"] focus' 2>/dev/null | grep -q '"success": *true'; then
+                    exit 0
+                fi
+                if [ -f "$HOME/Hertix/hertix-tui.py" ]; then
+                    nohup kitty --title "Hertix" python3 "$HOME/Hertix/hertix-tui.py" "$track_path" >/dev/null 2>&1 &
+                    exit 0
+                fi
+            else
+                notify-send -t 3000 -a "Hertix" "Song not in Hertix TUI" \
+                    "${song_title:-This song} is not present in your PC Hertix library." 2>/dev/null || true
+                exit 0
+            fi
+        fi
+        playerctl -p "$player" play-pause 2>/dev/null || true
+        exit 0
+        ;;
+esac
+
 bus_name="org.mpris.MediaPlayer2.$player"
 if [ -z "$selected" ] && ! busctl --user status "$bus_name" >/dev/null 2>&1; then
     bus_name="$(busctl --user list 2>/dev/null \

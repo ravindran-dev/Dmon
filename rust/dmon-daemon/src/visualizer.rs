@@ -12,7 +12,22 @@ const MAX_LABEL: usize = 20;
 const SEP: char = '\x1f';
 /// Resting waveform when nothing is playing.
 const STATIC_WAVE: &str = "▂▂▂▂▂▂▂▂";
-const FORMAT: &str = "{{status}}\x1f{{title}}\x1f{{artist}}";
+const FORMAT: &str = "{{status}}\x1f{{title}}\x1f{{artist}}\x1f{{playerName}}";
+
+fn is_phone_player(name: &str) -> bool {
+    name == "dmon_phone" || name.starts_with("kdeconnect")
+}
+
+fn phone_wave(tick: u64) -> String {
+    (0..BAR_COUNT)
+        .map(|i| {
+            let phase = (tick as f64) * 0.42 + (i as f64) * 0.85;
+            let amp = (phase.sin() * 0.5 + 0.5) * 0.68 + ((phase * 0.55 + 1.3).cos() * 0.5 + 0.5) * 0.32;
+            let idx = (amp * 6.0 + 1.0).round() as usize;
+            BARS[idx.min(7)]
+        })
+        .collect()
+}
 
 enum Msg {
     Track(String),
@@ -25,6 +40,7 @@ struct State {
     status: String,
     title: String,
     artist: String,
+    player: String,
     wave: String,
     cache_key: Option<(String, String, String, usize)>,
 }
@@ -131,26 +147,40 @@ pub fn main() -> i32 {
     let mut cava = Cava { child: None, generation: 0 };
     let mut saver = false;
     let mut last_wave = Instant::now() - Duration::from_secs(1);
+    let mut tick: u64 = 0;
     state.render();
 
     macro_rules! sync {
         () => {{
             saver = saver_flag.exists();
-            if state.status == "Playing" {
+            if state.status == "Playing" && !is_phone_player(&state.player) {
                 cava.start(&tx);
             } else {
                 cava.stop();
-                state.wave.clear();
+                if state.status != "Playing" {
+                    state.wave.clear();
+                } else if state.wave.is_empty() {
+                    state.wave = phone_wave(tick);
+                }
             }
         }};
     }
     macro_rules! track {
         ($line:expr) => {{
             let parts: Vec<&str> = $line.split(SEP).collect();
-            if let [status, title, artist] = parts[..] {
-                (state.status, state.title, state.artist) = (status.into(), title.into(), artist.into());
-                sync!();
-                state.render();
+            match parts[..] {
+                [status, title, artist, player] => {
+                    (state.status, state.title, state.artist, state.player) =
+                        (status.into(), title.into(), artist.into(), player.into());
+                    sync!();
+                    state.render();
+                }
+                [status, title, artist] => {
+                    (state.status, state.title, state.artist) = (status.into(), title.into(), artist.into());
+                    sync!();
+                    state.render();
+                }
+                _ => {}
             }
         }};
     }
@@ -173,7 +203,13 @@ pub fn main() -> i32 {
     let mut restart_at = None;
 
     loop {
-        match rx.recv_timeout(next_poll.saturating_duration_since(Instant::now())) {
+        let phone_playing = state.status == "Playing" && is_phone_player(&state.player);
+        let timeout = if phone_playing {
+            Duration::from_millis(140)
+        } else {
+            next_poll.saturating_duration_since(Instant::now())
+        };
+        match rx.recv_timeout(timeout) {
             Ok(Msg::Track(line)) => track!(line),
             Ok(Msg::Levels(generation, w)) => {
                 let due = !saver || last_wave.elapsed() >= Duration::from_millis(143);
@@ -190,7 +226,14 @@ pub fn main() -> i32 {
                 }
                 restart_at = Some(Instant::now() + Duration::from_millis(1500));
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if phone_playing {
+                    tick = tick.wrapping_add(1);
+                    state.wave = phone_wave(tick);
+                    last_wave = Instant::now();
+                    state.render();
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => return 1,
         }
         if Instant::now() < next_poll {
