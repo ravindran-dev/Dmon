@@ -235,6 +235,11 @@ fn module_width(text: &str, inset: f64) -> f64 {
     if text.is_empty() { 0.0 } else { text_width(text) + inset }
 }
 
+/// Width of a status module styled with an icon and text by waybar/style.css.
+fn status_module_width(text: &str) -> f64 {
+    module_width(text, 26.0 + 7.0 + 2.0)
+}
+
 /// The battery module: its number plus the icon the stylesheet draws beside it.
 fn battery_width() -> f64 {
     module_width(&probe_battery(), 33.0)
@@ -243,52 +248,37 @@ fn battery_width() -> f64 {
 fn right_position(width: i32, extent: Option<Extent>, key: &str) -> Option<f64> {
     let mut rx = extent.map_or(width as f64 - 10.0, |e| e.x + e.width) - 1.0;
     // Match the horizontal padding and margins in waybar/style.css.
-    let (group_edge, inset, group_gap) = (3.0, 35.0, 4.0);
+    let (group_edge, group_gap) = (3.0, 4.0);
     let icon_only = 32.0;
     let power_width = 40.0;
     rx -= 4.0 + group_edge;
+    if matches!(key, "tools" | "shield" | "focus") {
+        // Tools, shield and focus popups belong to the shared session group.
+        let session = icon_only + power_width + group_gap + 2.0 * group_edge;
+        return Some(rx - session / 2.0);
+    }
     if key == "power" {
-        return Some(rx - power_width / 2.0);
+        let session = icon_only + power_width + group_gap + 2.0 * group_edge;
+        return Some(rx - session / 2.0);
     }
     rx -= power_width;
-    if matches!(key, "tools" | "shield" | "focus") {
-        // the Tools button opens the other two
-        return Some(rx - icon_only / 2.0);
-    }
     rx -= icon_only + group_edge + group_gap;
-    if key == "battery" {
-        return Some(rx - group_edge - battery_width() / 2.0);
-    }
-    if key == "profile" {
-        // left of the battery, at the end of the system group
-        return Some(rx - group_edge - battery_width() - icon_only / 2.0);
-    }
-    if key == "gpu" {
-        let sx = rx - group_edge;
-        let battery = battery_width();
-        let gpu = module_width(&probe_gpu(), inset);
-        return Some(sx - battery - icon_only - gpu / 2.0);
-    }
-    let system = module_width("15%", inset)
-        + module_width(&probe_memory(), inset)
-        + module_width(&probe_gpu(), inset)
-        + icon_only
-        + battery_width()
-        + 2.0 * group_edge;
-    rx -= system + group_gap + group_edge;
-    let probes: [(&str, fn() -> String); 4] = [
-        ("bluetooth", probe_bluetooth),
-        ("hotspot", probe_hotspot),
-        ("wifi", probe_network),
-        ("volume", probe_pulseaudio),
-    ];
-    let texts: Vec<_> = probes.map(|(k, f)| (k, std::thread::spawn(f))).into_iter().collect();
-    for (name, handle) in texts {
-        let w = text_width(&handle.join().unwrap_or_default()) + inset;
-        if name == key {
-            return Some(rx - w / 2.0);
+    let system_widths = [status_module_width("15%"), status_module_width(&probe_memory()),
+        status_module_width(&probe_gpu()), icon_only, battery_width()];
+    let system = system_widths.iter().sum::<f64>() + 4.0 * group_gap + 2.0 * group_edge;
+    if matches!(key, "cpu" | "memory" | "gpu" | "profile" | "battery") {
+        if key == "battery" {
+            return Some(rx - system / 2.0 + 16.0);
         }
-        rx -= w;
+        return Some(rx - system / 2.0);
+    }
+    rx -= system + group_gap + group_edge;
+    if matches!(key, "bluetooth" | "hotspot" | "wifi" | "volume" | "netspeed") {
+        let probes: [fn() -> String; 4] = [probe_pulseaudio, probe_network, probe_hotspot, probe_bluetooth];
+        let handles: Vec<_> = probes.into_iter().map(std::thread::spawn).collect();
+        let widths: Vec<_> = handles.into_iter().map(|handle| status_module_width(&handle.join().unwrap_or_default())).collect();
+        let connectivity = widths.iter().sum::<f64>() + 3.0 * group_gap + 2.0 * group_edge;
+        return Some(rx - connectivity / 2.0);
     }
     None
 }
