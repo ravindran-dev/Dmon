@@ -43,11 +43,7 @@ window#waybar.dmon-popup-open {
   border-radius: 10px;
   padding: 0 11px;
   margin-right: 6px;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-#custom-media:hover {
-  background-color: @elevated;
+  transition: background-color 145ms ease-out, box-shadow 145ms ease-out, color 120ms ease;
 }
 
 /* Only the picture takes this colour: every bar icon's shapes carry the
@@ -231,17 +227,44 @@ label.module { -gtk-icon-palette: success @icon_main, warning @warning, error @e
  * label inside a second box alongside the optional image. */
 .modules-right label.module:hover,
 .modules-right widget:hover > label.module,
-.modules-right widget > box:hover > label.module {
+.modules-right widget > box:hover > label.module,
+#custom-media:hover,
+#custom-media.idle:hover,
+widget:hover > #custom-media,
+box:hover > #custom-media,
+widget:hover > #custom-media.idle,
+box:hover > #custom-media.idle {
   background-color: @right_hover;
   box-shadow: inset 0 0 0 1px @right_hover_border, 0 1px 2px alpha(@shadow, 0.20);
 }
 
 .modules-right label.module:active,
 .modules-right widget:active > label.module,
-.modules-right widget > box:active > label.module {
+.modules-right widget > box:active > label.module,
+#custom-media:active,
+#custom-media.idle:active,
+widget:active > #custom-media,
+box:active > #custom-media,
+widget:active > #custom-media.idle,
+box:active > #custom-media.idle {
   background-color: mix(@pill_bg, @accent, 0.21);
   box-shadow: inset 0 0 0 1px @right_hover_border, inset 0 1px 2px alpha(@shadow, 0.24);
   transition-duration: 0s;
+}
+
+#custom-media:hover,
+#custom-media.idle:hover,
+widget:hover > #custom-media,
+box:hover > #custom-media,
+widget:hover > #custom-media.idle,
+box:hover > #custom-media.idle,
+#custom-media:active,
+#custom-media.idle:active,
+widget:active > #custom-media,
+box:active > #custom-media,
+widget:active > #custom-media.idle,
+box:active > #custom-media.idle {
+  border-color: transparent;
 }
 
 #clock {
