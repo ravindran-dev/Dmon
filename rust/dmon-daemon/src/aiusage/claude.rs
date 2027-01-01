@@ -33,12 +33,21 @@ fn windows(usage: &Value) -> Vec<Value> {
     }
     KINDS
         .iter()
-        .filter(|k| !usage[k.0]["utilization"].is_null())
+        .filter(|k| !usage[k.0]["utilization"].is_null() || !usage[k.0]["utilization_precise"].is_null())
         .map(|k| {
             let w = &usage[k.0];
-            window(&json!(k.1), k.2, Some(k.3), &w["utilization"], iso(&w["resets_at"]), &Value::Null)
+            let util = if w["utilization_precise"].is_number() { &w["utilization_precise"] } else { &w["utilization"] };
+            window(&json!(k.1), k.2, Some(k.3), util, iso(&w["resets_at"]), &Value::Null)
         })
         .collect()
+}
+
+fn read_plan() -> Option<String> {
+    let saved = aiconf::read_json(util::home().join(".claude/.credentials.json"))?;
+    let oauth = &saved["claudeAiOauth"];
+    text(&oauth["subscriptionType"])
+        .or_else(|| text(&oauth["rateLimitTier"]))
+        .map(|s| s.strip_prefix("default_claude_").unwrap_or(s).replace('_', " "))
 }
 
 pub fn fetch() -> Result<Vec<Value>, Failure> {
@@ -150,14 +159,17 @@ impl Collector {
         });
         let dir = util::home().join(".claude");
         json!({
-            "available": !windows.is_empty(),
+            "available": !windows.is_empty() || tokens.is_some() || session.is_some(),
             "source": source,
+            "plan": read_plan(),
+            "refreshing": feed.running,
             "live_error": feed.error,
             "live_retry_at": feed.retry_at,
             "configured": dir.is_dir() || util::home().join(".claude.json").exists(),
             "fetched_at": fetched,
             "windows": finalize(&windows, fetched),
             "tokens_today": tokens,
+            "sessions_today": self.sessions.len(),
             "session": session,
             "data_dir": dir.to_string_lossy(),
         })

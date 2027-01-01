@@ -5,7 +5,8 @@ use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk_layer_shell::{KeyboardMode, Layer, LayerShell};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 pub fn label(text: &str, classes: &[&str], xalign: f32) -> gtk::Label {
@@ -205,9 +206,37 @@ pub fn fit_height(scroller: &gtk::ScrolledWindow, list: &gtk::Box) {
 
 /// An icon from the theme at an exact size, sharp on scaled displays.
 pub fn gicon_image(icon: Option<&gtk::gio::Icon>, size: i32, scale: i32) -> Option<gtk::Image> {
+    use gtk::gio::prelude::IconExt;
+    let icon = icon?;
     let theme = gtk::IconTheme::default()?;
-    let info = theme.lookup_by_gicon_for_scale(icon?, size, scale, gtk::IconLookupFlags::FORCE_SIZE)?;
-    Some(gtk::Image::from_surface(Some(&info.load_surface(None::<&gdk::Window>).ok()?)))
+    thread_local! {
+        static CACHE: RefCell<HashMap<(String, i32, i32), gtk::cairo::Surface>> = RefCell::default();
+        static WATCHED: Cell<bool> = const { Cell::new(false) };
+    }
+    if !WATCHED.get() {
+        WATCHED.set(true);
+        theme.connect_changed(|_| {
+            CACHE.with(|c| c.borrow_mut().clear());
+        });
+    }
+    let key = IconExt::to_string(icon).map(|s| (s.to_string(), size, scale));
+    if let Some(key) = &key {
+        if let Some(surface) = CACHE.with(|c| c.borrow().get(key).cloned()) {
+            return Some(gtk::Image::from_surface(Some(&surface)));
+        }
+    }
+    let info = theme.lookup_by_gicon_for_scale(icon, size, scale, gtk::IconLookupFlags::FORCE_SIZE)?;
+    let surface = info.load_surface(None::<&gdk::Window>).ok()?;
+    if let Some(key) = key {
+        CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() >= 256 {
+                c.clear();
+            }
+            c.insert(key, surface.clone());
+        });
+    }
+    Some(gtk::Image::from_surface(Some(&surface)))
 }
 
 pub fn app_item(id: &str, app: &gtk::gio::AppInfo) -> crate::search::Item {

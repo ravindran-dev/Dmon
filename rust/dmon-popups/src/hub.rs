@@ -1,6 +1,6 @@
 //! Dmon Command Hub: search, pinned apps, recent files, system load and settings.
 use crate::host::{self, Handle, Popup};
-use crate::search::{self, Item, normalized};
+use crate::search::{self, IndexedItem, Item, normalized};
 use crate::theme::{self, rgb};
 use crate::ui::{self, Card, boxed, empty, set_class};
 use crate::{anchor, desktop_widgets, hub_workspaces, launch, motion, symbols, util};
@@ -377,7 +377,57 @@ fn short(path: &Path) -> String {
 // ---- the blurred wallpaper behind the panel ---------------------------------------
 
 /// Wallpaper, its modification time in ns, panel width and height, scale.
+#[derive(Clone)]
+struct FileEntry {
+    path: PathBuf,
+    name: String,
+    name_norm: String,
+    folder: String,
+}
+
+#[derive(Clone)]
+struct AppCatalog {
+    apps: BTreeMap<String, gio::DesktopAppInfo>,
+    aliases: Vec<Item>,
+    items: Vec<Item>,
+    indexed_items: Vec<IndexedItem>,
+}
+
+fn load_catalog() -> AppCatalog {
+    thread_local! {
+        static CACHE: RefCell<Option<AppCatalog>> = const { RefCell::new(None) };
+        static MONITOR: RefCell<Option<gio::AppInfoMonitor>> = const { RefCell::new(None) };
+    }
+    if MONITOR.with(|m| m.borrow().is_none()) {
+        let monitor = gio::AppInfoMonitor::get();
+        monitor.connect_changed(|_| {
+            CACHE.with(|c| *c.borrow_mut() = None);
+        });
+        MONITOR.with(|m| *m.borrow_mut() = Some(monitor));
+    }
+    if let Some(cached) = CACHE.with(|c| c.borrow().clone()) {
+        return cached;
+    }
+    let apps: BTreeMap<String, gio::DesktopAppInfo> = gio::AppInfo::all()
+        .into_iter()
+        .filter(|a| a.should_show())
+        .filter_map(|a| Some((a.id().filter(|i| !i.is_empty())?.to_string(), a.downcast().ok()?)))
+        .collect();
+    let mut items: Vec<Item> = apps.iter().map(|(id, app)| ui::app_item(id, app.upcast_ref())).collect();
+    items.extend([QUICK.as_slice(), &INTERNAL, &POWER, &SETTINGS].into_iter().flat_map(tools));
+    let indexed_items: Vec<IndexedItem> = items.iter().cloned().map(IndexedItem::new).collect();
+    let aliases = default_apps(&apps);
+    let catalog = AppCatalog { apps, aliases, items, indexed_items };
+    CACHE.with(|c| *c.borrow_mut() = Some(catalog.clone()));
+    catalog
+}
+
 type BackdropKey = (PathBuf, u128, i32, i32, i32);
+
+thread_local! {
+    static CACHED_FILES: RefCell<Option<(Rc<Vec<FileEntry>>, Recent)>> = const { RefCell::new(None) };
+    static CACHED_BACKDROP: RefCell<Option<(BackdropKey, ImageSurface)>> = const { RefCell::new(None) };
+}
 
 fn wallpaper_files() -> [PathBuf; 2] {
     let dir = util::config_home().join("sway/graphite");
@@ -481,6 +531,7 @@ pub struct Hub {
     /// Terminal, Files and Browser as whatever the user's defaults are.
     aliases: Vec<Item>,
     items: Vec<Item>,
+    indexed_items: Vec<IndexedItem>,
     prefs: RefCell<Preferences>,
     palette: RefCell<Palette>,
     provider: gtk::CssProvider,
@@ -497,13 +548,14 @@ pub struct Hub {
     pub next_event: gtk::Box,
 
     pub page: Cell<&'static str>,
+    active_nav: Cell<&'static str>,
     settings_cleanup: RefCell<Option<Box<dyn FnOnce()>>>,
     grid: RefCell<Vec<(gtk::Button, Item)>>,
     workspaces: RefCell<Option<Vec<hub_workspaces::Group>>>,
     selected: Cell<usize>,
     sleep_key: Cell<Option<gdk::keys::Key>>,
     columns: Cell<usize>,
-    files: RefCell<Option<Rc<Vec<PathBuf>>>>,
+    files: RefCell<Option<Rc<Vec<FileEntry>>>>,
     recent_files: RefCell<Recent>,
     file_cards: RefCell<Vec<(gtk::Box, usize)>>,
     theme_rows: RefCell<Vec<(String, gtk::Button, gtk::Stack)>>,
@@ -518,6 +570,7 @@ pub struct Hub {
     backdrop: RefCell<Option<ImageSurface>>,
     backdrop_key: RefCell<Option<BackdropKey>>,
     backdrop_loading: Cell<bool>,
+    panel_bg: RefCell<Option<ImageSurface>>,
     watches: RefCell<Vec<gio::FileMonitor>>,
     appearance_timer: RefCell<Option<glib::SourceId>>,
     palette_timer: RefCell<Option<glib::SourceId>>,
@@ -836,7 +889,8 @@ impl Hub {
 
     pub fn reset(&self, page: &'static str) {
         self.cleanup_settings();
-        if self.page.replace(page) != page {
+        let previous = self.page.replace(page);
+        if previous != page && !(matches!(previous, "home" | "search") && matches!(page, "home" | "search")) {
             motion::enter_page(&self.content);
         }
         self.entry.set_placeholder_text(Some(if page == "workspaces" {
@@ -863,6 +917,9 @@ impl Hub {
             "themes" | "about" | "account" | "exam-settings" | "wifi-settings" | "hotspot-settings" | "sound-settings" | "notification-settings" | "desktop-widgets-settings" => "preferences",
             page => page,
         };
+        if self.active_nav.replace(active) == active && !self.nav.borrow().is_empty() {
+            return;
+        }
         for entry in self.nav.borrow().iter() {
             set_class(&entry.button, "is-active", entry.page == active);
             empty(&entry.glyph);
@@ -1800,16 +1857,30 @@ impl Hub {
             let found = gio::spawn_blocking(|| {
                 let paths = search::user_files(&util::home(), &search::FOLDERS, 4000);
                 let recent = newest(&paths, 6);
-                (paths, recent)
+                let entries: Vec<FileEntry> = paths
+                    .into_iter()
+                    .filter_map(|path| {
+                        let name = path.file_name()?.to_string_lossy().into_owned();
+                        let name_norm = normalized(&name);
+                        let folder = path.parent().map(short).unwrap_or_default();
+                        Some(FileEntry { path, name, name_norm, folder })
+                    })
+                    .collect();
+                (entries, recent)
             });
-            let Ok((paths, recent)) = found.await else { return };
+            let Ok((entries, recent)) = found.await else { return };
+            let entries = Rc::new(entries);
+            CACHED_FILES.with(|c| *c.borrow_mut() = Some((entries.clone(), recent.clone())));
             if !hub.handle.is_open() {
                 return;
             }
-            hub.files.replace(Some(Rc::new(paths)));
+            let files_changed = *hub.recent_files.borrow() != recent;
+            hub.files.replace(Some(entries));
             hub.recent_files.replace(recent);
-            for (body, count) in hub.file_cards.borrow().iter() {
-                hub.fill_files(body, *count);
+            if files_changed {
+                for (body, count) in hub.file_cards.borrow().iter() {
+                    hub.fill_files(body, *count);
+                }
             }
             if hub.page.get() == "search" {
                 // the files join the results without moving the selection
@@ -1953,17 +2024,26 @@ impl Hub {
         }
         self.reset("search");
         let wanted = normalized(&query);
-        let files: Vec<Item> = self.files.borrow().iter().flat_map(|f| f.iter()).filter_map(|path| {
-            let name = path.file_name()?.to_string_lossy();
-            let plain = normalized(&name);
-            let folder = path.parent().map(short).unwrap_or_default();
-            wanted.split_whitespace().all(|w| plain.contains(w))
-                .then(|| Item::new(&format!("@file:{}", path.display()), &name, &folder, "", "", ""))
+        let files: Vec<IndexedItem> = self.files.borrow().iter().flat_map(|f| f.iter()).filter_map(|entry| {
+            wanted.split_whitespace().all(|w| entry.name_norm.contains(w)).then(|| IndexedItem {
+                item: Item::new(&format!("@file:{}", entry.path.display()), &entry.name, &entry.folder, "", "", ""),
+                title: entry.name_norm.clone(),
+                details: String::new(),
+                searchable: entry.name_norm.clone(),
+            })
         }).collect();
         // literal app matches, then files, then scattered-letter app matches
-        let found = search::search(&self.items, &query, 24);
-        let (literal, loose): (Vec<Item>, Vec<Item>) = found.into_iter().partition(|i| search::contains(i, &query));
-        self.populate_grid(literal.into_iter().chain(search::search(&files, &query, 8)).chain(loose).collect());
+        let found = search::search_indexed(&self.indexed_items, &wanted, 24);
+        let (mut literal, mut loose) = (Vec::new(), Vec::new());
+        for entry in found {
+            if search::contains_terms(&entry.searchable, &wanted) {
+                literal.push(entry.item.clone());
+            } else {
+                loose.push(entry.item.clone());
+            }
+        }
+        let file_matches = search::search_indexed(&files, &wanted, 8).into_iter().map(|e| e.item.clone());
+        self.populate_grid(literal.into_iter().chain(file_matches).chain(loose).collect());
     }
 
     fn key_pressed(self: &Rc<Self>, event: &gdk::EventKey) -> bool {
@@ -2043,7 +2123,6 @@ impl Hub {
 
     /// The Dmon lion with its lime border lines tinted to the active theme accent.
     fn load_mark(&self) {
-        let svg = std::fs::read_to_string(data_dir().join("assets/brand/svg/dmon-mark.svg")).unwrap_or_default();
         let accent = self
             .palette
             .borrow()
@@ -2051,8 +2130,21 @@ impl Hub {
             .get("accent")
             .and_then(|h| hex_rgb(h))
             .unwrap_or((0xB8, 0xF5, 0x3D));
+        thread_local! {
+            static MARK_CACHE: RefCell<Option<(i32, (u8, u8, u8), cairo::Surface)>> = const { RefCell::new(None) };
+        }
+        if let Some(surface) = MARK_CACHE.with(|c| {
+            c.borrow().as_ref().and_then(|(s, a, surf)| (*s == self.scale && *a == accent).then(|| surf.clone()))
+        }) {
+            self.logo.set_from_surface(Some(&surface));
+            return;
+        }
+        let svg = std::fs::read_to_string(data_dir().join("assets/brand/svg/dmon-mark.svg")).unwrap_or_default();
         match tinted_mark_surface(&svg, 58, self.scale, accent) {
-            Some(mark) => self.logo.set_from_surface(Some(&mark)),
+            Some(mark) => {
+                MARK_CACHE.with(|c| *c.borrow_mut() = Some((self.scale, accent, mark.clone())));
+                self.logo.set_from_surface(Some(&mark));
+            }
             None => self.logo.set_from_icon_name(Some("view-grid-symbolic"), gtk::IconSize::Dialog),
         }
     }
@@ -2067,11 +2159,23 @@ impl Hub {
         }
     }
 
-    fn draw(&self, cr: &cairo::Context) -> Result<(), cairo::Error> {
-        let (w, h) = (self.panel.allocated_width() as f64, self.panel.allocated_height() as f64);
+    fn panel_background(&self, w: i32, h: i32) -> Result<ImageSurface, cairo::Error> {
+        let scale = self.scale.max(1);
+        let needs_rebuild = self.panel_bg.borrow().as_ref().is_none_or(|bg| {
+            bg.width() != w * scale || bg.height() != h * scale
+        });
+        if !needs_rebuild {
+            if let Some(bg) = self.panel_bg.borrow().as_ref() {
+                return Ok(bg.clone());
+            }
+        }
+        let surface = ImageSurface::create(Format::ARgb32, w * scale, h * scale)?;
+        surface.set_device_scale(scale as f64, scale as f64);
+        let cr = cairo::Context::new(&surface)?;
+        let (wf, hf) = (w as f64, h as f64);
         let palette = self.palette.borrow();
         cr.save()?;
-        theme::rounded_rect(cr, 0.5, 0.5, w - 1.0, h - 1.0, RADIUS);
+        theme::rounded_rect(&cr, 0.5, 0.5, wf - 1.0, hf - 1.0, RADIUS);
         cr.clip();
         let backdrop = self.backdrop.borrow();
         if let Some(picture) = backdrop.as_ref() {
@@ -2084,9 +2188,22 @@ impl Hub {
         cr.paint()?;
         cr.restore()?;
         cr.save()?;
-        theme::rounded_rect(cr, 0.75, 0.75, w - 1.5, h - 1.5, RADIUS - 0.5);
-        theme::stroke_edge(cr, &palette.colors, (w, h), [0.9, 0.9, 0.7]);
-        cr.restore()
+        theme::rounded_rect(&cr, 0.75, 0.75, wf - 1.5, hf - 1.5, RADIUS - 0.5);
+        theme::stroke_edge(&cr, &palette.colors, (wf, hf), [0.9, 0.9, 0.7]);
+        cr.restore()?;
+        drop(cr);
+        self.panel_bg.replace(Some(surface.clone()));
+        Ok(surface)
+    }
+
+    fn draw(&self, cr: &cairo::Context) -> Result<(), cairo::Error> {
+        let (w, h) = (self.panel.allocated_width(), self.panel.allocated_height());
+        if w <= 0 || h <= 0 {
+            return Ok(());
+        }
+        let bg = self.panel_background(w, h)?;
+        cr.set_source_surface(&bg, 0.0, 0.0)?;
+        cr.paint()
     }
 
     fn refresh_backdrop(self: &Rc<Self>) {
@@ -2101,10 +2218,20 @@ impl Hub {
         match key {
             None => {
                 self.backdrop.replace(None);
+                self.panel_bg.replace(None);
                 self.panel.queue_draw();
             }
-            Some(key) if !self.backdrop_loading.get() => self.load_backdrop(key),
-            Some(_) => {} // picked up when the current one is ready
+            Some(key) => {
+                if let Some(cached) = CACHED_BACKDROP.with(|c| {
+                    c.borrow().as_ref().and_then(|(k, surf)| (*k == key).then(|| surf.clone()))
+                }) {
+                    self.backdrop.replace(Some(cached));
+                    self.panel_bg.replace(None);
+                    self.panel.queue_draw();
+                } else if !self.backdrop_loading.get() {
+                    self.load_backdrop(key);
+                }
+            }
         }
     }
 
@@ -2127,8 +2254,10 @@ impl Hub {
             });
             if let Some(picture) = &picture {
                 picture.set_device_scale(hub.scale as f64, hub.scale as f64);
+                CACHED_BACKDROP.with(|c| *c.borrow_mut() = Some((key.clone(), picture.clone())));
             }
             hub.backdrop.replace(picture);
+            hub.panel_bg.replace(None);
             hub.panel.queue_draw();
         });
     }
@@ -2173,6 +2302,8 @@ impl Hub {
             });
             self.palette_timer.replace(Some(timer));
             self.palette.replace(palette);
+            self.panel_bg.replace(None);
+            self.active_nav.set("");
             self.style();
             self.load_mark();
             for (image, name, size, tone) in self.symbols.borrow().iter() {
@@ -2379,15 +2510,11 @@ pub fn build(handle: Handle) -> Popup {
     set_class(&window, "hub-window-reduced", !motion::motion_enabled());
     let monitor = anchor::active_monitor(&window);
     let bounds = monitor.as_ref().map_or((PANEL.0 + 48, PANEL.1 + 90), |m| (m.geometry().width(), m.geometry().height()));
-    let apps: BTreeMap<String, gio::DesktopAppInfo> = gio::AppInfo::all()
-        .into_iter()
-        .filter(|a| a.should_show())
-        .filter_map(|a| Some((a.id().filter(|i| !i.is_empty())?.to_string(), a.downcast().ok()?)))
-        .collect();
-    let mut items: Vec<Item> = apps.iter().map(|(id, app)| ui::app_item(id, app.upcast_ref())).collect();
-    items.extend([QUICK.as_slice(), &INTERNAL, &POWER, &SETTINGS].into_iter().flat_map(tools));
-    let aliases = default_apps(&apps);
-    let defaults = aliases.iter().map(|a| a.id.clone()).chain(PINNABLE_TOOLS.map(String::from)).collect();
+    let catalog = load_catalog();
+    let defaults = catalog.aliases.iter().map(|a| a.id.clone()).chain(PINNABLE_TOOLS.map(String::from)).collect();
+    let (cached_files, cached_recent) = CACHED_FILES
+        .with(|c| c.borrow().clone())
+        .map_or((None, Vec::new()), |(f, r)| (Some(f), r));
     let notice = text("", "error");
     notice.set_line_wrap(true);
     notice.set_no_show_all(true);
@@ -2401,9 +2528,10 @@ pub fn build(handle: Handle) -> Popup {
         monitor,
         panel_width: PANEL.0.min(bounds.0 - 48).max(720),
         panel_height: PANEL.1.min(bounds.1 - 90).max(460),
-        apps,
-        aliases,
-        items,
+        apps: catalog.apps,
+        aliases: catalog.aliases,
+        items: catalog.items,
+        indexed_items: catalog.indexed_items,
         prefs: RefCell::new(Preferences::load(defaults)),
         palette: RefCell::new(Palette::read().unwrap_or_else(Palette::void)),
         provider: provider.clone(),
@@ -2418,14 +2546,15 @@ pub fn build(handle: Handle) -> Popup {
         identity: row_box(0, ""),
         next_event: middle(row_box(0, "")),
         page: Cell::new("home"),
+        active_nav: Cell::new(""),
         settings_cleanup: RefCell::default(),
         grid: RefCell::default(),
         workspaces: RefCell::default(),
         selected: Cell::new(0),
         sleep_key: Cell::new(None),
         columns: Cell::new(2),
-        files: RefCell::default(),
-        recent_files: RefCell::default(),
+        files: RefCell::new(cached_files),
+        recent_files: RefCell::new(cached_recent),
         file_cards: RefCell::default(),
         theme_rows: RefCell::default(),
         meters: RefCell::default(),
@@ -2438,6 +2567,7 @@ pub fn build(handle: Handle) -> Popup {
         backdrop: RefCell::default(),
         backdrop_key: RefCell::default(),
         backdrop_loading: Cell::new(false),
+        panel_bg: RefCell::default(),
         watches: RefCell::default(),
         appearance_timer: RefCell::default(),
         palette_timer: RefCell::default(),
@@ -2527,10 +2657,16 @@ pub fn build(handle: Handle) -> Popup {
             }
             motion::show_card(&shown, &reveal);
             opened.cover_other_monitors();
-            opened.load_files();
-            opened.read_versions();
-            opened.sync_account(false);
             refresh_bar_button();
+            let deferred = opened.clone();
+            glib::timeout_add_local_once(Duration::from_millis(280), move || {
+                if !deferred.handle.is_open() {
+                    return;
+                }
+                deferred.load_files();
+                deferred.read_versions();
+                deferred.sync_account(false);
+            });
         }),
         cleanup: Box::new(move || hub.close()),
     }

@@ -23,6 +23,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const MIN_GAP: f64 = 120.0;
+const MANUAL_GAP: f64 = 15.0;
 const MAX_HOLD: f64 = 1800.0;
 const WAYBAR_SIGNAL: &str = "-RTMIN+9";
 
@@ -201,6 +202,7 @@ fn in_use(result: Option<&Value>) -> bool {
 /// Start the live requests that are due.
 fn ask_providers(shared: &Shared) {
     let config = aiconf::load();
+    let mut started = false;
     for name in LIVE {
         let now = util::now();
         let interval = {
@@ -212,6 +214,7 @@ fn ask_providers(shared: &Shared) {
             }
             feed.running = true;
             feed.last = now;
+            started = true;
             let interval = if in_use(monitor.results.get(name)) {
                 aiconf::number(&config, "live_interval_seconds", 180.0)
             } else {
@@ -237,6 +240,9 @@ fn ask_providers(shared: &Shared) {
             }
             refresh(&shared);
         });
+    }
+    if started {
+        refresh(shared);
     }
 }
 
@@ -329,7 +335,7 @@ fn daemon() -> i32 {
     glib::unix_signal_add_local(libc::SIGUSR1, move || {
         let now = util::now();
         for feed in on_refresh.borrow_mut().feeds.values_mut() {
-            if now >= feed.hold && now - feed.last >= MIN_GAP {
+            if now >= feed.hold && now - feed.last >= MANUAL_GAP {
                 feed.next = 0.0;
             }
         }
@@ -346,9 +352,49 @@ fn daemon() -> i32 {
     0
 }
 
+fn collect_once() -> i32 {
+    let shared = Shared::default();
+    let now = util::now();
+    if let Some(state) = aiconf::read_json(aiconf::state_file()) {
+        restore(&mut shared.borrow_mut().feeds, &state, now);
+    }
+    let config = aiconf::load();
+    for name in LIVE {
+        if !aiconf::is_on(&config, &format!("{name}_live")) {
+            continue;
+        }
+        let mut guard = shared.borrow_mut();
+        let feed = guard.feeds.entry(name).or_default();
+        if now >= feed.hold && now - feed.last >= MANUAL_GAP {
+            drop(guard);
+            let (plan, answer) = match name {
+                "claude" => (None, claude::fetch()),
+                _ => antigravity::fetch(),
+            };
+            let mut guard = shared.borrow_mut();
+            if plan.is_some() {
+                guard.antigravity.plan = plan;
+            }
+            settle(guard.feeds.entry(name).or_default(), answer, now, MIN_GAP);
+        }
+    }
+    refresh(&shared);
+    0
+}
+
 pub fn main(args: &[String]) -> i32 {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["daemon"] => daemon(),
+        ["once"] => collect_once(),
+        ["status"] => {
+            if aiconf::read_json(aiconf::state_file()).is_none() {
+                collect_once();
+            }
+            if let Some(state) = aiconf::read_json(aiconf::state_file()) {
+                util::emit(&state);
+            }
+            0
+        }
         // Waybar runs this every few seconds and on the daemon's signal
         ["bar"] => {
             util::emit(&text::combined(aiconf::read_json(aiconf::state_file()).as_ref()));
@@ -359,7 +405,7 @@ pub fn main(args: &[String]) -> i32 {
             0
         }
         _ => {
-            eprintln!("usage: dmon-daemon ai-usage daemon | bar [claude|codex|antigravity]");
+            eprintln!("usage: dmon-daemon ai-usage daemon | once | status | bar [claude|codex|antigravity]");
             2
         }
     }

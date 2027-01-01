@@ -142,6 +142,16 @@ impl Collector {
             session.last = session.last.max(at);
             session.messages += (record["type"] != "slash_command") as u64;
         });
+        // Antigravity CLI also writes conversation logs under brain/<id>/
+        if self.sessions.is_empty() {
+            for entry in logs::entries(&dir.join("brain")) {
+                if let Some(at) = logs::modified(&entry).filter(|t| *t >= start) {
+                    let id = entry.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let session = self.sessions.entry(id).or_default();
+                    session.last = session.last.max(at);
+                }
+            }
+        }
         let session = self.sessions.values().max_by(|a, b| a.last.total_cmp(&b.last)).map(|s| {
             json!({"cwd": s.cwd, "model": current_model(), "last_activity": s.last, "messages": s.messages,
                    "active": util::now() - s.last < 600.0})
@@ -156,12 +166,14 @@ impl Collector {
             "available": !windows.is_empty() || session.is_some(),
             "source": fetched.map(|_| "live"),
             "plan": self.plan,
+            "refreshing": feed.running,
             "live_error": feed.error,
             "live_retry_at": feed.retry_at,
             "configured": configured,
             "fetched_at": fetched,
             "windows": finalize(windows, fetched),
             "tokens_today": null,
+            "sessions_today": self.sessions.len(),
             "session": session,
             "data_dir": dir.to_string_lossy(),
         })

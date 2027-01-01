@@ -52,14 +52,12 @@ window.dmon-hub-window,
   min-height: 28px;
   font-size: 14px;
   caret-color: @accent;
-  box-shadow: 0 0 14px alpha(@accent, 0.14);
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease;
 }
 
 .hub-search:focus {
   border-color: @accent;
   outline: none;
-  box-shadow: 0 0 18px alpha(@accent, 0.24);
 }
 
 .hub-search image { color: @fg2; }
@@ -146,7 +144,6 @@ window.dmon-hub-window,
 .hub button.hub-item.is-selected:focus {
   background: alpha(@accent, 0.11);
   border-color: alpha(@accent, 0.8);
-  box-shadow: 0 0 14px alpha(@accent, 0.16);
 }
 
 .hub button.hub-item.is-selected .glyph {

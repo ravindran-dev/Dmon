@@ -71,8 +71,11 @@ impl Style {
         let h = bottom - join_y;
         let radius = (FILLET_R * opacity).min(h / 2.0);
         let (ear_left, ear_right) = fillet_radii(left, right, bar.x, bar.x + bar.width, radius);
+        let right_flush = right >= bar.x + bar.width - 1.5;
+        let top_right = if right_flush { join_y - BAR_CORNER_R } else { join_y };
         let shape = Outline {
-            left, right, join_y, bottom, ear_left, ear_right, round: 22.0_f64.min(h / 2.0).min((right - left) / 2.0),
+            left, right, join_y, top_right, bottom, ear_left, ear_right,
+            round: 22.0_f64.min(h / 2.0).min((right - left) / 2.0),
         };
         let palette = self.palette.get();
         let _ = cr.save();
@@ -87,7 +90,7 @@ impl Style {
                 round: shape.round + spread / 2.0, ..shape
             };
             shadow.trace(cr);
-            cr.close_path();
+            shadow.close_top(cr);
             cr.set_source_rgba(0.0, 0.0, 0.0, alpha * opacity);
             let _ = cr.fill();
         }
@@ -106,7 +109,7 @@ impl Style {
         let _ = cr.fill();
 
         shape.trace(cr);
-        cr.close_path();
+        shape.close_top(cr);
         cr.set_source_rgba(red, green, blue, opacity);
         let _ = cr.fill();
 
@@ -132,6 +135,7 @@ struct Outline {
     left: f64,
     right: f64,
     join_y: f64,
+    top_right: f64,
     bottom: f64,
     ear_left: f64,
     ear_right: f64,
@@ -140,9 +144,9 @@ struct Outline {
 
 impl Outline {
     fn trace(&self, cr: &Context) {
-        let Self { left, right, join_y: top, bottom, ear_left, ear_right, round } = *self;
+        let Self { left, right, join_y: top, top_right, bottom, ear_left, ear_right, round } = *self;
         cr.new_sub_path();
-        cr.move_to(right + ear_right, top);
+        cr.move_to(right + ear_right, top_right);
         if ear_right > 0.0 {
             cr.arc_negative(right + ear_right, top + ear_right, ear_right, -PI / 2.0, -PI);
         }
@@ -153,5 +157,15 @@ impl Outline {
         } else {
             cr.line_to(left, top);
         }
+    }
+
+    /// Close the filled top edge without cutting across Waybar's bottom-right corner.
+    fn close_top(&self, cr: &Context) {
+        if self.top_right < self.join_y {
+            let corner_r = self.join_y - self.top_right;
+            cr.line_to(self.right - corner_r, self.join_y);
+            cr.arc_negative(self.right - corner_r, self.top_right, corner_r, PI / 2.0, 0.0);
+        }
+        cr.close_path();
     }
 }

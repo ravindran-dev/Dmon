@@ -29,6 +29,40 @@ pub struct Collector {
     events: u64,
     looked_at: Files,
     limits: Option<(Option<f64>, Value)>,
+    cwd: Option<String>,
+    model: Option<String>,
+}
+
+/// Read `cwd` and `model` from the newest Codex session file.
+fn newest_session_meta(path: &Path) -> (Option<String>, Option<String>) {
+    let mut cwd = None;
+    let mut model = None;
+    logs::newest_first(path, "\"cwd\"", |record| {
+        if let Some(c) = logs::text(&record["payload"]["cwd"]) {
+            cwd = Some(c.to_string());
+            return false;
+        }
+        true
+    });
+    if cwd.is_none() {
+        if let Ok(file) = std::fs::File::open(path) {
+            let mut first = String::new();
+            let mut reader = std::io::BufReader::new(file);
+            if std::io::BufRead::read_line(&mut reader, &mut first).is_ok() {
+                if let Ok(record) = serde_json::from_str::<Value>(&first) {
+                    cwd = logs::text(&record["payload"]["cwd"]).map(String::from);
+                }
+            }
+        }
+    }
+    logs::newest_first(path, "\"model\"", |record| {
+        if let Some(m) = logs::text(&record["payload"]["model"]) {
+            model = Some(m.to_string());
+            return false;
+        }
+        true
+    });
+    (cwd, model)
 }
 
 /// The newest limits in a few recent logs; those of Codex itself win.
@@ -89,6 +123,9 @@ impl Collector {
         let newest = files[..files.len().min(3)].to_vec();
         if newest != self.looked_at {
             self.limits = newest_limits(&files[..files.len().min(6)]);
+            let (cwd, model) = files.first().map(|(_, p)| newest_session_meta(p)).unwrap_or((None, None));
+            self.cwd = cwd;
+            self.model = model;
             self.looked_at = newest;
         }
         self.read_today(&files);
@@ -109,16 +146,28 @@ impl Collector {
         let idle = files.first().map(|f| util::now() - f.0);
         let all_expired = windows.iter().all(|w| w["expired"] == true);
         let [input, cached, output, reasoning, total] = self.tokens;
+        let today_start = logs::midnight();
+        let sessions_today = files.iter().take_while(|f| f.0 >= today_start).count();
+        let credits = limits.get("credits").filter(|c| c.is_object() && c["has_credits"] == true).cloned();
         json!({
             // hidden when unused for 30 days, or when nothing about it is known any more
             "available": !windows.is_empty() && idle.is_some_and(|i| i < 30.0 * DAY && !(all_expired && i > DAY)),
+            "source": "logs",
             "configured": dir.is_dir(),
             "fetched_at": as_of,
             "plan": limits["plan_type"],
+            "credits": credits,
             "windows": windows,
             "tokens_today": (self.events > 0).then(|| json!({"input": input, "cached_input": cached, "output": output,
                                                              "reasoning": reasoning, "total": total})),
-            "session": files.first().zip(idle).map(|(f, i)| json!({"last_activity": f.0, "active": i < 600.0})),
+            "sessions_today": sessions_today,
+            "session": files.first().zip(idle).map(|(f, i)| json!({
+                "cwd": self.cwd,
+                "model": self.model,
+                "last_activity": f.0,
+                "messages": self.events,
+                "active": i < 600.0,
+            })),
             "data_dir": dir.to_string_lossy(),
         })
     }

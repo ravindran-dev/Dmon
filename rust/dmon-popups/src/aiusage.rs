@@ -17,19 +17,19 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const BAR_HEIGHT: i32 = 48;
-const WIDTH: i32 = 424;
-const RING: f64 = 92.0;
+const WIDTH: i32 = 446;
+const RING: f64 = 104.0;
 const DOT: &str = "●";
 use gtk::Orientation::{Horizontal, Vertical};
 
 type Rgb = (f64, f64, f64);
 
-/// Outer and inner ring.
-fn accent(provider: &str) -> [Rgb; 2] {
+/// Start and end gradient stops for [outer/primary, inner/secondary].
+fn accent(provider: &str) -> [(Rgb, Rgb); 2] {
     match provider {
-        "claude" => [(0.851, 0.541, 0.373), (0.949, 0.733, 0.612)],
-        "codex" => [(0.420, 0.608, 0.910), (0.651, 0.765, 0.957)],
-        _ => [(0.659, 0.333, 0.969), (0.220, 0.741, 0.973)],
+        "claude" => [((0.957, 0.604, 0.384), (0.851, 0.541, 0.373)), ((0.949, 0.733, 0.612), (0.851, 0.541, 0.373))],
+        "codex" => [((0.322, 0.545, 1.000), (0.208, 0.776, 0.910)), ((0.208, 0.776, 0.910), (0.322, 0.545, 1.000))],
+        _ => [((0.659, 0.333, 0.969), (0.486, 0.227, 0.929)), ((0.208, 0.776, 0.910), (0.322, 0.545, 1.000))],
     }
 }
 
@@ -48,6 +48,9 @@ fn tokens(n: &Value) -> String {
 fn time_left(at: Option<f64>) -> String {
     let Some(at) = at.filter(|t| *t != 0.0) else { return "reset time unknown".into() };
     let left = at - util::now();
+    if left <= -120.0 {
+        return format!("reset {}", when(Some(at)));
+    }
     if left <= 0.0 {
         return "resetting…".into();
     }
@@ -89,9 +92,25 @@ fn percent(left: f64) -> String {
     format!("{left:.0}%")
 }
 
+fn pace_badge(w: &Value) -> Option<(String, &'static str)> {
+    if w["expired"] == true {
+        return None;
+    }
+    let used = w["used"].as_f64()?;
+    let elapsed = w["elapsed_percent"].as_f64().filter(|e| *e >= 5.0)?;
+    let delta = used - elapsed;
+    if delta > 10.0 {
+        Some((format!("+{delta:.0}% ahead"), "au-warn"))
+    } else if delta < -10.0 {
+        Some(("under pace".into(), "au-ok"))
+    } else {
+        Some(("on pace".into(), "au-ok"))
+    }
+}
+
 fn ellipsized(text: &str, classes: &[&str], xalign: f32) -> gtk::Label {
     let l = ui::text(text, classes, xalign, None);
-    l.set_max_width_chars(36);
+    l.set_max_width_chars(34);
     l
 }
 
@@ -119,9 +138,11 @@ struct RingState {
     expired: Cell<[bool; 2]>,
 }
 
-/// Two concentric rings that ease to their new values.
+/// Two concentric rings that ease to their new values, with centered text.
 struct Rings {
-    area: gtk::DrawingArea,
+    root: gtk::Overlay,
+    pct: gtk::Label,
+    sub: gtk::Label,
     state: Rc<RingState>,
     moving: RefCell<Option<gtk::TickCallbackId>>,
 }
@@ -130,46 +151,64 @@ impl Rings {
     fn new(provider: &str, light: bool) -> Rings {
         let area = gtk::DrawingArea::new();
         area.set_size_request(RING as i32, RING as i32);
-        area.set_valign(gtk::Align::Center);
         let state = Rc::new(RingState::default());
         let (colors, shown) = (accent(provider), state.clone());
         area.connect_draw(move |_, cr| {
             let _ = draw_rings(cr, &shown, colors, light);
             glib::Propagation::Proceed
         });
-        Rings { area, state, moving: RefCell::default() }
+        let root = gtk::Overlay::new();
+        root.set_size_request(RING as i32, RING as i32);
+        root.set_valign(gtk::Align::Center);
+        root.add(&area);
+        let center = boxed(Vertical, 0, &[]);
+        center.set_halign(gtk::Align::Center);
+        center.set_valign(gtk::Align::Center);
+        let pct = label("—", &["au-ring-pct"], 0.5);
+        let sub = label("left", &["au-ring-sub"], 0.5);
+        center.pack_start(&pct, false, false, 0);
+        center.pack_start(&sub, false, false, 0);
+        root.add_overlay(&center);
+        Rings { root, pct, sub, state, moving: RefCell::default() }
     }
 
-    fn set(&self, targets: [Option<f64>; 2], expired: [bool; 2]) {
+    fn set(&self, targets: [Option<f64>; 2], expired: [bool; 2], center_pct: &str) {
+        self.pct.set_text(center_pct);
+        self.sub.set_visible(center_pct != "—");
         self.state.targets.set(targets);
         self.state.expired.set(expired);
         if let Some(running) = self.moving.take() {
             running.remove();
         }
         let (state, from, begin) = (self.state.clone(), self.state.values.get(), Instant::now());
-        let id = self.area.add_tick_callback(move |area, _| {
+        let area = self.root.child().and_then(|c| c.downcast::<gtk::DrawingArea>().ok());
+        let id = self.root.add_tick_callback(move |overlay, _| {
             let t = (begin.elapsed().as_secs_f64() / 0.55).min(1.0);
             let eased = 1.0 - (1.0 - t).powi(3);
             state.values.set(std::array::from_fn(|i| from[i] + (targets[i].unwrap_or(0.0) - from[i]) * eased));
-            area.queue_draw();
+            if let Some(a) = &area {
+                a.queue_draw();
+            } else {
+                overlay.queue_draw();
+            }
             if t < 1.0 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
         });
         self.moving.replace(Some(id));
     }
 }
 
-fn draw_rings(cr: &gtk::cairo::Context, state: &RingState, colors: [Rgb; 2], light: bool) -> Result<(), gtk::cairo::Error> {
-    const LINE: f64 = 8.5;
+fn draw_rings(cr: &gtk::cairo::Context, state: &RingState, colors: [(Rgb, Rgb); 2], light: bool) -> Result<(), gtk::cairo::Error> {
+    const LINE: f64 = 7.5;
     let center = RING / 2.0;
     for (i, radius) in [center - LINE / 2.0 - 2.0, center - LINE * 1.5 - 6.0].into_iter().enumerate() {
         let expired = state.expired.get()[i];
         if state.targets.get()[i].is_none() && !expired {
             continue;
         }
-        let (r, g, b) = colors[i];
+        let ((r1, g1, b1), (r2, g2, b2)) = colors[i];
         cr.set_line_width(LINE);
         cr.set_line_cap(gtk::cairo::LineCap::Round);
-        cr.set_source_rgba(r, g, b, if light { 0.20 } else { 0.16 });
+        cr.set_source_rgba(r1, g1, b1, if light { 0.20 } else { 0.16 });
         if expired {
             cr.set_dash(&[2.0, 5.0], 0.0);
         }
@@ -179,7 +218,10 @@ fn draw_rings(cr: &gtk::cairo::Context, state: &RingState, colors: [Rgb; 2], lig
         cr.set_dash(&[], 0.0);
         let part = (state.values.get()[i] / 100.0).clamp(0.0, 1.0);
         if part > 0.001 && !expired {
-            cr.set_source_rgba(r, g, b, 1.0);
+            let grad = gtk::cairo::LinearGradient::new(0.0, 0.0, RING, RING);
+            grad.add_color_stop_rgba(0.0, r1, g1, b1, 1.0);
+            grad.add_color_stop_rgba(1.0, r2, g2, b2, 1.0);
+            let _ = cr.set_source(&grad);
             cr.arc(center, center, radius, -PI / 2.0, -PI / 2.0 + 2.0 * PI * part);
             cr.stroke()?;
         }
@@ -187,25 +229,43 @@ fn draw_rings(cr: &gtk::cairo::Context, state: &RingState, colors: [Rgb; 2], lig
     Ok(())
 }
 
-/// The slim bar of one window.
-fn bar((r, g, b): Rgb, part: f64, light: bool) -> gtk::DrawingArea {
+/// Full-width rounded meter bar with gradient fill and an optional elapsed-time pace tick.
+fn bar(((r1, g1, b1), (r2, g2, b2)): (Rgb, Rgb), part: f64, elapsed_pct: Option<f64>, light: bool) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::new();
-    area.set_size_request(-1, 5);
+    area.set_size_request(-1, 8);
     area.connect_draw(move |area, cr| {
         let (width, height) = (area.allocated_width() as f64, area.allocated_height() as f64);
-        let fill = |length: f64, alpha: f64| {
+        let path = |length: f64| {
             let (length, radius) = (length.max(height).min(width), height / 2.0);
-            cr.set_source_rgba(r, g, b, alpha);
             cr.new_sub_path();
             cr.arc(length - radius, radius, radius, -PI / 2.0, PI / 2.0);
             cr.arc(radius, radius, radius, PI / 2.0, 3.0 * PI / 2.0);
             cr.close_path();
-            let _ = cr.fill();
         };
         if width > 0.0 && height > 0.0 {
-            fill(width, if light { 0.20 } else { 0.16 });
+            cr.set_source_rgba(r1, g1, b1, if light { 0.18 } else { 0.14 });
+            path(width);
+            let _ = cr.fill();
             if part > 0.005 {
-                fill(width * part, 0.95);
+                let grad = gtk::cairo::LinearGradient::new(0.0, 0.0, width * part, 0.0);
+                grad.add_color_stop_rgba(0.0, r1, g1, b1, 0.96);
+                grad.add_color_stop_rgba(1.0, r2, g2, b2, 0.96);
+                let _ = cr.set_source(&grad);
+                path(width * part);
+                let _ = cr.fill();
+            }
+            if let Some(elapsed) = elapsed_pct.filter(|e| *e > 2.0 && *e < 98.0) {
+                let x = (width * (1.0 - elapsed / 100.0)).clamp(2.0, width - 2.0);
+                cr.set_source_rgba(
+                    if light { 0.15 } else { 0.95 },
+                    if light { 0.15 } else { 0.95 },
+                    if light { 0.15 } else { 0.95 },
+                    0.55,
+                );
+                cr.set_line_width(1.5);
+                cr.move_to(x, 0.0);
+                cr.line_to(x, height);
+                let _ = cr.stroke();
             }
         }
         glib::Propagation::Proceed
@@ -221,19 +281,23 @@ struct Card {
     root: gtk::Box,
     plan: gtk::Label,
     as_of: gtk::Label,
+    hero: gtk::Box,
     rings: Rings,
     big: gtk::Label,
     big_sub: gtk::Label,
+    pace: gtk::Label,
     legend: gtk::Box,
+    fallback: gtk::Box,
     facts: gtk::Box,
+    alert: gtk::Box,
     error: gtk::Label,
     folder: Rc<RefCell<String>>,
     countdowns: RefCell<Vec<(gtk::Label, Option<f64>)>>,
 }
 
 impl Card {
-    fn new(provider: &'static str, light: bool, open: impl Fn(&str) + 'static) -> Card {
-        let root = boxed(Vertical, 12, &["au-card", &format!("au-{provider}")]);
+    fn new(provider: &'static str, light: bool, open: impl Fn(&str) + 'static, refresh: impl Fn() + 'static) -> Card {
+        let root = boxed(Vertical, 10, &["au-card", &format!("au-{provider}")]);
 
         let head = boxed(Horizontal, 7, &[]);
         head.pack_start(&label(DOT, &["au-dot"], 0.0), false, false, 0);
@@ -246,60 +310,107 @@ impl Card {
         head.pack_start(&as_of, false, false, 0);
         root.pack_start(&head, false, false, 0);
 
-        let hero = boxed(Horizontal, 16, &[]);
+        // Hero section: concentric rings with centered % on left, limit summary + window sub-cards on right
+        let hero = boxed(Horizontal, 14, &[]);
         let rings = Rings::new(provider, light);
-        hero.pack_start(&rings.area, false, false, 0);
-        let right = boxed(Vertical, 8, &[]);
+        hero.pack_start(&rings.root, false, false, 0);
+        let right = boxed(Vertical, 7, &[]);
         right.set_valign(gtk::Align::Center);
-        let row = boxed(Horizontal, 8, &[]);
-        let big = label("—", &["au-big"], 0.0);
+        let title_block = boxed(Vertical, 2, &[]);
+        let hero_row = boxed(Horizontal, 8, &[]);
+        let big = label("—", &["au-limit-title"], 0.0);
+        let pace = label("", &["au-pace"], 0.0);
+        pace.set_valign(gtk::Align::Center);
+        pace.set_no_show_all(true);
+        hero_row.pack_start(&big, false, false, 0);
+        hero_row.pack_start(&pace, false, false, 0);
         let big_sub = label("", &["au-meta"], 0.0);
-        big_sub.set_valign(gtk::Align::End);
-        big_sub.set_margin_bottom(5);
-        row.pack_start(&big, false, false, 0);
-        row.pack_start(&big_sub, false, false, 0);
-        right.pack_start(&row, false, false, 0);
-        let legend = boxed(Vertical, 8, &[]);
+        title_block.pack_start(&hero_row, false, false, 0);
+        title_block.pack_start(&big_sub, false, false, 0);
+        right.pack_start(&title_block, false, false, 0);
+        let legend = boxed(Vertical, 6, &[]);
         right.pack_start(&legend, false, false, 0);
         hero.pack_start(&right, true, true, 0);
         root.pack_start(&hero, false, false, 0);
 
-        let line = gtk::Separator::new(Horizontal);
-        line.style_context().add_class("au-sep");
-        root.pack_start(&line, false, false, 0);
-        let facts = boxed(Vertical, 5, &["au-facts"]);
-        root.pack_start(&facts, false, false, 0);
+        // Sign-in / last-cache fallback (shown when no active limits exist)
+        let fallback = boxed(Vertical, 8, &["au-fallback"]);
+        fallback.set_no_show_all(true);
+        root.pack_start(&fallback, false, false, 0);
 
+        // Facts box
+        let facts_box = boxed(Horizontal, 10, &["au-facts-box"]);
+        let term = label("\u{F018D}", &["au-term-icon"], 0.5);
+        term.set_valign(gtk::Align::Center);
+        facts_box.pack_start(&term, false, false, 0);
+        let facts = boxed(Vertical, 4, &[]);
+        facts_box.pack_start(&facts, true, true, 0);
+        root.pack_start(&facts_box, false, false, 0);
+
+        // Inline alert (for errors when active limits are still shown)
+        let alert = boxed(Horizontal, 6, &["au-alert"]);
+        alert.set_no_show_all(true);
+        let error = ui::text("", &["au-error"], 0.0, Some(42));
+        alert.pack_start(&error, true, true, 0);
+        root.pack_start(&alert, false, false, 0);
+
+        // Equal-width footer actions
         let foot = boxed(Horizontal, 8, &[]);
-        let error = ui::text("", &["au-error"], 0.0, Some(30));
-        error.set_no_show_all(true);
-        foot.pack_start(&error, true, true, 0);
+        foot.set_homogeneous(true);
         let folder = Rc::new(RefCell::new(String::new()));
         let path = folder.clone();
-        let data = button("\u{F024B}  Data folder", &["au-link"], move || {
+        let data = button("\u{F024B}  Data folder", &["au-link", "au-btn-accent"], move || {
             let path = path.borrow().clone();
             open(&path);
         });
-        foot.pack_end(&data, false, false, 0);
+        foot.pack_start(&data, true, true, 0);
+        let sync = button("\u{F0450}  Refresh data", &["au-link"], refresh);
+        foot.pack_start(&sync, true, true, 0);
         root.pack_start(&foot, false, false, 0);
-        Card { provider, light, root, plan, as_of, rings, big, big_sub, legend, facts, error, folder, countdowns: RefCell::default() }
+
+        Card {
+            provider,
+            light,
+            root,
+            plan,
+            as_of,
+            hero,
+            rings,
+            big,
+            big_sub,
+            pace,
+            legend,
+            fallback,
+            facts,
+            alert,
+            error,
+            folder,
+            countdowns: RefCell::default(),
+        }
     }
 
     fn update(&self, p: &Value, stale_after: f64) {
         self.folder.replace(p["data_dir"].as_str().unwrap_or("").into());
         let plan = p["plan"].as_str().unwrap_or("");
         self.plan.set_text(&aiconf::title_case(plan));
-        self.plan.set_visible(!plan.is_empty());
 
         let fetched = p["fetched_at"].as_f64().filter(|t| *t != 0.0);
         let stale = fetched.is_some_and(|t| util::now() - t > stale_after);
+        let live = p["source"].as_str() == Some("live");
+        let refreshing = p["refreshing"] == true;
         let prefix = match p["source"].as_str() {
+            _ if refreshing => "refreshing · ",
             Some("live") => "live · ",
             Some("cache") if self.provider == "claude" => "cached · ",
+            Some("logs") => "logs · ",
             _ => "as of ",
         };
-        self.as_of.set_text(&fetched.map_or("no data".into(), |t| format!("{prefix}{}", when(Some(t)))));
-        set_class(&self.as_of, "au-stale", stale);
+        self.as_of.set_text(&fetched.map_or_else(
+            || if refreshing { "refreshing…".into() } else { "sign in required".into() },
+            |t| format!("{prefix}{}", when(Some(t))),
+        ));
+        set_class(&self.as_of, "au-live", live && !stale);
+        set_class(&self.as_of, "au-stale", stale || fetched.is_none());
         self.as_of.set_tooltip_text(Some(&if stale {
             format!("Older than {} min — shown as last reported", (stale_after / 60.0) as i64)
         } else {
@@ -308,69 +419,158 @@ impl Card {
 
         let empty = vec![];
         let windows = p["windows"].as_array().unwrap_or(&empty);
-        self.rings.set(
-            std::array::from_fn(|i| windows.get(i).and_then(|w| w["remaining"].as_f64())),
-            std::array::from_fn(|i| windows.get(i).is_some_and(|w| w["expired"] == true)),
-        );
-        let (big, sub) = match aiconf::tightest(&p["windows"]) {
-            Some((w, left)) => (percent(left), format!("left · {} limit", w["label"].as_str().unwrap_or(""))),
-            None => ("—".into(), "no active limit data".into()),
-        };
-        self.big.set_text(&big);
-        self.big_sub.set_text(&sub);
+        let tightest = aiconf::tightest(&p["windows"]);
+        let has_active = tightest.is_some();
 
         ui::empty(&self.legend);
-        let countdowns = windows.iter().enumerate().map(|(i, w)| self.add_window(i.min(1), w)).collect();
+        ui::empty(&self.fallback);
+        let mut countdowns = vec![];
+
+        if let Some((w, left)) = tightest {
+            let center_pct = percent(left);
+            self.rings.set(
+                std::array::from_fn(|i| windows.get(i).and_then(|w| w["remaining"].as_f64())),
+                std::array::from_fn(|i| windows.get(i).is_some_and(|w| w["expired"] == true)),
+                &center_pct,
+            );
+            let win_label = w["label"].as_str().unwrap_or("Quota");
+            self.big.set_text(&format!("\u{F140B} {win_label} limit"));
+            let used = w["used"].as_f64().unwrap_or((100.0 - left).max(0.0));
+            self.big_sub.set_text(&format!("{} used · {} remaining", percent(used), percent(left)));
+            if let Some((text, cls)) = pace_badge(w) {
+                self.pace.set_text(&format!("● {text}"));
+                set_class(&self.pace, "au-warn", cls == "au-warn");
+                set_class(&self.pace, "au-ok", cls == "au-ok");
+            }
+            countdowns = windows.iter().enumerate().map(|(i, w)| self.add_window(i.min(1), w)).collect();
+        } else {
+            self.rings.set([None, None], [false, false], "—");
+            self.build_fallback(p, windows, fetched);
+        }
         self.countdowns.replace(countdowns);
+
         ui::empty(&self.facts);
         self.add_facts(p);
 
-        let error = self.problem(p);
+        let error = if has_active { self.problem(p) } else { None };
         self.error.set_text(error.as_deref().unwrap_or(""));
-        self.error.set_visible(error.is_some());
+
         self.root.show_all();
+        self.plan.set_visible(!plan.is_empty());
+        self.hero.set_visible(has_active);
+        self.fallback.set_visible(!has_active);
+        self.pace.set_visible(has_active && tightest.and_then(|(w, _)| pace_badge(w)).is_some());
+        self.alert.set_visible(error.is_some());
+    }
+
+    fn build_fallback(&self, p: &Value, windows: &[Value], fetched: Option<f64>) {
+        let live_err = p["live_error"].as_str().or(p["error"].as_str());
+        let (headline, sub) = match live_err {
+            Some(e) if e.contains("expired") => (
+                "Session expired — sign in to reveal live limits",
+                match self.provider {
+                    "claude" => "Open Claude Code to renew your login, then refresh.",
+                    "antigravity" => "Run agy login to renew your session, then refresh.",
+                    _ => "Sign in to your account to reveal live limits.",
+                },
+            ),
+            Some(e) if e.contains("not signed in") => (
+                "Sign in to reveal live limits",
+                match self.provider {
+                    "claude" => "Run claude in a terminal to connect your account.",
+                    "antigravity" => "Run agy login to connect your Antigravity account.",
+                    _ => "Connect your account to reveal live limits.",
+                },
+            ),
+            Some("rate_limited") => (
+                "Live quota paused (rate limited)",
+                "Showing last cached data until the rate limit clears.",
+            ),
+            Some(e) => ("Live quota unavailable", e),
+            None => ("No active limit window", "Start a session to populate current quota limits."),
+        };
+
+        let top = boxed(Horizontal, 8, &[]);
+        top.pack_start(&label("\u{F033E}", &["au-fallback-icon"], 0.0), false, false, 0);
+        let text_col = boxed(Vertical, 2, &[]);
+        text_col.pack_start(&ui::text(headline, &["au-fallback-title"], 0.0, Some(38)), false, false, 0);
+        text_col.pack_start(&ui::text(sub, &["au-fallback-sub"], 0.0, Some(42)), false, false, 0);
+        top.pack_start(&text_col, true, true, 0);
+        self.fallback.pack_start(&top, false, false, 0);
+
+        // Show last cached snapshot if any windows have cached values
+        let cached: Vec<&Value> = windows
+            .iter()
+            .filter(|w| w["last_remaining"].as_f64().is_some() || w["remaining"].as_f64().is_some())
+            .collect();
+        if !cached.is_empty() {
+            let cache_box = boxed(Vertical, 5, &["au-cache-box"]);
+            let head = match fetched {
+                Some(t) => format!("Last cache · {}", when(Some(t))),
+                None => "Last cache".into(),
+            };
+            cache_box.pack_start(&label(&head, &["au-cache-head"], 0.0), false, false, 0);
+            for w in cached {
+                let row = boxed(Horizontal, 6, &[]);
+                let name = w["label"].as_str().unwrap_or("Limit");
+                let left = w["last_remaining"].as_f64().or_else(|| w["remaining"].as_f64()).unwrap_or(0.0);
+                let reset = w["resets_at"].as_f64().map(|t| format!(" · reset {}", when(Some(t)))).unwrap_or_default();
+                row.pack_start(&label(name, &["au-cache-val"], 0.0), false, false, 0);
+                row.pack_end(&label(&format!("{} left{reset}", percent(left)), &["au-meta"], 1.0), false, false, 0);
+                cache_box.pack_start(&row, false, false, 0);
+            }
+            self.fallback.pack_start(&cache_box, false, false, 0);
+        }
+        self.fallback.foreach(|c| c.show_all());
     }
 
     fn add_window(&self, i: usize, w: &Value) -> (gtk::Label, Option<f64>) {
         let expired = w["expired"] == true;
         let left = w["remaining"].as_f64();
-        let root = boxed(Vertical, 3, &[]);
+        let row = boxed(Vertical, 4, &["au-win-row"]);
         let top = boxed(Horizontal, 6, &[]);
         top.pack_start(&dot(&["au-swatch", &format!("au-swatch-{i}")]), false, false, 0);
         top.pack_start(&label(w["label"].as_str().unwrap_or(""), &["au-win-name"], 0.0), false, false, 0);
         let value = match left {
-            _ if expired => "resetting".into(),
+            _ if expired => "reset".into(),
             None => "unavailable".into(),
             Some(left) => format!("{} left", percent(left)),
         };
         top.pack_end(&label(&value, &["au-win-val"], 1.0), false, false, 0);
-        root.pack_start(&top, false, false, 0);
+        row.pack_start(&top, false, false, 0);
 
         let part = left.filter(|_| !expired).map_or(0.0, |l| (l / 100.0).clamp(0.0, 1.0));
-        root.pack_start(&bar(accent(self.provider)[i], part, self.light), false, false, 0);
+        let elapsed = w["elapsed_percent"].as_f64().filter(|_| !expired);
+        row.pack_start(&bar(accent(self.provider)[i], part, elapsed, self.light), false, false, 0);
 
         let bottom = boxed(Horizontal, 6, &[]);
         let resets = w["resets_at"].as_f64();
         let countdown = label(&time_left(resets), &["au-meta"], 0.0);
         bottom.pack_start(&countdown, false, false, 0);
         if let Some(used) = w["used"].as_f64().filter(|_| !expired) {
-            bottom.pack_end(&label(&format!("{} used", percent(used)), &["au-meta"], 1.0), false, false, 0);
+            let mut right = format!("{} used", percent(used));
+            if let Some(proj) = w["projected_used"].as_f64() {
+                right.push_str(&format!(" · proj {proj:.0}%"));
+            }
+            bottom.pack_end(&label(&right, &["au-meta"], 1.0), false, false, 0);
         }
-        root.pack_start(&bottom, false, false, 0);
-        self.legend.pack_start(&root, false, false, 0);
+        row.pack_start(&bottom, false, false, 0);
+        self.legend.pack_start(&row, false, false, 0);
         (countdown, resets)
     }
 
     fn add_facts(&self, p: &Value) {
         let used = &p["tokens_today"];
         if used.is_object() {
-            let cache = if self.provider == "claude" {
+            let extra = if self.provider == "claude" {
                 let sum = used["cache_read"].as_i64().unwrap_or(0) + used["cache_write"].as_i64().unwrap_or(0);
                 format!("cache {}", tokens(&sum.into()))
+            } else if used["reasoning"].as_i64().unwrap_or(0) > 0 {
+                format!("cached {} · reason {}", tokens(&used["cached_input"]), tokens(&used["reasoning"]))
             } else {
                 format!("cached {}", tokens(&used["cached_input"]))
             };
-            let detail = format!("out {} · in {} · {cache}", tokens(&used["output"]), tokens(&used["input"]));
+            let detail = format!("out {} · in {} · {extra}", tokens(&used["output"]), tokens(&used["input"]));
             self.fact("Tokens today", &tokens(&used["total"]), &detail, false);
         }
         let session = &p["session"];
@@ -385,12 +585,28 @@ impl Card {
             if let Some(n) = session["messages"].as_i64().filter(|n| *n > 0) {
                 about.push(format!("{n} msgs"));
             }
+            if let Some(count) = p["sessions_today"].as_u64().filter(|c| *c > 1) {
+                about.push(format!("{count} sessions today"));
+            }
             let active = session["active"] == true;
             let state =
                 if active { "active now".into() } else { format!("last active {}", when(session["last_activity"].as_f64())) };
             self.fact("Session", &state, &about.join(" · "), active);
         } else if !used.is_object() {
             self.fact("Session", "no activity today", "", false);
+        }
+        let credits = &p["credits"];
+        if credits.is_object() && credits["has_credits"] == true {
+            let value = if credits["unlimited"] == true {
+                "Unlimited".into()
+            } else if let Some(bal) = credits["balance"].as_str().filter(|b| !b.is_empty()) {
+                bal.to_string()
+            } else if let Some(bal) = credits["balance"].as_f64() {
+                format!("${bal:.2}")
+            } else {
+                "Available".into()
+            };
+            self.fact("Credits", &value, "", false);
         }
     }
 
@@ -405,6 +621,9 @@ impl Card {
             top.pack_start(&dot(&["au-active-dot"]), false, false, 0);
         }
         top.pack_start(&label(value, &["au-fact-val"], 1.0), false, false, 0);
+        if active {
+            top.pack_start(&label("\u{F1479}", &["au-active-bars"], 0.0), false, false, 0);
+        }
         column.pack_start(&top, false, false, 0);
         if !detail.is_empty() {
             column.pack_start(&ellipsized(detail, &["au-meta"], 1.0), false, false, 0);
@@ -461,6 +680,7 @@ struct Empty {
 
 struct Panel {
     handle: Handle,
+    window: gtk::Window,
     light: bool,
     provider: Cell<Option<&'static str>>,
     pinned: Rc<Cell<bool>>,
@@ -470,6 +690,9 @@ struct Panel {
     pin: gtk::Button,
     gear: gtk::Button,
     tabs: Vec<(Option<&'static str>, gtk::Button, gtk::Label)>,
+    summary: gtk::Box,
+    summary_left: gtk::Label,
+    summary_right: gtk::Label,
     settings: gtk::Revealer,
     switches: Vec<(&'static str, gtk::Switch)>,
     loading: Cell<bool>,
@@ -508,6 +731,8 @@ impl Panel {
     fn reload(self: &Rc<Self>) {
         let state = aiconf::read_json(aiconf::state_file()).unwrap_or_default();
         let config = aiconf::load();
+        let warn_pct = aiconf::number(&config, "warn_percent", 20.0);
+        let crit_pct = aiconf::number(&config, "critical_percent", 5.0);
         self.loading.set(true);
         for (key, switch) in &self.switches {
             switch.set_active(config[*key] == true);
@@ -518,21 +743,47 @@ impl Panel {
             let tightest = provider.and_then(|p| aiconf::tightest(&state["providers"][p]["windows"]));
             left.set_text(&tightest.map(|w| percent(w.1)).unwrap_or_default());
             left.set_visible(tightest.is_some());
+            let pct = tightest.map(|w| w.1);
+            set_class(left, "au-crit", pct.is_some_and(|v| v <= crit_pct));
+            set_class(left, "au-warn", pct.is_some_and(|v| v > crit_pct && v <= warn_pct));
         }
         let stale_after = aiconf::number(&config, "stale_after_minutes", 180.0) * 60.0;
         let mut cards = self.cards.borrow_mut();
         let mut shown = 0;
+        let mut tightest_overall: Option<(&'static str, f64)> = None;
+        let mut total_tokens: i64 = 0;
+        let mut active_count: u32 = 0;
+
         for provider in aiconf::PROVIDERS {
             let p = &state["providers"][provider];
             let wanted = self.provider.get().is_none_or(|only| only == provider);
             if wanted && aiconf::is_on(&config, &format!("show_{provider}")) && p["available"] == true {
+                if let Some((_, pct)) = aiconf::tightest(&p["windows"]) {
+                    if tightest_overall.is_none_or(|(_, best)| pct < best) {
+                        tightest_overall = Some((provider, pct));
+                    }
+                }
+                total_tokens += p["tokens_today"]["total"].as_i64().unwrap_or(0);
+                if p["session"]["active"] == true {
+                    active_count += 1;
+                }
                 let card = cards.entry(provider).or_insert_with(|| {
                     let panel = Rc::downgrade(self);
-                    let card = Card::new(provider, self.light, move |path| {
-                        if let Some(panel) = panel.upgrade() {
-                            panel.open(path);
-                        }
-                    });
+                    let panel_for_refresh = Rc::downgrade(self);
+                    let card = Card::new(
+                        provider,
+                        self.light,
+                        move |path| {
+                            if let Some(panel) = panel.upgrade() {
+                                panel.open(path);
+                            }
+                        },
+                        move || {
+                            if let Some(panel) = panel_for_refresh.upgrade() {
+                                panel.refresh();
+                            }
+                        },
+                    );
                     self.list.pack_start(&card.root, false, false, 0);
                     card
                 });
@@ -543,6 +794,22 @@ impl Panel {
             }
         }
         drop(cards);
+        let show_summary = self.provider.get().is_none() && shown > 1;
+        if show_summary {
+            let left = tightest_overall
+                .map(|(p, pct)| format!("Tightest: {} {} left", aiconf::title(p), percent(pct)))
+                .unwrap_or_else(|| format!("{shown} providers active"));
+            let mut right_parts = vec![];
+            if total_tokens > 0 {
+                right_parts.push(format!("{} tokens today", tokens(&total_tokens.into())));
+            }
+            if active_count > 0 {
+                right_parts.push(format!("{active_count} active now"));
+            }
+            self.summary_left.set_text(&left);
+            self.summary_right.set_text(&right_parts.join(" · "));
+        }
+        self.summary.set_visible(show_summary);
         self.scroll.set_visible(shown > 0);
         self.empty.card.set_visible(shown == 0);
         if shown == 0 {
@@ -550,6 +817,9 @@ impl Panel {
         }
         self.state.replace(state);
         self.tick();
+        if self.handle.is_open() {
+            self.window.resize(1, 1);
+        }
     }
 
     fn explain_empty(&self, state: &Value) {
@@ -569,8 +839,11 @@ impl Panel {
     }
 
     fn tick(&self) {
-        let updated = self.state.borrow()["updated"].as_f64();
+        let state = self.state.borrow();
+        let updated = state["updated"].as_f64();
+        let refreshing = aiconf::PROVIDERS.iter().any(|p| state["providers"][p]["refreshing"] == true);
         let (text, stale) = match updated {
+            _ if refreshing => ("Refreshing live quotas…".into(), false),
             Some(_) if monitor_pid().is_none() => ("Monitor offline — last saved data".into(), true),
             None if monitor_pid().is_none() => ("Monitor offline".into(), true),
             Some(at) if util::now() - at <= 60.0 => (format!("Updated {}", ago(at)), false),
@@ -584,11 +857,20 @@ impl Panel {
         }
     }
 
-    fn refresh(&self) {
-        self.updated.set_text(if ask_monitor() {
-            "Refreshing…"
+    fn refresh(self: &Rc<Self>) {
+        if ask_monitor() {
+            self.updated.set_text("Refreshing…");
         } else {
-            "Monitor not running — systemctl --user start ai-usage"
+            self.updated.set_text("Collecting snapshot…");
+            let daemon = util::home().join(".local/lib/dmon/dmon-daemon");
+            let bin = if daemon.is_file() { daemon.to_string_lossy().into_owned() } else { "dmon-daemon".into() };
+            ui::spawn(&[&bin, "ai-usage", "once"]);
+        }
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(Duration::from_secs(2), move || {
+            if let Some(panel) = weak.upgrade().filter(|p| p.handle.is_open()) {
+                panel.reload();
+            }
         });
     }
 
@@ -604,9 +886,12 @@ impl Panel {
         let open = !self.settings.reveals_child();
         self.settings.set_reveal_child(open);
         set_class(&self.gear, "au-on", open);
+        if self.handle.is_open() {
+            self.window.resize(1, 1);
+        }
     }
 
-    fn change_setting(&self, key: &str, on: bool) {
+    fn change_setting(self: &Rc<Self>, key: &str, on: bool) {
         if self.loading.get() {
             return;
         }
@@ -676,7 +961,7 @@ pub fn build(handle: Handle) -> Popup {
         sub.pack_start(&updated, false, false, 0);
         titles.pack_start(&sub, false, false, 0);
         head.pack_start(&titles, true, true, 0);
-        let actions = boxed(Horizontal, 2, &["au-actions-pill"]);
+        let actions = boxed(Horizontal, 4, &[]);
         actions.set_valign(gtk::Align::Center);
         let icon = |glyph: &str, tip: &str, class: &str, work: fn(&Rc<Panel>)| {
             let b = button(glyph, &["au-icon-btn"], call(work));
@@ -723,6 +1008,15 @@ pub fn build(handle: Handle) -> Popup {
         });
         root.pack_start(&bar, false, false, 0);
 
+        // overview summary strip (All tab)
+        let summary = boxed(Horizontal, 8, &["au-summary"]);
+        summary.set_no_show_all(true);
+        let summary_left = label("", &["au-summary-text"], 0.0);
+        let summary_right = label("", &["au-meta"], 1.0);
+        summary.pack_start(&summary_left, true, true, 0);
+        summary.pack_end(&summary_right, false, false, 0);
+        root.pack_start(&summary, false, false, 0);
+
         // settings drawer
         let settings = gtk::Revealer::new();
         settings.set_transition_type(gtk::RevealerTransitionType::SlideDown);
@@ -762,11 +1056,15 @@ pub fn build(handle: Handle) -> Popup {
         settings.add(&drawer);
         root.pack_start(&settings, false, false, 0);
 
-        // the cards; three of them may need to scroll
+        // the cards; height adapts to content and available monitor space
         let scroll = gtk::ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
         scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         scroll.set_propagate_natural_height(true);
-        scroll.set_max_content_height(600);
+        let max_h = gtk::gdk::Display::default()
+            .and_then(|d| d.primary_monitor().or_else(|| d.monitor(0)))
+            .map(|m| (m.geometry().height() - BAR_HEIGHT - 160).clamp(400, 760))
+            .unwrap_or(620);
+        scroll.set_max_content_height(max_h);
         let list = boxed(Vertical, 10, &[]);
         scroll.add(&list);
         root.pack_start(&scroll, false, false, 0);
@@ -789,6 +1087,7 @@ pub fn build(handle: Handle) -> Popup {
 
         Panel {
             handle,
+            window: window.clone(),
             light,
             provider: Cell::new(provider),
             pinned: Rc::default(),
@@ -798,6 +1097,9 @@ pub fn build(handle: Handle) -> Popup {
             pin,
             gear,
             tabs: tabs.into(),
+            summary,
+            summary_left,
+            summary_right,
             settings,
             switches: switches.into(),
             loading: Cell::new(false),
@@ -869,6 +1171,7 @@ pub fn build(handle: Handle) -> Popup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn wording() {
@@ -881,6 +1184,10 @@ mod tests {
         assert_eq!(model_name("gpt5"), "gpt5");
         assert_eq!(time_left(Some(util::now() + 90061.5)), "resets in 1d 1h");
         assert_eq!(time_left(Some(util::now() + 125.5)), "resets in 2m 05s");
+        assert_eq!(time_left(Some(util::now() - 3600.0)), format!("reset {}", when(Some(util::now() - 3600.0))));
         assert_eq!(ago(util::now() - 120.0), "2 min ago");
+        assert_eq!(pace_badge(&json!({"used": 50.0, "elapsed_percent": 30.0})), Some(("+20% ahead".into(), "au-warn")));
+        assert_eq!(pace_badge(&json!({"used": 25.0, "elapsed_percent": 30.0})), Some(("on pace".into(), "au-ok")));
+        assert_eq!(pace_badge(&json!({"used": 10.0, "elapsed_percent": 40.0})), Some(("under pace".into(), "au-ok")));
     }
 }

@@ -12,6 +12,23 @@ pub struct Item {
     pub keywords: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct IndexedItem {
+    pub item: Item,
+    pub title: String,
+    pub details: String,
+    pub searchable: String,
+}
+
+impl IndexedItem {
+    pub fn new(item: Item) -> Self {
+        let title = normalized(&item.title);
+        let details = normalized(&format!("{} {} {}", item.description, item.keywords, item.id));
+        let searchable = normalized(&format!("{} {} {}", item.title, item.description, item.keywords));
+        Self { item, title, details, searchable }
+    }
+}
+
 impl Item {
     pub fn new(id: &str, title: &str, description: &str, icon: &str, tone: &str, keywords: &str) -> Self {
         let s = String::from;
@@ -71,10 +88,28 @@ pub fn search<'a>(items: impl IntoIterator<Item = &'a Item>, query: &str, limit:
     ranked.into_iter().take(limit).map(|r| r.2.clone()).collect()
 }
 
+pub fn search_indexed<'a>(items: &'a [IndexedItem], normalized_query: &str, limit: usize) -> Vec<&'a IndexedItem> {
+    let terms: Vec<&str> = normalized_query.split_whitespace().collect();
+    let mut ranked: Vec<(usize, &str, &'a IndexedItem)> = items
+        .iter()
+        .filter_map(|entry| {
+            let total = terms.iter().map(|t| score(t, &entry.title, &entry.details)).sum::<Option<usize>>()?;
+            Some((total, entry.title.as_str(), entry))
+        })
+        .collect();
+    ranked.sort_by(|a, b| (a.0, a.1, &a.2.item.id).cmp(&(b.0, b.1, &b.2.item.id)));
+    ranked.into_iter().take(limit).map(|r| r.2).collect()
+}
+
+/// True when every normalized whitespace-separated term appears in `searchable`.
+pub fn contains_terms(searchable: &str, normalized_query: &str) -> bool {
+    normalized_query.split_whitespace().all(|w| searchable.contains(w))
+}
+
 /// True when every word appears as typed, not merely as scattered letters.
 pub fn contains(item: &Item, query: &str) -> bool {
     let text = normalized(&format!("{} {} {}", item.title, item.description, item.keywords));
-    normalized(query).split_whitespace().all(|w| text.contains(w))
+    contains_terms(&text, &normalized(query))
 }
 
 pub const FOLDERS: [&str; 6] = ["Documents", "Downloads", "Pictures", "Desktop", "Videos", "Music"];

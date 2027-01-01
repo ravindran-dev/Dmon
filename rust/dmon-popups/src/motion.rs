@@ -491,12 +491,15 @@ pub fn show_at_button(
     bar_height: i32,
     fallback_gap: i32,
 ) {
-    // Keep attached popups inside Waybar's flat bottom edge so both concave ears fit cleanly.
+    // Keep attached popups inside Waybar's flat bottom edge so both concave ears fit cleanly,
+    // except the last two popups on the right which continue flush from Waybar's right edge.
     let (width, extent) = placement(window);
+    let flush_right = matches!(key, "tools" | "power");
     // a little closer to the bar's end: the curve on that side is drawn smaller
-    let bar_inset = (BAR_CORNER_R + FILLET_R) as i32 - 10;
+    let bar_inset = if flush_right { 0 } else { (BAR_CORNER_R + FILLET_R) as i32 - 10 };
     let edge = extent.map_or(10 + bar_inset, |e| {
-        ((width as f64 - (e.x + e.width)).max(e.x).round() as i32) + bar_inset
+        let right_gap = (width as f64 - (e.x + e.width)).round() as i32;
+        if flush_right { right_gap.max(0) } else { right_gap.max(e.x.round() as i32) + bar_inset }
     });
     let panel: gtk::Widget = panel.clone().upcast();
     window.set_exclusive_zone(-1);

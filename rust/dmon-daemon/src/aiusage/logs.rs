@@ -96,19 +96,33 @@ pub fn window(id: &Value, label: &str, minutes: Option<i64>, used: &Value, reset
     json!({"id": id, "label": label, "minutes": minutes, "used": used, "resets_at": resets_at, "severity": severity})
 }
 
-/// Add what is left. A window that reset after the numbers were taken has an
-/// unknown use, which is not the same as none.
+/// Add what is left and window pace. A window that reset after the numbers were
+/// taken has an unknown use, which is not the same as none.
 pub fn finalize(windows: &[Value], as_of: Option<f64>) -> Vec<Value> {
     let now = util::now();
     windows
         .iter()
         .map(|w| {
-            let expired = w["resets_at"].as_f64().is_some_and(|r| r != 0.0 && r <= now && as_of.is_none_or(|t| t < r));
+            let resets_at = w["resets_at"].as_f64().filter(|r| *r != 0.0);
+            let expired = resets_at.is_some_and(|r| r <= now && as_of.is_none_or(|t| t < r));
             let used = w["used"].as_f64().filter(|_| !expired);
+            let elapsed_pct = resets_at
+                .zip(w["minutes"].as_f64().filter(|m| *m > 0.0))
+                .filter(|_| !expired)
+                .map(|(reset, minutes)| {
+                    let total = minutes * 60.0;
+                    let remaining_secs = (reset - now).clamp(0.0, total);
+                    ((total - remaining_secs) / total * 100.0).clamp(0.0, 100.0)
+                });
+            let projected = used.zip(elapsed_pct).and_then(|(u, e)| (e >= 5.0).then(|| (u / e * 100.0).min(999.0)));
             let mut out = w.clone();
+            out["last_used"] = w["used"].clone();
+            out["last_remaining"] = w["used"].as_f64().map(|u| (100.0 - u).max(0.0)).into();
             out["used"] = used.into();
             out["remaining"] = used.map(|u| (100.0 - u).max(0.0)).into();
             out["expired"] = expired.into();
+            out["elapsed_percent"] = elapsed_pct.into();
+            out["projected_used"] = projected.into();
             out
         })
         .collect()
