@@ -29,6 +29,57 @@ fn phone_wave(tick: u64) -> String {
         .collect()
 }
 
+fn marquee(text: &str, width: usize, offset: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= width {
+        return text.to_string();
+    }
+    let sep: Vec<char> = "   •   ".chars().collect();
+    let total = chars.len() + sep.len();
+    let start = offset % total;
+    (0..width)
+        .map(|i| {
+            let idx = (start + i) % total;
+            if idx < chars.len() { chars[idx] } else { sep[idx - chars.len()] }
+        })
+        .collect()
+}
+
+fn query_playing() -> Vec<(String, String, String)> {
+    let Ok(out) = Command::new("playerctl")
+        .args(["-a", "--format", FORMAT, "metadata"])
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    let mut rows: Vec<(String, String, String)> = Vec::new();
+    let mut has_dmon_phone = false;
+    let raw = String::from_utf8_lossy(&out.stdout);
+    let mut parsed: Vec<(String, String, String, String)> = Vec::new();
+    for line in raw.lines() {
+        let parts: Vec<&str> = line.split(SEP).collect();
+        if let [status, title, artist, player] = parts[..] {
+            if status == "Playing" && !title.trim().is_empty() {
+                if player == "dmon_phone" {
+                    has_dmon_phone = true;
+                }
+                parsed.push((title.trim().into(), artist.trim().into(), player.into(), status.into()));
+            }
+        }
+    }
+    let mut seen_titles = std::collections::HashSet::new();
+    for (title, artist, player, _) in parsed {
+        if has_dmon_phone && player.starts_with("kdeconnect") {
+            continue;
+        }
+        if seen_titles.insert(title.clone()) {
+            rows.push((title, artist, player));
+        }
+    }
+    rows
+}
+
 enum Msg {
     Track(String),
     FollowExited,
@@ -42,11 +93,36 @@ struct State {
     artist: String,
     player: String,
     wave: String,
+    playing: Vec<(String, String, String)>,
+    scroll: usize,
     cache_key: Option<(String, String, String, usize)>,
 }
 
 impl State {
     fn view(&self) -> (String, &'static str, String) {
+        if self.playing.len() >= 2 {
+            let joined = self
+                .playing
+                .iter()
+                .map(|(t, _, _)| t.as_str())
+                .collect::<Vec<_>>()
+                .join("  •  ");
+            let label = marquee(&joined, MAX_LABEL, self.scroll);
+            let tooltip = self
+                .playing
+                .iter()
+                .map(|(t, a, p)| {
+                    if a.is_empty() {
+                        format!("{p}: {t}")
+                    } else {
+                        format!("{p}: {t} — {a}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let wave = if self.wave.is_empty() { STATIC_WAVE } else { &self.wave };
+            return (format!("{wave}  {label}"), "playing", tooltip);
+        }
         if self.status.is_empty() {
             return (STATIC_WAVE.into(), "idle", "Nothing playing".into());
         }
@@ -147,17 +223,21 @@ pub fn main() -> i32 {
     let mut cava = Cava { child: None, generation: 0 };
     let mut saver = false;
     let mut last_wave = Instant::now() - Duration::from_secs(1);
+    let mut last_scroll = Instant::now();
     let mut tick: u64 = 0;
+    state.playing = query_playing();
     state.render();
 
     macro_rules! sync {
         () => {{
             saver = saver_flag.exists();
-            if state.status == "Playing" && !is_phone_player(&state.player) {
+            let has_desktop_playing = state.playing.iter().any(|(_, _, p)| !is_phone_player(p));
+            let any_playing = state.status == "Playing" || !state.playing.is_empty();
+            if any_playing && (has_desktop_playing || !is_phone_player(&state.player) && state.playing.is_empty()) {
                 cava.start(&tx);
             } else {
                 cava.stop();
-                if state.status != "Playing" {
+                if !any_playing {
                     state.wave.clear();
                 } else if state.wave.is_empty() {
                     state.wave = phone_wave(tick);
@@ -203,19 +283,36 @@ pub fn main() -> i32 {
     let mut restart_at = None;
 
     loop {
-        let phone_playing = state.status == "Playing" && is_phone_player(&state.player);
-        let timeout = if phone_playing {
+        let multi_playing = state.playing.len() >= 2;
+        let only_phone_playing = !state.playing.is_empty()
+            && state.playing.iter().all(|(_, _, p)| is_phone_player(p))
+            || (state.playing.is_empty() && state.status == "Playing" && is_phone_player(&state.player));
+        let timeout = if only_phone_playing {
             Duration::from_millis(140)
+        } else if multi_playing {
+            Duration::from_millis(280)
         } else {
             next_poll.saturating_duration_since(Instant::now())
         };
         match rx.recv_timeout(timeout) {
-            Ok(Msg::Track(line)) => track!(line),
+            Ok(Msg::Track(line)) => {
+                state.playing = query_playing();
+                track!(line);
+            }
             Ok(Msg::Levels(generation, w)) => {
                 let due = !saver || last_wave.elapsed() >= Duration::from_millis(143);
-                if generation == cava.generation && state.status == "Playing" && w != state.wave && due {
-                    state.wave = w;
-                    last_wave = Instant::now();
+                let scrolling = if multi_playing && last_scroll.elapsed() >= Duration::from_millis(280) {
+                    state.scroll = state.scroll.wrapping_add(1);
+                    last_scroll = Instant::now();
+                    true
+                } else {
+                    false
+                };
+                if generation == cava.generation && (state.status == "Playing" || !state.playing.is_empty()) && ((w != state.wave && due) || scrolling) {
+                    if w != state.wave && due {
+                        state.wave = w;
+                        last_wave = Instant::now();
+                    }
                     state.render();
                 }
             }
@@ -227,10 +324,19 @@ pub fn main() -> i32 {
                 restart_at = Some(Instant::now() + Duration::from_millis(1500));
             }
             Err(RecvTimeoutError::Timeout) => {
-                if phone_playing {
+                let mut changed = false;
+                if only_phone_playing {
                     tick = tick.wrapping_add(1);
                     state.wave = phone_wave(tick);
                     last_wave = Instant::now();
+                    changed = true;
+                }
+                if multi_playing && last_scroll.elapsed() >= Duration::from_millis(280) {
+                    state.scroll = state.scroll.wrapping_add(1);
+                    last_scroll = Instant::now();
+                    changed = true;
+                }
+                if changed {
                     state.render();
                 }
             }
@@ -244,13 +350,15 @@ pub fn main() -> i32 {
             follower = follow(&tx);
             restart_at = None;
         }
-        if state.status.is_empty() {
+        state.playing = query_playing();
+        if state.status.is_empty() && state.playing.is_empty() {
             continue;
         }
         sync!(); // follows power-saver on/off
         // --follow stays silent when a player quits: ask whether any is left
         let (_, players) = util::run(&["playerctl", "-l"], Duration::from_secs(2));
         if players.trim().is_empty() {
+            state.playing.clear();
             (state.status, state.title, state.artist) = Default::default();
             sync!();
             state.render();
