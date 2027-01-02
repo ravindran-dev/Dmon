@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "{{theme_name}} Browser Theme",
+  "version": "1.0.1",
+  "description": "Matches Brave/Chrome tab bar, toolbar, omnibox, and bookmarks bar to {{theme_name}}.",
+  "theme": {
+    "colors": {
+      "frame": [{{bg0|rgb}}],
+      "frame_inactive": [{{bg1|rgb}}],
+      "frame_incognito": [{{bg0|rgb}}],
+      "frame_incognito_inactive": [{{bg1|rgb}}],
+      "toolbar": [{{surface|rgb}}],
+      "tab_text": [{{fg|rgb}}],
+      "tab_background_text": [{{fg2|rgb}}],
+      "tab_background_text_inactive": [{{fg3|rgb}}],
+      "background_tab": [{{bg0|rgb}}],
+      "background_tab_inactive": [{{bg1|rgb}}],
+      "bookmark_text": [{{fg2|rgb}}],
+      "omnibox_background": [{{elevated|rgb}}],
+      "omnibox_text": [{{fg|rgb}}],
+      "ntp_background": [{{bg1|rgb}}],
+      "ntp_text": [{{fg|rgb}}],
+      "ntp_link": [{{accent|rgb}}],
+      "button_background": [{{bg0|rgb}}],
+      "toolbar_button_icon": [{{fg2|rgb}}],
+      "toolbar_text": [{{fg|rgb}}]
+    },
+    "tints": {
+      "buttons": [-1, -1, {{chrome_button_lum}}],
+      "frame": [-1, -1, -1],
+      "frame_inactive": [-1, -1, -1],
+      "frame_incognito": [-1, -1, -1],
+      "background_tab": [-1, -1, -1]
+    },
+    "properties": {
+      "ntp_background_alignment": "center",
+      "ntp_logo_alternate": 0
+    }
+  }
+}

@@ -9,27 +9,33 @@
 @define-color df_canvas #0b0b10;
 @define-color df_sidebar #101117;
 @define-color df_cyan #00f0ff;
+@define-color df_titlebar_top #1b1c24;
 
 window.dmon-files,
-headerbar.files-titlebar {
+window.dmon-files:backdrop,
+headerbar.files-titlebar,
+headerbar.files-titlebar:backdrop {
     background: @df_canvas;
     color: @df_fg;
     font-family: "Inter", "Noto Sans", sans-serif;
     font-size: 14px;
     text-shadow: none;
 }
-window.dmon-files {
+window.dmon-files,
+window.dmon-files:backdrop {
     border: 1px solid alpha(@df_accent, 0.55);
     border-radius: 12px;
     box-shadow: 0 0 18px alpha(@df_accent, 0.10), inset 0 0 0 1px alpha(@df_fg, 0.025);
 }
-headerbar.files-titlebar {
+headerbar.files-titlebar,
+headerbar.files-titlebar:backdrop {
     border: 0;
     border-bottom: 1px solid alpha(@df_border, 0.95);
     border-radius: 11px 11px 0 0;
     padding: 0 10px 0 0;
     min-height: 52px;
-    background-image: linear-gradient(to bottom, alpha(#1b1c24, 0.98), alpha(@df_surface, 0.96));
+    background-color: @df_surface;
+    background-image: linear-gradient(to bottom, alpha(@df_titlebar_top, 0.98), alpha(@df_surface, 0.96));
     box-shadow: inset 0 1px alpha(@df_fg, 0.045);
 }
 .files-titlebar .sidebar-header {
@@ -201,7 +207,7 @@ headerbar.files-titlebar {
 .dmon-files .tiles .file-item { padding: 8px 5px 5px; }
 .dmon-files .rows .file-item { padding: 4px 9px; }
 .dmon-files .file-name { font-size: 14px; font-weight: 500; }
-.dmon-files .file-item .muted { color: #879084; font-size: 12px; }
+.dmon-files .file-item .muted { color: @df_fg2; font-size: 12px; }
 .dmon-files .details-title { font-size: 18px; font-weight: 700; }
 .dmon-files .preview-hero { padding: 0 2px 4px; }
 .dmon-files button.tag {
@@ -229,7 +235,15 @@ headerbar.files-titlebar {
 }
 .dmon-files scrollbar slider:hover { background: alpha(@df_accent, 0.62); }
 
-menu.dmon-files-menu,
+.csd.popup decoration,
+menu.dmon-files-menu {
+    background: alpha(@df_surface, 0.98);
+    color: @df_fg;
+    text-shadow: none;
+    border: 1px solid @df_border;
+    border-radius: 10px;
+    box-shadow: none;
+}
 dialog.dmon-files-dialog,
 .dmon-files-dialog headerbar {
     background: alpha(@df_surface, 0.98);

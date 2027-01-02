@@ -227,6 +227,7 @@ fn targets(t: &Theme) -> Vec<(&'static str, PathBuf, &'static str)> {
         ("swaylock.conf", cfg.join("swaylock/config"), "swaylock"),
         ("rofi-hotspot.rasi", sway.join("waybar/hotspot.rasi"), "rofi"),
         ("fastfetch.jsonc", cfg.join("fastfetch/dmon.jsonc"), "fastfetch"),
+        ("chrome-theme.json", data().join("browser/chrome-theme/manifest.json"), ""),
     ]
 }
 
@@ -271,6 +272,7 @@ fn extras(t: &Theme) -> Vec<(&'static str, String)> {
         ("chip_border", pick("alpha(@overlay, 0.05)", &mix(t.color("border"), t.color("faint"), 0.45))),
         ("hub_bg", if void { "#13171C".into() } else { mix(t.color("bg1"), t.color("surface"), 0.35) }),
         ("hub_border", if void { "#303740".into() } else { mix(t.color("border"), t.color("faint"), 0.18) }),
+        ("chrome_button_lum", pick("0.2", "0.8")),
     ]
     .into_iter()
     .chain(INKS.map(|(name, color)| (name, ink(t, color))))
@@ -329,6 +331,9 @@ fn render_files(t: &Theme, dry: bool, coloured: impl FnOnce()) -> Result<Vec<Pat
         }
         if name == "fastfetch.jsonc" && !dry {
             fastfetch_default(&path)?;
+        }
+        if name == "chrome-theme.json" && !dry {
+            let _ = std::fs::remove_file(path.with_file_name("Cached Theme.pak"));
         }
         written.push(path);
     }

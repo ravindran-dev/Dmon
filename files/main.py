@@ -1469,9 +1469,13 @@ class FilesApp(Gtk.Application):
         model.set_folder_accent(accent, on_accent)
         Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", not light)
         canvas = colors.get("bg1", "#101419")
+        surface = colors.get("surface", "#12121A")
+        fg = colors.get("fg", "#F2F4F1")
         sidebar = colors.get("bg0" if light else "surface", "#181D24")
+        titlebar_top = (model.mix_color(surface, "#ffffff", 0.45) if light
+                        else model.mix_color(surface, fg, 0.04))
         tokens = dict(colors, canvas=model.mix_color(canvas, "#ffffff", 0.76) if light else canvas,
-                      sidebar=sidebar)
+                      sidebar=sidebar, titlebar_top=titlebar_top)
         css = (HERE / "style.css").read_text()
         for name, color in tokens.items():
             css = re.sub(r"(@define-color df_" + re.escape(name) + r") #[0-9a-fA-F]{6};",
