@@ -58,6 +58,8 @@ struct Shift {
     y: Cell<f64>,
     /// Bottom of the bar, for a drawer that comes out from under it.
     under: Cell<Option<f64>>,
+    /// True for popups anchored to the bar, so the next one slides from here.
+    bar_popup: Cell<bool>,
     /// Counts animations, so that a newer one ends an older one.
     run: Cell<u32>,
 }
@@ -71,22 +73,19 @@ thread_local! {
 /// Record the horizontal center of the outgoing bar-attached popup so the next
 /// popup can slide smoothly across Waybar instead of closing and reopening.
 pub fn record_closing(window: &gtk::Window) {
-    let key = window.as_ptr() as usize;
-    let found = BAR_HOOKS.with(|map| map.borrow().get(&key).cloned());
-    let Some(state) = found else {
+    let Some(shift) = shift_of(window).filter(|s| s.bar_popup.get()) else {
         LAST_CLOSING.set(None);
         return;
     };
-    let att = state.borrow();
-    let alloc = att.panel.allocation();
+    let alloc = shift.panel.allocation();
     if alloc.width() <= 1 {
         LAST_CLOSING.set(None);
         return;
     }
-    let center_x = att
+    let center_x = shift
         .panel
         .translate_coordinates(window, 0, 0)
-        .map(|(px, _)| f64::from(px) + f64::from(alloc.width()) / 2.0 + shift_of(window).map_or(0.0, |s| s.x.get()));
+        .map(|(px, _)| f64::from(px) + f64::from(alloc.width()) / 2.0 + shift.x.get());
     LAST_CLOSING.set(center_x.map(|center_x| ClosingPanel { center_x, when: Instant::now() }));
 }
 
@@ -350,6 +349,7 @@ impl Shift {
             x: Cell::default(),
             y: Cell::default(),
             under: Cell::default(),
+            bar_popup: Cell::default(),
             run: Cell::default(),
         });
         let key = window.as_ptr() as usize;
@@ -512,6 +512,7 @@ pub fn show_at_button(
     window.set_exclusive_zone(-1);
     ensure_transparent(window, &panel);
     let shift = Shift::attach(window, &panel);
+    shift.bar_popup.set(true);
     panel.show_all();
     let center = anchor::button_center_x(key, width, extent);
     let natural = panel.preferred_width().1;
@@ -566,6 +567,7 @@ pub fn show_below_bar(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
     });
     ensure_transparent(window, &panel);
     let shift = Shift::attach(window, &panel);
+    shift.bar_popup.set(true);
     panel.show_all();
     let natural = panel.preferred_width().1;
     let panel_width = natural - panel.margin_start() - panel.margin_end();
@@ -603,6 +605,7 @@ pub fn show_centered(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
     let (_, extent) = placement(window);
     ensure_transparent(window, &panel);
     let shift = Shift::attach(window, &panel);
+    shift.bar_popup.set(false);
     shift.hook(window);
     panel.show_all();
     leave_bar_clickable(window, extent.map_or(42, |e| (e.y + e.height) as i32));
