@@ -327,10 +327,9 @@ pub fn main(args: &[String]) -> i32 {
     let Some(profiles) = patient_proxy("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles") else { return 0 };
     let Some(power) = patient_proxy("org.freedesktop.UPower", "/org/freedesktop/UPower") else { return 0 };
     let daemon = Rc::new(Daemon::default());
-    daemon.on_battery.set(power.cached_property("OnBattery").and_then(|v| v.get()).unwrap_or(false));
-    if daemon.on_battery.get() && current_profile() != "power-saver" {
-        set_profile("power-saver");
-    }
+    let on_battery = power.cached_property("OnBattery").and_then(|v| v.get()).unwrap_or(false);
+    daemon.on_battery.set(on_battery);
+    sync_plug_state(&daemon, on_battery, false);
     // Recover a temporary boost left by a previous version during an upgrade.
     let legacy_boost = flag("dmon-call-profile");
     let saved = util::read_trim(&legacy_boost);
@@ -367,15 +366,49 @@ pub fn main(args: &[String]) -> i32 {
     power.connect_local("g-properties-changed", false, move |values| {
         let changed = glib::VariantDict::new(values.get(1)?.get::<glib::Variant>().ok().as_ref());
         let on_battery = changed.lookup::<bool>("OnBattery").ok().flatten()?;
-        if view.on_battery.replace(on_battery) != on_battery {
-            let target = if on_battery { "power-saver" } else { "balanced" };
-            set_profile(target);
-            view.schedule(target.to_string());
-        }
+        sync_plug_state(&view, on_battery, true);
         None
     });
+    let view = daemon.clone();
+    let power_resume = power.clone();
+    if let Ok(bus) = gio::bus_get_sync(gio::BusType::System, gio::Cancellable::NONE) {
+        bus.signal_subscribe(
+            Some("org.freedesktop.login1"),
+            Some("org.freedesktop.login1.Manager"),
+            Some("PrepareForSleep"),
+            Some("/org/freedesktop/login1"),
+            None,
+            gio::DBusSignalFlags::NONE,
+            move |_, _, _, _, _, parameters| {
+                if parameters.get::<(bool,)>() == Some((false,)) {
+                    let view = view.clone();
+                    let power = power_resume.clone();
+                    glib::timeout_add_seconds_local_once(1, move || {
+                        if let Some(on_battery) = power.cached_property("OnBattery").and_then(|v| v.get::<bool>()) {
+                            sync_plug_state(&view, on_battery, true);
+                        }
+                    });
+                }
+            },
+        );
+    }
     glib::MainLoop::new(None, false).run();
     0
+}
+
+fn sync_plug_state(daemon: &Rc<Daemon>, on_battery: bool, schedule: bool) {
+    let changed = daemon.on_battery.replace(on_battery) != on_battery;
+    let target = if on_battery {
+        (changed || current_profile() != "power-saver").then_some("power-saver")
+    } else {
+        (changed || current_profile() == "power-saver").then_some("balanced")
+    };
+    if let Some(target) = target {
+        set_profile(target);
+        if schedule {
+            daemon.schedule(target.to_string());
+        }
+    }
 }
 
 #[cfg(test)]

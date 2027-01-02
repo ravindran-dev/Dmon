@@ -11,31 +11,40 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// path, value in power-saver. Leaving it puts back what this computer had.
-const SETTINGS: [(&str, &str); 3] = [
-    ("sys/devices/system/cpu/intel_pstate/no_turbo", "1"),
-    ("proc/sys/kernel/nmi_watchdog", "0"),
-    ("proc/sys/vm/dirty_writeback_centisecs", "1500"),
+/// path, value when active, and whether it applies in `balanced` as well as `power-saver`.
+const SETTINGS: [(&str, &str, bool); 4] = [
+    ("sys/devices/system/cpu/intel_pstate/no_turbo", "1", false),
+    ("sys/module/pcie_aspm/parameters/policy", "powersupersave", false),
+    ("proc/sys/kernel/nmi_watchdog", "0", true),
+    ("proc/sys/vm/dirty_writeback_centisecs", "1500", false),
 ];
 
-/// Where the value from before power-saver is kept. /run: a restart resets both.
+/// Extract the active value when sysfs lists choices like `[default] performance ...`.
+fn active_choice(raw: &str) -> &str {
+    raw.split_whitespace()
+        .find_map(|tok| tok.strip_prefix('[').and_then(|s| s.strip_suffix(']')))
+        .unwrap_or_else(|| raw.trim())
+}
+
+/// Where the value from before power saving is kept. /run: a restart resets both.
 fn saved_setting(machine: &Machine, path: &str) -> PathBuf {
     machine.path("run/graphite-powerd").join(path.rsplit('/').next().unwrap_or(path))
 }
 
-fn follow(path: &Path, saved: &Path, saver: bool, saving: &str) {
-    if saver && !saved.exists() {
+fn follow(path: &Path, saved: &Path, active: bool, saving: &str) {
+    if active && !saved.exists() {
         let Ok(before) = read(path) else { return }; // this computer does not have it
-        let kept = fs::create_dir_all(saved.parent().unwrap_or(saved)).and_then(|()| fs::write(saved, before));
+        let kept = fs::create_dir_all(saved.parent().unwrap_or(saved))
+            .and_then(|()| fs::write(saved, active_choice(&before)));
         if let Err(error) = kept {
             println!("{}: {error}", saved.display());
             return;
         }
         set(path, saving);
-    } else if saver {
+    } else if active {
         set(path, saving);
     } else if let Ok(before) = read(saved) {
-        set(path, &before);
+        set(path, active_choice(&before));
         let _ = fs::remove_file(saved);
     }
 }
@@ -82,8 +91,9 @@ fn nvidia(machine: &Machine, class: &str) -> Vec<PathBuf> {
 
 fn apply(machine: &Machine, profile: &str, choices: Choices) {
     let saver = profile == "power-saver";
-    for (path, saving) in SETTINGS {
-        follow(&machine.path(path), &saved_setting(machine, path), saver, saving);
+    let balanced = profile == "balanced";
+    for (path, saving, in_balanced) in SETTINGS {
+        follow(&machine.path(path), &saved_setting(machine, path), saver || (balanced && in_balanced), saving);
     }
     let _lock = match machine.gpu_control_lock() {
         Ok(lock) => lock,
@@ -181,6 +191,7 @@ mod tests {
     use crate::testing::{AUDIO, GPU, machine, value};
 
     const TURBO: &str = "sys/devices/system/cpu/intel_pstate/no_turbo";
+    const ASPM: &str = "sys/module/pcie_aspm/parameters/policy";
     const HDMI: &str = "sys/bus/pci/devices/0000:01:00.1/power/control";
 
     #[test]
@@ -189,16 +200,18 @@ mod tests {
         let m = machine(dir.path(), |_, _| Some(String::new()));
         let mark = m.path("run/graphite-powerd").join(COOLER);
         apply(&m, "power-saver", Choices::default());
-        assert_eq!((value(&m, TURBO), value(&m, GPU), value(&m, AUDIO), value(&m, HDMI)),
-                   ("1".into(), "auto".into(), "1".into(), "auto".into()));
-        assert_eq!(value(&m, SETTINGS[2].0), "1500");
+        assert_eq!((value(&m, TURBO), value(&m, ASPM), value(&m, GPU), value(&m, AUDIO), value(&m, HDMI)),
+                   ("1".into(), "powersupersave".into(), "auto".into(), "1".into(), "auto".into()));
+        assert_eq!(value(&m, SETTINGS[3].0), "1500");
         assert!(mark.exists());
         apply(&m, "balanced", Choices::default());
-        assert_eq!((value(&m, TURBO), value(&m, GPU), value(&m, AUDIO)), ("0".into(), "auto".into(), "1".into()));
-        assert_eq!(value(&m, SETTINGS[1].0), "1");
+        assert_eq!((value(&m, TURBO), value(&m, ASPM), value(&m, GPU), value(&m, AUDIO)),
+                   ("0".into(), "default".into(), "auto".into(), "1".into()));
+        assert_eq!(value(&m, SETTINGS[2].0), "0");
         assert!(mark.exists());
         apply(&m, "performance", Choices::default());
         assert_eq!((value(&m, GPU), value(&m, AUDIO)), ("auto".into(), "1".into()));
+        assert_eq!(value(&m, SETTINGS[2].0), "1");
 
         fs::write(m.marker("awake", "0000:01:00.0"), "").unwrap();
         write(&m.path(GPU), "on").unwrap();
@@ -216,16 +229,18 @@ mod tests {
     fn leaving_power_saver_puts_back_this_computers_own_values() {
         let dir = tempfile::tempdir().unwrap();
         let m = machine(dir.path(), |_, _| None);
-        let [turbo, watchdog, writeback] = SETTINGS.map(|s| s.0);
+        let [turbo, aspm, watchdog, writeback] = SETTINGS.map(|s| s.0);
         write(&m.path(watchdog), "0").unwrap(); // switched off by the owner
         write(&m.path(writeback), "3000").unwrap();
         apply(&m, "balanced", Choices::default());
         assert_eq!(value(&m, writeback), "3000");
         apply(&m, "power-saver", Choices::default());
         apply(&m, "power-saver", Choices::default()); // after a resume
-        assert_eq!((value(&m, turbo), value(&m, writeback)), ("1".into(), "1500".into()));
+        assert_eq!((value(&m, turbo), value(&m, aspm), value(&m, writeback)),
+                   ("1".into(), "powersupersave".into(), "1500".into()));
         apply(&m, "performance", Choices::default());
-        assert_eq!((value(&m, turbo), value(&m, watchdog), value(&m, writeback)), ("0".into(), "0".into(), "3000".into()));
+        assert_eq!((value(&m, turbo), value(&m, aspm), value(&m, watchdog), value(&m, writeback)),
+                   ("0".into(), "default".into(), "0".into(), "3000".into()));
     }
 
     #[test]

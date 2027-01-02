@@ -31,6 +31,12 @@ pub const SLIDE_IN_RIGHT: &str = "slide-in-right";
 const SLIDE_MS: f64 = 300.0;
 const HANDOFF_WINDOW_MS: u64 = 2500;
 const BAR_GAP: i32 = 0;
+const LIQUID_BAR_GAP: i32 = 8;
+
+fn liquid_panels() -> bool {
+    let path = util::config_home().join("sway/panel-styles/mode");
+    std::fs::read_to_string(path).is_ok_and(|s| s.trim() == "liquid")
+}
 
 #[derive(Clone, Copy)]
 struct ClosingPanel {
@@ -493,10 +499,11 @@ pub fn show_at_button(
 ) {
     // Keep attached popups inside Waybar's flat bottom edge so both concave ears fit cleanly,
     // except the last two popups on the right which continue flush from Waybar's right edge.
+    let liquid = liquid_panels();
     let (width, extent) = placement(window);
     let flush_right = matches!(key, "tools" | "power");
     // a little closer to the bar's end: the curve on that side is drawn smaller
-    let bar_inset = if flush_right { 0 } else { (BAR_CORNER_R + FILLET_R) as i32 - 10 };
+    let bar_inset = if liquid || flush_right { 0 } else { (BAR_CORNER_R + FILLET_R) as i32 - 10 };
     let edge = extent.map_or(10 + bar_inset, |e| {
         let right_gap = (width as f64 - (e.x + e.width)).round() as i32;
         if flush_right { right_gap.max(0) } else { right_gap.max(e.x.round() as i32) + bar_inset }
@@ -526,29 +533,34 @@ pub fn show_at_button(
             }
         });
     }
-    let top = extent.map_or(bar_height, |e| (e.y + e.height) as i32 + BAR_GAP);
+    let gap = if liquid { LIQUID_BAR_GAP } else { BAR_GAP };
+    let bar_bottom = extent.map_or(bar_height, |e| (e.y + e.height) as i32);
+    let top = bar_bottom + gap;
     let start = panel.style_context().has_class(SLIDE_IN_RIGHT)
         .then_some((target_margin + RIGHT_ENTRY_OFFSET).min((width - panel_width).max(target_margin)))
         .filter(|start| *start != target_margin);
     let from_margin = take_handoff_margin(width, panel_width, edge, target_margin).or(start);
-    if let Some(bar) = extent {
+    if liquid {
+        panel.style_context().remove_class("bar-attached");
+    } else if let Some(bar) = extent {
         attach_bar_fillets(window, &panel, bar);
     }
     shift.hook(window); // after the fillets, which follow the shift themselves
-    leave_bar_clickable(window, top);
+    leave_bar_clickable(window, bar_bottom);
     panel.set_margin_top(top);
     panel.set_margin_end(target_margin);
-    reveal_attached(&shift, top, from_margin.map(|from| f64::from(target_margin - from)));
+    reveal_attached(&shift, bar_bottom, from_margin.map(|from| f64::from(target_margin - from)));
     window.show();
 }
 
 /// Show a centred panel attached flush below the bar, sliding horizontally when
 /// switching directly from another bar-attached popup.
 pub fn show_below_bar(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
+    let liquid = liquid_panels();
     let panel: gtk::Widget = panel.clone().upcast();
     window.set_exclusive_zone(-1);
     let (width, extent) = placement(window);
-    let bar_inset = (BAR_CORNER_R + FILLET_R) as i32;
+    let bar_inset = if liquid { 0 } else { (BAR_CORNER_R + FILLET_R) as i32 };
     let edge = extent.map_or(10 + bar_inset, |e| {
         ((width as f64 - (e.x + e.width)).max(e.x).round() as i32) + bar_inset
     });
@@ -566,16 +578,19 @@ pub fn show_below_bar(window: &gtk::Window, panel: &impl IsA<gtk::Widget>) {
             widget.set_margin_end(margin);
         }
     });
+    let gap = if liquid { LIQUID_BAR_GAP } else { BAR_GAP };
     let bar_bottom = extent.map_or(42, |e| (e.y + e.height) as i32);
     let from_margin = take_handoff_margin(width, panel_width, edge, target_margin);
-    if let Some(bar) = extent {
+    if liquid {
+        panel.style_context().remove_class("bar-attached");
+    } else if let Some(bar) = extent {
         attach_bar_fillets(window, &panel, bar);
     }
     shift.hook(window);
     leave_bar_clickable(window, bar_bottom);
-    panel.set_margin_top(bar_bottom + BAR_GAP);
+    panel.set_margin_top(bar_bottom + gap);
     panel.set_margin_end(target_margin);
-    reveal_attached(&shift, bar_bottom + BAR_GAP, from_margin.map(|from| f64::from(target_margin - from)));
+    reveal_attached(&shift, bar_bottom, from_margin.map(|from| f64::from(target_margin - from)));
     window.show();
 }
 

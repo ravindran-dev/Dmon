@@ -128,6 +128,7 @@ pub(crate) mod testing {
             ("sys/module/snd_hda_intel/parameters/power_save", "0\n"),
             ("sys/module/snd_hda_intel/parameters/power_save_controller", "N\n"),
             ("sys/devices/system/cpu/intel_pstate/no_turbo", "0\n"),
+            ("sys/module/pcie_aspm/parameters/policy", "[default] performance powersave powersupersave \n"),
             ("proc/sys/kernel/nmi_watchdog", "1\n"),
             ("proc/sys/vm/dirty_writeback_centisecs", "500\n"),
         ] {

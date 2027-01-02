@@ -69,8 +69,10 @@ const QUICK: [Tool; 8] = [
     ("@about", "About Dmon", "Desktop and system information", "dialog-information-symbolic", "lime",
         "version system information"),
 ];
-const INTERNAL: [Tool; 5] = [
+const INTERNAL: [Tool; 6] = [
     ("@settings", "Settings", "Dmon desktop preferences", "preferences-desktop-symbolic", "lime", "settings preferences"),
+    ("@panel-style", "Toggle liquid panels", "Switch between liquid glass and classic Waybar", "applications-graphics-symbolic", "violet",
+        "liquid glass classic waybar panel style"),
     ("@pins", "Edit pinned apps", "Add, remove or reorder apps", "view-grid-symbolic", "lime", "favorites recent"),
     ("@monitor", "System monitor", "Open btop", "utilities-system-monitor-symbolic", "mint", "cpu ram memory"),
     ("@autolock", "Toggle auto-lock", "Enable or disable automatic screen lock", "changes-prevent-symbolic", "lime",
@@ -833,6 +835,16 @@ impl Hub {
                 let toast = ("Auto-lock", "changes-prevent-symbolic", "Updating");
                 self.run_checked(&[&dmon, "autolock", "toggle"], Some(toast), None);
             }
+            "@panel-style" => {
+                let script = util::config_home().join("sway/panel-style.sh");
+                let toast = ("Panel style", "applications-graphics-symbolic", "Switching");
+                self.run_checked(&[&script.to_string_lossy(), "toggle"], Some(toast), Some(|hub| {
+                    hub.style();
+                    if hub.page.get() == "preferences" {
+                        hub.show_preferences();
+                    }
+                }));
+            }
             "@screenshot-sound" => {
                 let value = if screenshot_sound() { "false" } else { "true" };
                 let toast = ("Screenshot sound", "camera-photo-symbolic", "Saving");
@@ -1352,6 +1364,50 @@ impl Hub {
         });
         row.pack_end(&toggle, false, false, 0);
         card.pack_start(&row, false, false, 0);
+
+        let liquid_row = row_box(10, "");
+        let liquid_titles = column(2, "");
+        liquid_titles.pack_start(&text("Liquid glass panels", ""), false, false, 0);
+        liquid_titles.pack_start(&text("Translucent glass Waybar and popups; off uses classic solid panels", "secondary"), false, false, 0);
+        liquid_row.pack_start(&liquid_titles, true, true, 0);
+
+        let mode_path = util::config_home().join("sway/panel-styles/mode");
+        let is_liquid = std::fs::read_to_string(&mode_path).map_or(true, |s| s.trim() != "classic");
+        let liquid_toggle = middle(gtk::Switch::new());
+        liquid_toggle.set_active(is_liquid);
+        ui::accessible_name(&liquid_toggle, "Liquid glass panels");
+        let hub = Rc::downgrade(self);
+        liquid_toggle.connect_state_set(move |toggle, liquid| {
+            if toggle.state() == liquid {
+                return glib::Propagation::Proceed;
+            }
+            toggle.set_sensitive(false);
+            let (hub, toggle) = (hub.clone(), toggle.clone());
+            glib::spawn_future_local(async move {
+                let script = util::config_home().join("sway/panel-style.sh");
+                let target = if liquid { "liquid" } else { "classic" };
+                let result = if script.is_file() {
+                    Self::output(&[&script.to_string_lossy(), target]).await.map(|_| ())
+                } else {
+                    Err(format!("Missing panel-style toggle script at {}", script.display()))
+                };
+                if let Err(error) = result {
+                    if let Some(hub) = hub.upgrade() {
+                        hub.error(&format!("Could not change panel style. {error}"));
+                    }
+                    toggle.set_active(toggle.state());
+                } else {
+                    toggle.set_state(liquid);
+                    if let Some(hub) = hub.upgrade() {
+                        hub.style();
+                    }
+                }
+                toggle.set_sensitive(true);
+            });
+            glib::Propagation::Stop
+        });
+        liquid_row.pack_end(&liquid_toggle, false, false, 0);
+        card.pack_start(&liquid_row, false, false, 0);
         self.add(&card);
     }
 
